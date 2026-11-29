@@ -49,6 +49,7 @@ import type {
   SessionListResponses,
 } from "@opencode-ai/sdk/v2"
 import type { RemoveResult } from "../provider/provider-format"
+import type { TurnDiff } from "./turn-diff"
 
 /**
  * What the host needs from an opencode server. Every module that talks to
@@ -102,6 +103,8 @@ export interface BackendApi {
     summarize(id: string, body?: BodyOf<SessionSummarizeData>): Promise<ApiResult<DataOf<SessionSummarizeResponses>>>
     init(id: string, body: BodyOf<SessionInitData>): Promise<ApiResult<DataOf<SessionInitResponses>>>
     fork(id: string, body: BodyOf<SessionForkData>): Promise<ApiResult<DataOf<SessionForkResponses>>>
+    /** What the turn that began with this user message has changed so far (#809). */
+    diff(id: string, messageID: string): Promise<ApiResult<TurnDiff>>
   }
 
   permission: {

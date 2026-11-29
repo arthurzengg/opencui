@@ -9,6 +9,10 @@ import { startMockOpencodeV2, type MockOpencodeV2 } from "./mock-opencode-v2-ser
 // the server started when the subagent reported back.
 const recordedLog = JSON.parse(readFileSync(new URL("./recorded/v2-session-log.json", import.meta.url), "utf8")) as SessionMessageInfo[]
 const [toolStep, launchReply, reportReply] = recordedLog.filter((entry) => entry.type === "assistant").map((entry) => entry.id)
+// A turn's diff as a 2.4.1 scratch server answered it.
+const recordedDiff = JSON.parse(readFileSync(new URL("./recorded/v2-turn-diff.json", import.meta.url), "utf8")) as {
+  turns: Record<string, { diff: unknown[] }>
+}
 
 let server: MockOpencodeV2
 
@@ -70,6 +74,28 @@ describe("opencode 2.0 adapter (#693)", () => {
     const res = await api().session.list({ roots: true, limit: 50 })
     expect(res.data?.map((s) => s.title)).toEqual(["kept one"])
     expect(server.requests.at(-1)?.query).toMatchObject({ archived: "false" })
+  })
+
+  it("reads a turn's diff as whole files, with the git root its paths are relative to (#809)", async () => {
+    server.turnDiffs = { msg_user: recordedDiff.turns.edits!.diff }
+    server.projectDirectory = "/repo"
+    const res = await api().session.diff("ses_root", "msg_user")
+    expect(res.data?.root).toBe("/repo")
+    expect(res.data?.files.map((f) => `${f.file}:${f.status}`)).toEqual([
+      "created.txt:added",
+      "doomed.txt:deleted",
+      "notes.md:modified",
+      "shell.txt:modified",
+      "src/sample.ts:modified",
+    ])
+    expect(server.requests.find((r) => r.path === "/api/session/ses_root/diff")?.query).toMatchObject({ from: "msg_user", context: "100000" })
+  })
+
+  // A turn the session does not hold answers a tagged 404 (recorded from 2.4.1).
+  it("answers a turn the session does not have with its 404 (#809)", async () => {
+    const res = await api().session.diff("ses_root", "msg_gone")
+    expect(res.data).toBeUndefined()
+    expect(res.status).toBe(404)
   })
 
   it("reports idle from the listing and busy from the active route or executions the stream saw", async () => {

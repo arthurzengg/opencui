@@ -2,8 +2,12 @@ import { OpenCode, type IntegrationInfo } from "@opencode/client/promise"
 import type { ApiResult, BackendApi, PromptBody } from "../api"
 import { mapAgents, mapCommands, mapMcpStatus, mapMessages, mapProviders, mapSession, mapSessionStatus } from "./map"
 import { createEventTranslator, formAnswer, translateEvents } from "./events"
+import { turnFiles } from "../turn-diff"
 
 export type V2Client = ReturnType<typeof OpenCode.make>
+
+/** Lines of context to ask for around each change: more than a source file has. */
+const WHOLE_FILE_CONTEXT = 100000
 
 /**
  * A status the endpoint declares comes back as the decoded error body, with
@@ -41,6 +45,9 @@ export function createV2Api(options: { url: string; directory: string; password:
     headers: { Authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}` },
   })
   const location = { location: { directory } }
+  // Asked until it answers, then kept: the folder does not move under a running server.
+  let projectDirectory: string | undefined
+  const projectRoot = async () => (projectDirectory ??= (await client.location.get(location)).project.directory)
   // One translator for the adapter's lifetime: it remembers the asks that
   // replies answer.
   const translator = createEventTranslator()
@@ -242,6 +249,13 @@ export function createV2Api(options: { url: string; directory: string; password:
       // 2.0 keeps /init as a built-in command rather than a route of its own.
       init: (id) => call(async () => (await client.session.command({ sessionID: id, name: "init", text: "" }), true as const)),
       fork: (id, body) => call(async () => mapSession(await client.session.fork({ sessionID: id, before: body.messageID }), directory)),
+      // `context` asks for the whole file around every change, which is what
+      // lets both sides be rebuilt from one patch (recorded from 2.4.1).
+      diff: (id, messageID) =>
+        call(async () => ({
+          root: await projectRoot(),
+          files: turnFiles(await client.session.diff({ sessionID: id, from: messageID, context: WHOLE_FILE_CONTEXT })),
+        })),
     },
     permission: {
       reply: (requestID, reply) => {
