@@ -1,4 +1,4 @@
-import type { TurnFileDiff } from "../backend/types"
+import type { TurnFileDiff } from "../backend/turn-diff"
 import { countChanges, mirrorChanges, applyChanges, type TextChange } from "./line-diff"
 import { patchSides } from "./patch-sides"
 
@@ -11,6 +11,11 @@ export type ReviewEntry = {
   uri: string
   /** Shown in the review card; relative to the workspace where it can be. */
   path: string
+  /**
+   * Other spellings of the same file. Tool results name a file by its
+   * absolute path, or relative to the git root, depending on the tool.
+   */
+  names?: string[]
   before: string | null
   after: string | null
 }
@@ -33,6 +38,12 @@ export type ReviewFiles = {
   create(uri: string, text: string): Promise<boolean>
   remove(uri: string): Promise<boolean>
 }
+
+/**
+ * A before-copy is the whole file, held in memory and written to disk with
+ * the conversation. Past this size a file stays on the review's older path.
+ */
+const MAX_PATCH_LENGTH = 2_000_000
 
 /** `moved`: the file is no longer what the review last saw, so nothing was written. */
 export type UndoOutcome = "done" | "moved" | "unknown"
@@ -65,9 +76,9 @@ export class ReviewBaselines {
     return [...this.entries.values()]
   }
 
-  /** Every file the review holds, pending or settled. */
+  /** Every file the review holds, pending or settled, under each name it goes by. */
   paths(): string[] {
-    return this.list().map((entry) => entry.path)
+    return this.list().flatMap((entry) => [entry.path, ...(entry.names ?? [])])
   }
 
   tracks(uri: string): boolean {
@@ -111,10 +122,10 @@ export class ReviewBaselines {
    * before-copy from the diff; one it already holds keeps the older copy and
    * follows the file. Answers the paths taken on.
    */
-  async seed(files: ReadonlyArray<{ uri: string; path: string; diff: TurnFileDiff }>): Promise<string[]> {
+  async seed(files: ReadonlyArray<{ uri: string; path: string; names?: string[]; diff: TurnFileDiff }>): Promise<string[]> {
     const taken: string[] = []
     let moved = false
-    for (const { uri, path, diff } of files) {
+    for (const { uri, path, names, diff } of files) {
       const now = await this.files.read(uri)
       if (now === undefined) continue
       const held = this.entries.get(uri)
@@ -125,11 +136,11 @@ export class ReviewBaselines {
         }
         continue
       }
-      const sides = patchSides(diff)
+      const sides = diff.patch.length > MAX_PATCH_LENGTH ? undefined : patchSides(diff)
       // The diff may be a step behind the file while the agent is still
       // writing; the next one settles it.
       if (!sides || sides.after !== now) continue
-      this.entries.set(uri, { uri, path, before: sides.before, after: now })
+      this.entries.set(uri, { uri, path, ...(names?.length ? { names } : {}), before: sides.before, after: now })
       taken.push(path)
     }
     if (moved || taken.length) this.changed()

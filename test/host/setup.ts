@@ -40,8 +40,16 @@ vi.mock("vscode", () => {
     static joinPath(uri: Uri, ...parts: string[]) {
       return new Uri(uri.scheme, [uri.fsPath, ...parts].join("/"))
     }
-    static parse(value: string) { return new Uri("untitled", value) }
+    // The inverse of toString for a value this stub produced.
+    static parse(value: string) {
+      const match = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i.exec(value)
+      return match ? new Uri(match[1]!, match[2]!) : new Uri("untitled", value)
+    }
     toString() { return `${this.scheme}://${this.fsPath}` }
+  }
+  class FileSystemError extends Error {
+    constructor(public code: string) { super(code) }
+    static FileNotFound() { return new FileSystemError("FileNotFound") }
   }
   class WorkspaceEdit {
     private edits: Array<{ uri: Uri; range: Range; text: string }> = []
@@ -91,6 +99,7 @@ vi.mock("vscode", () => {
     },
     workspace: {
       workspaceFolders: [{ uri: Uri.file("/workspace") }],
+      textDocuments: [],
       getConfiguration: vi.fn(() => ({ get: vi.fn() })),
       openTextDocument: vi.fn(),
       applyEdit: vi.fn().mockResolvedValue(true),
@@ -190,6 +199,7 @@ vi.mock("vscode", () => {
       getDiagnostics: vi.fn(() => [] as Array<[Uri, unknown[]]>),
     },
     __fsFiles: fsFiles,
+    FileSystemError,
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
     SymbolKind: {
       File: 0, Module: 1, Namespace: 2, Package: 3, Class: 4, Method: 5,

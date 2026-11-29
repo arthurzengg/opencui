@@ -58,5 +58,6 @@ export class BaselineFile {
 function isEntry(value: unknown): value is ReviewEntry {
   const entry = (value ?? {}) as Record<string, unknown>
   const text = (side: unknown) => side === null || typeof side === "string"
-  return typeof entry.uri === "string" && typeof entry.path === "string" && text(entry.before) && text(entry.after)
+  const names = entry.names === undefined || (Array.isArray(entry.names) && entry.names.every((name) => typeof name === "string"))
+  return typeof entry.uri === "string" && typeof entry.path === "string" && names && text(entry.before) && text(entry.after)
 }

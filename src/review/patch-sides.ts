@@ -1,4 +1,4 @@
-import type { TurnFileDiff } from "../backend/types"
+import type { TurnFileDiff } from "../backend/turn-diff"
 
 /** A file's text before and after a turn. `null` is a file that did not exist. */
 export type PatchSides = { before: string | null; after: string | null }

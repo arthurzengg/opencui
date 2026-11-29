@@ -102,6 +102,19 @@ describe("files under review against their before-copy (#809)", () => {
     expect(review.rows()).toEqual([])
   })
 
+  // A lockfile or a generated bundle: megabytes held in memory and rewritten
+  // to disk with the conversation.
+  it("leaves a very large file on the older path", async () => {
+    const line = "const filler = 'x'\n"
+    const big = line.repeat(120_000)
+    const store = disk({ "big.js": { text: `${big}added\n` } })
+    const review = new ReviewBaselines(store.access, vi.fn())
+    const patch = `@@ -1,120000 +1,120001 @@\n${big.replace(/^/gm, " ").slice(0, -1)}+added\n`
+    expect(patch.length).toBeGreaterThan(2_000_000)
+    await review.seed([{ uri: uriOf("big.js"), path: "big.js", diff: { file: "big.js", status: "modified", patch, additions: 1, deletions: 0 } }])
+    expect(review.rows()).toEqual([])
+  })
+
   it("keeps the first before-copy when a later turn changes the file again", async () => {
     const { review, files } = reviewOf(edits)
     await review.seed(only(sample))
@@ -139,6 +152,16 @@ describe("files under review against their before-copy (#809)", () => {
     expect(await review.undo(sample)).toBe("moved")
     expect(files.get(uriOf(sample))).toBe("someone else's content\n")
     expect(review.rows()).toHaveLength(1)
+  })
+
+  // Undoing a created file removes it, and removing asks no questions: the
+  // check before it is all that stands between Undo and someone's work.
+  it("does not remove a created file that changed behind it", async () => {
+    const { review, files } = reviewOf(edits)
+    await review.seed(only("created.txt"))
+    files.set(uriOf("created.txt"), "now holding someone's work\n")
+    expect(await review.undo("created.txt")).toBe("moved")
+    expect(files.get(uriOf("created.txt"))).toBe("now holding someone's work\n")
   })
 
   describe("an open document changes", () => {

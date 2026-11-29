@@ -240,5 +240,51 @@
     "ref": "err_039dfe19"
    }
   }
+ },
+ "parts": {
+  "note": "Two parts of the edits turn as the server sent them: the first edit to src/sample.ts and the patch part that ended its step. Only the scratch folder is shortened to /ws and the session id replaced.",
+  "edit": {
+   "id": "prt_2287c5327001S1rf7pToBhe93L",
+   "sessionID": "ses_test",
+   "messageID": "msg_2287c5258001O43UWx9hPwRDQD",
+   "type": "tool",
+   "callID": "call_stub_4",
+   "tool": "edit",
+   "state": {
+    "status": "completed",
+    "input": {
+     "filePath": "/ws/src/sample.ts",
+     "oldString": "    const total = items.length\n    return total",
+     "newString": "    const total = items.filter(Boolean).length\n    log(total)\n    return total"
+    },
+    "output": "Edit applied successfully.",
+    "title": "src/sample.ts",
+    "metadata": {
+     "diagnostics": {},
+     "diff": "Index: /ws/src/sample.ts\n===================================================================\n--- /ws/src/sample.ts\n+++ /ws/src/sample.ts\n@@ -6,9 +6,10 @@\n }\n \n count() {\n   const items = this.items\n-  const total = items.length\n+  const total = items.filter(Boolean).length\n+  log(total)\n   return total\n }\n \n reset() {\n",
+     "filediff": {
+      "file": "/ws/src/sample.ts",
+      "patch": "Index: /ws/src/sample.ts\n===================================================================\n--- /ws/src/sample.ts\n+++ /ws/src/sample.ts\n@@ -6,9 +6,10 @@\n }\n \n count() {\n   const items = this.items\n-  const total = items.length\n+  const total = items.filter(Boolean).length\n+  log(total)\n   return total\n }\n \n reset() {\n",
+      "additions": 2,
+      "deletions": 1
+     },
+     "truncated": false
+    },
+    "time": {
+     "start": 1795975566123,
+     "end": 1795975566128
+    }
+   }
+  },
+  "patch": {
+   "id": "prt_2287c53e90014ZsP35vVzICpaO",
+   "sessionID": "ses_test",
+   "messageID": "msg_2287c5258001O43UWx9hPwRDQD",
+   "type": "patch",
+   "hash": "3697414cee412dbc2ed482f5ab70f35a0b8251bb",
+   "files": [
+    "/ws/src/sample.ts"
+   ]
+  }
  }
 }
