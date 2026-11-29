@@ -307,4 +307,53 @@ describe("ReviewPanel", () => {
     await user.click(screen.getByRole("button", { name: /Keep all/i }))
     expect(header.getAttribute("aria-expanded")).toBe("true") // not collapsed
   })
+
+  // Files the host reviews against the text they had before the turn (#809).
+  describe("files the host holds a before-copy for", () => {
+    const hostFiles = [
+      { path: "src/notes.md", kind: "updated" as const, additions: 2, deletions: 2 },
+      { path: "src/gone.ts", kind: "deleted" as const, additions: 0, deletions: 7 },
+    ]
+
+    it("lists them with the host's counts and reviews them by path", async () => {
+      const user = userEvent.setup()
+      const onReviewFile = vi.fn()
+      const onReviewAllInChange = vi.fn()
+      render(
+        <ReviewPanel reviewRevision={0} messages={[]} reviewedHunks={{}} files={hostFiles} onReviewFile={onReviewFile} onReviewAllInChange={onReviewAllInChange} />,
+      )
+      expect(screen.getByText("2 files")).toBeInTheDocument()
+      const deleted = screen.getByText("gone.ts").closest(".review-file")!
+      expect(deleted).toHaveClass("kind-deleted")
+      expect(deleted.querySelector(".review-file-stat.del")).toHaveTextContent("-7")
+      await user.click(screen.getByRole("button", { name: /Undo changes in gone.ts/ }))
+      await user.click(screen.getByRole("button", { name: /Keep changes in notes.md/ }))
+      expect(onReviewFile.mock.calls).toEqual([["src/gone.ts", "rejected"], ["src/notes.md", "accepted"]])
+      expect(onReviewAllInChange).not.toHaveBeenCalled()
+    })
+
+    // The edit tool names the file by its absolute path; the host says which
+    // names it holds, so the file is listed once, from the host.
+    it("leaves a file to the host when a tool result describes it too", () => {
+      const messages = [editMessage("m1", { filePath: "/ws/src/notes.md", patch: "@@ -1 +1 @@\n-old\n+new", additions: 1, deletions: 1 })]
+      render(
+        <ReviewPanel reviewRevision={0} messages={messages} reviewedHunks={{}} files={[hostFiles[0]!]} tracked={["src/notes.md", "/ws/src/notes.md"]} />,
+      )
+      expect(screen.getAllByRole("button", { name: /Keep changes in notes.md/ })).toHaveLength(1)
+      expect(document.querySelector(".review-stat.add")).toHaveTextContent("+2")
+    })
+
+    it("Keep all reaches both the host's files and the ones built from tool results", async () => {
+      const user = userEvent.setup()
+      const onReviewFile = vi.fn()
+      const onReviewAllInChange = vi.fn()
+      const messages = [editMessage("m1", { filePath: "ignored.log", patch: "@@\n+a", additions: 1, deletions: 0 })]
+      render(
+        <ReviewPanel reviewRevision={0} messages={messages} reviewedHunks={{}} files={[hostFiles[0]!]} tracked={["src/notes.md"]} onReviewFile={onReviewFile} onReviewAllInChange={onReviewAllInChange} />,
+      )
+      await user.click(screen.getByRole("button", { name: /Keep all/i }))
+      expect(onReviewFile).toHaveBeenCalledWith("src/notes.md", "accepted")
+      expect(onReviewAllInChange).toHaveBeenCalledWith(expect.any(String), "ignored.log", "accepted")
+    })
+  })
 })

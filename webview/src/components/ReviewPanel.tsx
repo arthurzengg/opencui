@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react"
 import type { Message } from "../hooks/useChatState"
-import type { ReviewChange, ReviewChangeActor, ReviewHunkState } from "../protocol"
+import type { ReviewChange, ReviewChangeActor, ReviewFile, ReviewHunkState } from "../protocol"
 import {
   basename,
   isTextReviewChange,
@@ -12,6 +12,14 @@ import {
 type DiffHunk = {
   id: string
 }
+
+/**
+ * Marks a row the host reviews against a before-copy (#809). Rows built from
+ * tool results carry a message or call id here, never this.
+ */
+const HOST_REVIEWED = "before-copy"
+const NO_FILES: ReviewFile[] = []
+const NO_PATHS: string[] = []
 
 /**
  * A zero count is not drawn, a red "-0" reads as a change that is not there,
@@ -27,30 +35,45 @@ export function ReviewPanel({
   selectedPath,
   selectedKey,
   reviewedHunks,
+  files = NO_FILES,
+  tracked = NO_PATHS,
   onSelectPath,
   onOpenReviewChange,
   onReviewAllInChange,
+  onReviewFile,
 }: {
   messages: Message[]
   reviewRevision: number
   selectedPath?: string
   selectedKey?: number
   reviewedHunks: Record<string, ReviewHunkState>
+  /** Pending files the host reviews against a before-copy. */
+  files?: ReviewFile[]
+  /** Every path the host holds a before-copy for; tool results for these are not listed. */
+  tracked?: string[]
   onSelectPath?: (path: string) => void
   onOpenReviewChange?: (change: ReviewChange) => void
   onReviewAllInChange?: (source: string, path: string, action: ReviewHunkState) => void
+  onReviewFile?: (path: string, action: ReviewHunkState) => void
 }) {
   // `messages` is a new array on every streamed delta, and extraction walks
   // every block of every message and splits every patch. Only the reducer
   // arms that can change the review set bump `reviewRevision`, so the memo
   // keys on that and reads `messages` as of the bump (#603).
   const changes = useMemo(() => turnChanges(messages), [reviewRevision])
+  // The host's files come first: where it holds a before-copy it is the one
+  // source for that path, and what tool results say about it is left out.
   const pendingChanges = useMemo(
-    () => changes.map((change) => ({ change, diff: splitDiff(change.patch) }))
-      .filter(({ change, diff }) => (
-        isTextReviewChange(change) && diff.hunks.some((hunk) => !reviewedHunks[reviewKey(change, hunk.id)])
-      )),
-    [changes, reviewedHunks],
+    () => [
+      ...files.map((file) => ({ change: { ...file, source: HOST_REVIEWED, patch: "" } satisfies ReviewChange })),
+      ...changes.map((change) => ({ change, diff: splitDiff(change.patch) }))
+        .filter(({ change, diff }) => (
+          isTextReviewChange(change)
+          && !tracked.some((path) => samePath(path, change.path))
+          && diff.hunks.some((hunk) => !reviewedHunks[reviewKey(change, hunk.id)])
+        )),
+    ],
+    [changes, reviewedHunks, files, tracked],
   )
   const [open, setOpen] = useState(true)
   const [internalSelectedPath, setInternalSelectedPath] = useState<string>()
@@ -77,10 +100,12 @@ export function ReviewPanel({
   const isSingle = pendingChanges.length === 1
   const onlyChange = isSingle ? pendingChanges[0].change : undefined
 
+  const review = (change: ReviewChange, action: ReviewHunkState) => {
+    if (change.source === HOST_REVIEWED) onReviewFile?.(change.path, action)
+    else onReviewAllInChange?.(change.source, change.path, action)
+  }
   const bulkAct = (action: ReviewHunkState) => {
-    for (const { change } of pendingChanges) {
-      onReviewAllInChange?.(change.source, change.path, action)
-    }
+    for (const { change } of pendingChanges) review(change, action)
   }
   const stopHead = (event: MouseEvent | KeyboardEvent) => event.stopPropagation()
 
@@ -108,7 +133,7 @@ export function ReviewPanel({
             <>
               <button
                 className="review-bulk-action accept"
-                onClick={(event) => { stopHead(event); onReviewAllInChange?.(onlyChange!.source, onlyChange!.path, "accepted") }}
+                onClick={(event) => { stopHead(event); review(onlyChange!, "accepted") }}
                 onKeyDown={stopHead}
                 title="Keep all changes in this file"
                 aria-label={`Keep changes in ${basename(onlyChange!.path)}`}
@@ -117,7 +142,7 @@ export function ReviewPanel({
               </button>
               <button
                 className="review-bulk-action reject"
-                onClick={(event) => { stopHead(event); onReviewAllInChange?.(onlyChange!.source, onlyChange!.path, "rejected") }}
+                onClick={(event) => { stopHead(event); review(onlyChange!, "rejected") }}
                 onKeyDown={stopHead}
                 title="Undo all changes in this file"
                 aria-label={`Undo changes in ${basename(onlyChange!.path)}`}
@@ -158,9 +183,7 @@ export function ReviewPanel({
               {pendingChanges.map(({ change }) => {
                 const isSelected = change.source === selected.source && change.path === selected.path
                 const stop = (event: MouseEvent | KeyboardEvent) => event.stopPropagation()
-                const act = (action: ReviewHunkState) => {
-                  onReviewAllInChange?.(change.source, change.path, action)
-                }
+                const act = (action: ReviewHunkState) => review(change, action)
                 return (
                   <div
                     key={`${change.source}:${change.path}`}
