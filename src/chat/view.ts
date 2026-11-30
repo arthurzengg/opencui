@@ -58,6 +58,7 @@ import {
 } from "../../webview/src/review-extract"
 import { reviewAllForPath } from "./review-actions"
 import { ReviewBaselines } from "../review/baselines"
+import { EditorMarks } from "../review/editor-marks"
 import { BaselineFile } from "../review/baseline-file"
 import { workspaceFiles } from "../review/workspace-files"
 import { attachableConversationIDs, buildPrompt, readMentions, readConversationMentions, parseMention } from "./prompt-builder"
@@ -158,6 +159,8 @@ export class ChatView implements vscode.WebviewViewProvider {
   /** The conversation whose before-copies `baselines` holds. */
   private baselineConversation?: string
   private baselineLoads = 0
+  /** The pending changes of `baselines`, drawn in the open editors (#811). */
+  private editorMarks?: EditorMarks
   private contextUsageRequest = 0
   /** Names from the last `command.list` fetch — lets a custom command shadow a built-in. */
   private customCommandNames = new Set<string>()
@@ -230,7 +233,10 @@ export class ChatView implements vscode.WebviewViewProvider {
     )
     this.attachmentStore = new AttachmentStore(context.storageUri ?? context.globalStorageUri)
     this.baselineFile = new BaselineFile(context.storageUri ?? context.globalStorageUri)
-    this.baselines = new ReviewBaselines(workspaceFiles(), () => this.queueReviewFiles())
+    this.baselines = new ReviewBaselines(workspaceFiles(), () => {
+      this.queueReviewFiles()
+      this.editorMarks?.refresh()
+    })
     this.subagentDispatch = new SubagentDispatch({
       taskStore: this.taskStore,
       getSessionID: () => this.sessionID,
@@ -418,6 +424,9 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.pushContext()
       this.queueReviewHunkSync()
     }, null, this.context.subscriptions)
+    this.editorMarks?.dispose()
+    this.editorMarks = new EditorMarks((uri) => this.baselines.pending(uri))
+    this.editorMarks.refresh()
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (!event.contentChanges.length) return
       const uri = event.document.uri.toString()
@@ -539,6 +548,8 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.turnDiffSettleTimer = undefined
     this.flushReviewFiles()
     this.saveBaselines()
+    this.editorMarks?.dispose()
+    this.editorMarks = undefined
     if (this.catalogRefreshTimer) {
       clearTimeout(this.catalogRefreshTimer)
       this.catalogRefreshTimer = undefined
