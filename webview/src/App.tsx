@@ -47,6 +47,7 @@ export default function App() {
     openReviewChange,
     editMessage,
     reviewAllInChange,
+    reviewFile,
     searchFiles,
     listDir,
     attachFile,
@@ -486,6 +487,9 @@ export default function App() {
           selectedPath={reviewRequest?.path}
           selectedKey={reviewRequest?.key}
           reviewedHunks={state.reviewHunks}
+          files={state.reviewFiles}
+          tracked={state.reviewTracked}
+          onReviewFile={reviewFile}
           onSelectPath={openReviewFile}
           onOpenReviewChange={openReviewChangeDebounced}
           onReviewAllInChange={reviewAllInChange}

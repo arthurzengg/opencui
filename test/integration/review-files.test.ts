@@ -1,0 +1,134 @@
+import * as assert from "node:assert"
+import * as fs from "node:fs"
+import * as os from "node:os"
+import * as path from "node:path"
+import * as vscode from "vscode"
+import { workspaceFiles } from "../../src/review/workspace-files"
+
+// The review writes users' files through this adapter (#809), and only a real
+// editor has documents, saves and reloads to write through.
+suite("Review file access in a real editor", () => {
+  const files = workspaceFiles()
+  let dir = ""
+  const at = (name: string) => path.join(dir, name)
+  const uriOf = (name: string) => vscode.Uri.file(at(name)).toString()
+
+  setup(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencui-review-"))
+  })
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors")
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  test("reads a closed file from disk and a missing one as absent", async () => {
+    fs.writeFileSync(at("crlf.txt"), "one\r\ntwo\r\n")
+    assert.strictEqual(await files.read(uriOf("crlf.txt")), "one\r\ntwo\r\n")
+    assert.strictEqual(await files.read(uriOf("missing.txt")), null)
+  })
+
+  test("does not take a file in another encoding for text", async () => {
+    fs.writeFileSync(at("latin1.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]))
+    assert.strictEqual(await files.read(uriOf("latin1.txt")), undefined)
+  })
+
+  test("an open document's unsaved text stands for the file", async () => {
+    fs.writeFileSync(at("open.txt"), "saved\n")
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(at("open.txt")))
+    const edit = new vscode.WorkspaceEdit()
+    edit.insert(doc.uri, new vscode.Position(0, 0), "un")
+    await vscode.workspace.applyEdit(edit)
+    assert.strictEqual(await files.read(uriOf("open.txt")), "unsaved\n")
+  })
+
+  const rewrites: Array<[string, string, string]> = [
+    ["CRLF line endings", "one\r\ntwo\r\nthree\r\n", "one\r\ntwo changed\r\nthree\r\nfour\r\n"],
+    ["a missing final newline", "alpha\nbeta", "alpha\nbeta changed\n"],
+    ["an emptied file", "gone\n", ""],
+  ]
+  for (const [name, before, after] of rewrites) {
+    test(`rewrites a file back and saves it: ${name}`, async () => {
+      fs.writeFileSync(at("file.txt"), after)
+      assert.strictEqual(await files.rewrite(uriOf("file.txt"), after, before), true)
+      assert.strictEqual(fs.readFileSync(at("file.txt"), "utf8"), before)
+    })
+  }
+
+  test("writes nothing to a file that is not what it was told", async () => {
+    fs.writeFileSync(at("moved.txt"), "what is really there\n")
+    assert.strictEqual(await files.rewrite(uriOf("moved.txt"), "what the review last saw\n", "before\n"), false)
+    assert.strictEqual(fs.readFileSync(at("moved.txt"), "utf8"), "what is really there\n")
+  })
+
+  test("creates only a file that is not there, in a folder that may be gone too", async () => {
+    assert.strictEqual(await files.create(uriOf("deep/er/restored.txt"), "back\n"), true)
+    assert.strictEqual(fs.readFileSync(at("deep/er/restored.txt"), "utf8"), "back\n")
+    assert.strictEqual(await files.create(uriOf("deep/er/restored.txt"), "again\n"), false)
+    assert.strictEqual(fs.readFileSync(at("deep/er/restored.txt"), "utf8"), "back\n")
+  })
+
+  test("removes a file", async () => {
+    fs.writeFileSync(at("created.txt"), "new\n")
+    assert.strictEqual(await files.remove(uriOf("created.txt")), true)
+    assert.strictEqual(fs.existsSync(at("created.txt")), false)
+  })
+
+  // How the chat view tells the agent's writes from the user's typing while
+  // a turn runs. Neither fact is documented, so both are pinned here.
+  suite("what a change says about who made it", () => {
+    // A document outside the workspace is not reloaded promptly, so these
+    // files live inside it.
+    const inside = path.join(vscode.workspace.workspaceFolders![0]!.uri.fsPath, ".review-tmp")
+    const nextStep = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    suiteSetup(() => fs.mkdirSync(inside, { recursive: true }))
+    suiteTeardown(async () => {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors")
+      fs.rmSync(inside, { recursive: true, force: true })
+    })
+
+    async function changed(name: string, act: (doc: vscode.TextDocument) => unknown) {
+      fs.writeFileSync(path.join(inside, name), "before\n")
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(inside, name)))
+      await vscode.window.showTextDocument(doc)
+      const seen = new Promise<{ announced: boolean; aStepLater: boolean; reason: vscode.TextDocumentChangeReason | undefined }>((resolve) => {
+        const listener = vscode.workspace.onDidChangeTextDocument(async (event) => {
+          if (event.document !== doc || !event.contentChanges.length) return
+          listener.dispose()
+          const announced = event.document.isDirty
+          await nextStep()
+          resolve({ announced, aStepLater: event.document.isDirty, reason: event.reason })
+        })
+      })
+      await act(doc)
+      return seen
+    }
+
+    test("a document rewritten from disk stays clean", async function () {
+      this.timeout(30_000)
+      const seen = await changed("agent.txt", (doc) => fs.writeFileSync(doc.uri.fsPath, "after, written by another program\n"))
+      assert.deepStrictEqual(seen, { announced: false, aStepLater: false, reason: undefined })
+    })
+
+    test("a typed edit is dirty one step after it is announced, not before", async () => {
+      const seen = await changed("user.txt", () => vscode.commands.executeCommand("type", { text: "typed " }))
+      assert.deepStrictEqual(seen, { announced: false, aStepLater: true, reason: undefined })
+    })
+
+    test("an undo names its reason", async () => {
+      const seen = await changed("undo.txt", async () => {
+        await vscode.commands.executeCommand("type", { text: "typed " })
+        const undone = new Promise<vscode.TextDocumentChangeReason | undefined>((resolve) => {
+          const listener = vscode.workspace.onDidChangeTextDocument((event) => {
+            if (!event.contentChanges.length) return
+            listener.dispose()
+            resolve(event.reason)
+          })
+        })
+        await vscode.commands.executeCommand("undo")
+        assert.strictEqual(await undone, vscode.TextDocumentChangeReason.Undo)
+      })
+      assert.strictEqual(seen.aStepLater, true)
+    })
+  })
+})

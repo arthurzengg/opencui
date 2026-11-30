@@ -44,6 +44,11 @@ export function createEventTranslator() {
   // session.idle that does arrive before the next execution is then
   // dropped, since a second idle would flush a second queued message.
   const idled = new Set<string>()
+  // Prompts waiting in a session's inbox. A prompt is delivered under the id
+  // its user message then has in the log (recorded from 2.2.5, 2.3.2 and
+  // 2.4.1); other inbox items, a subagent's report among them, are not user
+  // messages.
+  const prompts = new Set<string>()
   const idle = (sessionID: string): HostEvent[] => {
     executing.delete(sessionID)
     writing.delete(sessionID)
@@ -185,6 +190,19 @@ export function createEventTranslator() {
         })
         tools.delete(d.id)
         return out
+      }
+      case "session.inbox.enqueued": {
+        const d = event.data as Data<"session.inbox.enqueued">
+        if (d.item.type === "user") prompts.add(d.inboxID)
+        return []
+      }
+      // 2.0 has no user message event. Without this one a message sent from
+      // the panel never learned its server id, which the turn's diff, /undo
+      // and editing a prompt all address the turn by (#809).
+      case "session.inbox.delivered": {
+        const d = event.data as Data<"session.inbox.delivered">
+        if (!prompts.delete(d.inboxID)) return []
+        return [{ type: "message.updated", properties: { info: { id: d.inboxID, sessionID: d.sessionID, role: "user" } } }]
       }
       case "session.execution.started": {
         const d = event.data as Data<"session.execution.started">

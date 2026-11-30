@@ -22,6 +22,7 @@ import type {
   QuestionInfo,
   ReviewChange,
   ReviewChangeActor,
+  ReviewFile,
   ReviewHunkState,
   Selection,
   ToolUpdate,
@@ -84,6 +85,10 @@ export type ChatState = {
   context?: EditorContextRef
   messages: Message[]
   reviewHunks: Record<string, ReviewHunkState>
+  /** Pending files the host reviews against a before-copy (#809). */
+  reviewFiles: ReviewFile[]
+  /** Every path the host holds a before-copy for, pending or settled. */
+  reviewTracked: string[]
   /**
    * Bumped only by the arms that can change what the Review panel extracts
    * from `messages`: completed tools, patches, restore, removal, clear.
@@ -137,6 +142,8 @@ const initial: ChatState = {
   commands: [],
   messages: [],
   reviewHunks: {},
+  reviewFiles: [],
+  reviewTracked: [],
   reviewRevision: 0,
   queued: [],
   idleNonce: 0,
@@ -252,6 +259,9 @@ export function reducer(state: ChatState, action: Action): ChatState {
         conversationID: action.conversationID,
         messages: action.messages,
         reviewHunks: action.reviewHunks ?? {},
+        // The host sends the conversation's own right after.
+        reviewFiles: [],
+        reviewTracked: [],
         reviewRevision: state.reviewRevision + 1,
         retry: undefined,
         pendingPermission: undefined,
@@ -375,6 +385,8 @@ export function reducer(state: ChatState, action: Action): ChatState {
             : m,
         ),
       }
+    case "reviewFiles":
+      return { ...state, reviewFiles: action.files, reviewTracked: action.tracked }
     case "reviewHunkState": {
       const reviewHunks = { ...state.reviewHunks }
       if (action.state) reviewHunks[action.key] = action.state
@@ -655,6 +667,9 @@ export function useChatState() {
     },
     reviewAllInChange(source: string, path: string, action: ReviewHunkState) {
       vscode.post({ type: "reviewAllInChange", source, path, action })
+    },
+    reviewFile(path: string, action: ReviewHunkState) {
+      vscode.post({ type: "reviewFile", path, action })
     },
     setAgent(name?: string) {
       vscode.post({ type: "setAgent", name })

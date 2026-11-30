@@ -1,0 +1,208 @@
+import type { TurnFileDiff } from "../backend/turn-diff"
+import { countChanges, mirrorChanges, applyChanges, type TextChange } from "./line-diff"
+import { patchSides } from "./patch-sides"
+
+/**
+ * One file under review: its text before the agent touched it and the text
+ * the review last saw. `null` is a file that does not exist, so a created
+ * file has no `before` and a deleted one no `after`.
+ */
+export type ReviewEntry = {
+  uri: string
+  /** Shown in the review card; relative to the workspace where it can be. */
+  path: string
+  /**
+   * Other spellings of the same file. Tool results name a file by its
+   * absolute path, or relative to the git root, depending on the tool.
+   */
+  names?: string[]
+  before: string | null
+  after: string | null
+}
+
+/** A pending file as the review card lists it. */
+export type ReviewFileRow = {
+  path: string
+  kind: "created" | "updated" | "deleted"
+  additions: number
+  deletions: number
+}
+
+/** What the review reads and writes. Every text is the one VS Code shows for the file. */
+export type ReviewFiles = {
+  /** `null`: no such file. `undefined`: it is there but cannot be read as that text. */
+  read(uri: string): Promise<string | null | undefined>
+  /** Turns the file from `from` into `to`. False, with nothing written, when the file is not `from`. */
+  rewrite(uri: string, from: string, to: string): Promise<boolean>
+  /** Writes a file that does not exist. False when it does. */
+  create(uri: string, text: string): Promise<boolean>
+  remove(uri: string): Promise<boolean>
+}
+
+/**
+ * A before-copy is the whole file, held in memory and written to disk with
+ * the conversation. Past this size a file stays on the review's older path.
+ */
+const MAX_PATCH_LENGTH = 2_000_000
+
+/** `moved`: the file is no longer what the review last saw, so nothing was written. */
+export type UndoOutcome = "done" | "moved" | "unknown"
+
+/**
+ * The files a conversation has under review, each against the text it had
+ * before the agent touched it (#809). A file is pending while the two differ:
+ * Keep moves the before-copy forward, Undo writes it back.
+ *
+ * A before-copy comes from a turn's diff and is taken only when the diff's
+ * after side is the file as it stands, which is what proves the patch carried
+ * the whole file. Undo likewise writes only to a file that still reads as the
+ * review last saw it.
+ */
+export class ReviewBaselines {
+  private entries = new Map<string, ReviewEntry>()
+  private counts = new WeakMap<ReviewEntry, { before: string | null; after: string | null; additions: number; deletions: number }>()
+
+  constructor(
+    private readonly files: ReviewFiles,
+    private readonly changed: () => void,
+  ) {}
+
+  load(entries: readonly ReviewEntry[]) {
+    this.entries = new Map(entries.map((entry) => [entry.uri, { ...entry }]))
+    this.changed()
+  }
+
+  list(): ReviewEntry[] {
+    return [...this.entries.values()]
+  }
+
+  /** Every file the review holds, pending or settled, under each name it goes by. */
+  paths(): string[] {
+    return this.list().flatMap((entry) => [entry.path, ...(entry.names ?? [])])
+  }
+
+  tracks(uri: string): boolean {
+    return this.entries.has(uri)
+  }
+
+  rows(): ReviewFileRow[] {
+    return this.list()
+      .filter((entry) => entry.before !== entry.after)
+      .map((entry) => {
+        let count = this.counts.get(entry)
+        if (!count || count.before !== entry.before || count.after !== entry.after) {
+          count = { before: entry.before, after: entry.after, ...countChanges(entry.before, entry.after) }
+          this.counts.set(entry, count)
+        }
+        return {
+          path: entry.path,
+          kind: entry.before === null ? "created" : entry.after === null ? "deleted" : "updated",
+          additions: count.additions,
+          deletions: count.deletions,
+        }
+      })
+  }
+
+  /**
+   * A turn begins. Files settled during the last one were kept only so that
+   * turn's diff could not bring them back.
+   */
+  startTurn() {
+    let dropped = false
+    for (const [uri, entry] of this.entries) {
+      if (entry.before !== entry.after) continue
+      this.entries.delete(uri)
+      dropped = true
+    }
+    if (dropped) this.changed()
+  }
+
+  /**
+   * Folds a turn's diff in. A file the review does not hold gets its
+   * before-copy from the diff; one it already holds keeps the older copy and
+   * follows the file. Answers the paths taken on.
+   */
+  async seed(files: ReadonlyArray<{ uri: string; path: string; names?: string[]; diff: TurnFileDiff }>): Promise<string[]> {
+    const taken: string[] = []
+    let moved = false
+    for (const { uri, path, names, diff } of files) {
+      const now = await this.files.read(uri)
+      if (now === undefined) continue
+      const held = this.entries.get(uri)
+      if (held) {
+        if (held.after !== now) {
+          held.after = now
+          moved = true
+        }
+        continue
+      }
+      const sides = diff.patch.length > MAX_PATCH_LENGTH ? undefined : patchSides(diff)
+      // The diff may be a step behind the file while the agent is still
+      // writing; the next one settles it.
+      if (!sides || sides.after !== now) continue
+      this.entries.set(uri, { uri, path, ...(names?.length ? { names } : {}), before: sides.before, after: now })
+      taken.push(path)
+    }
+    if (moved || taken.length) this.changed()
+    return taken
+  }
+
+  /** The agent changed files the review holds, outside any open document: read them again. */
+  async follow() {
+    let moved = false
+    for (const entry of this.list()) {
+      const now = await this.files.read(entry.uri)
+      if (now === undefined || now === entry.after) continue
+      // The entry may have been dropped while the file was being read.
+      if (this.entries.get(entry.uri) !== entry) continue
+      entry.after = now
+      moved = true
+    }
+    if (moved) this.changed()
+  }
+
+  /**
+   * An open document the review holds changed. The agent's writes move the
+   * file forward; the user's own edits are carried into the before-copy where
+   * they fall outside the agent's changes.
+   */
+  documentChanged(uri: string, text: string, changes: readonly TextChange[], byAgent: boolean) {
+    const entry = this.entries.get(uri)
+    if (!entry || entry.after === text) return
+    if (!byAgent && entry.before !== null && entry.after !== null && applyChanges(entry.after, changes) === text) {
+      entry.before = mirrorChanges(entry.before, entry.after, changes)
+    }
+    entry.after = text
+    this.changed()
+  }
+
+  async keep(path: string): Promise<void> {
+    const entry = this.byPath(path)
+    if (!entry) return
+    const now = await this.files.read(entry.uri)
+    if (now !== undefined) entry.after = now
+    entry.before = entry.after
+    this.changed()
+  }
+
+  async undo(path: string): Promise<UndoOutcome> {
+    const entry = this.byPath(path)
+    if (!entry) return "unknown"
+    const now = await this.files.read(entry.uri)
+    if (now === undefined || now !== entry.after) return "moved"
+    const done =
+      entry.before === null
+        ? await this.files.remove(entry.uri)
+        : entry.after === null
+          ? await this.files.create(entry.uri, entry.before)
+          : await this.files.rewrite(entry.uri, entry.after, entry.before)
+    if (!done) return "moved"
+    entry.after = entry.before
+    this.changed()
+    return "done"
+  }
+
+  private byPath(path: string): ReviewEntry | undefined {
+    return this.list().find((entry) => entry.path === path)
+  }
+}

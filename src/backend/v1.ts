@@ -2,6 +2,7 @@ import { createOpencodeClient } from "@opencode-ai/sdk"
 import { createOpencodeClient as createOpencodeClientV2 } from "@opencode-ai/sdk/v2"
 import type { ApiResult, BackendApi } from "./api"
 import { refreshInstance, removeProviderAuth } from "../provider/provider-format"
+import { turnFiles } from "./turn-diff"
 
 type SdkResult<T, E> = { data?: T; error?: E; response?: { status: number } }
 
@@ -24,6 +25,9 @@ export function createV1Api(url: string, directory: string): BackendApi {
   const client = createOpencodeClient({ baseUrl: url, directory })
   const clientV2 = createOpencodeClientV2({ baseUrl: url, directory })
   const query = { directory }
+  // Asked until it answers, then kept: the folder does not move under a running server.
+  let worktree: string | undefined
+  const projectRoot = async () => (worktree ??= (await client.path.get({ query })).data?.worktree)
   return {
     directory,
     session: {
@@ -43,6 +47,15 @@ export function createV1Api(url: string, directory: string): BackendApi {
       summarize: (id, body) => call(client.session.summarize({ path: { id }, query, body })),
       init: (id, body) => call(client.session.init({ path: { id }, query, body })),
       fork: (id, body) => call(client.session.fork({ path: { id }, query, body })),
+      // The frozen v1 client still types this route as before/after contents;
+      // the server answers patches, which is what the v2 client describes.
+      diff: async (id, messageID) => {
+        const res = result(await clientV2.session.diff({ sessionID: id, directory, messageID }))
+        if (res.error !== undefined) return res
+        const root = await projectRoot()
+        if (!root) return { error: new Error("the server did not report its project folder"), status: 0 }
+        return { data: { root, files: turnFiles(res.data) }, status: res.status }
+      },
     },
     permission: {
       reply: (requestID, reply) => call(clientV2.permission.reply({ requestID, reply, directory })),

@@ -89,6 +89,16 @@ export type MockOpencodeServer = {
   sessionListQueries: Array<Record<string, string>>
   /** Configure what GET /session/{id}/message (session.messages) returns for one session. */
   setSessionMessages: (sessionID: string, items: Array<Record<string, unknown>>) => void
+  /**
+   * Configure what GET /session/{id}/diff answers: the turn's diff, keyed by
+   * the user message that began the turn. An unknown message answers `[]`, as
+   * the server does (recorded from 1.19.6).
+   */
+  setTurnDiff: (messageID: string, files: unknown[]) => void
+  /** Query string of every GET /session/{id}/diff call, in call order. */
+  turnDiffQueries: Array<Record<string, string>>
+  /** The git root GET /path reports (default: the request's directory). */
+  setWorktree: (worktree: string | undefined) => void
   /** Session ids of every DELETE /session/{id} call, in call order. */
   sessionDeletes: string[]
   /**
@@ -167,6 +177,9 @@ export async function startMockOpencode(): Promise<MockOpencodeServer> {
   let sessionUpdateStatus = 200
   const sessionListQueries: Array<Record<string, string>> = []
   const sessionMessages = new Map<string, Array<Record<string, unknown>>>()
+  const turnDiffs = new Map<string, unknown[]>()
+  const turnDiffQueries: Array<Record<string, string>> = []
+  let worktree: string | undefined
   let agents: Array<Record<string, unknown>> = [
     {
       name: "default",
@@ -322,6 +335,26 @@ export async function startMockOpencode(): Promise<MockOpencodeServer> {
     const messagesMatch = path.match(/^\/session\/([^/]+)\/message$/)
     if (messagesMatch && req.method === "GET") {
       reply(res, 200, sessionMessages.get(messagesMatch[1]!) ?? [])
+      return
+    }
+
+    // The turn's diff (#809). Bodies are set by tests from recorded answers.
+    if (path.match(/^\/session\/[^/]+\/diff$/) && req.method === "GET") {
+      const query = Object.fromEntries(url.searchParams)
+      turnDiffQueries.push(query)
+      reply(res, 200, turnDiffs.get(query.messageID ?? "") ?? [])
+      return
+    }
+    // Where the project lives; the shape is recorded from 1.19.6.
+    if (path === "/path" && req.method === "GET") {
+      const directory = url.searchParams.get("directory") ?? ""
+      reply(res, 200, {
+        home: "/home/scratch",
+        state: "/home/scratch/.local/state/opencode",
+        config: "/home/scratch/.config/opencode",
+        worktree: worktree ?? directory,
+        directory,
+      })
       return
     }
 
@@ -635,6 +668,13 @@ export async function startMockOpencode(): Promise<MockOpencodeServer> {
     },
     setSessionMessages(sessionID, items) {
       sessionMessages.set(sessionID, items)
+    },
+    setTurnDiff(messageID, files) {
+      turnDiffs.set(messageID, files)
+    },
+    turnDiffQueries,
+    setWorktree(next) {
+      worktree = next
     },
     setSessionStatus(sessionID, status) {
       if (status) sessionStatuses.set(sessionID, status)

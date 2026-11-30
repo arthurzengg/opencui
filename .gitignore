@@ -30,3 +30,6 @@ CLAUDE.md
 .env
 .env.*
 !.env.example
+
+# Files the integration tests write inside the fixture workspace and remove again.
+test/integration/fixtures/.review-tmp/

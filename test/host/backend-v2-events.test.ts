@@ -28,6 +28,19 @@ describe("opencode 2.0 event translator (#684)", () => {
     ])
   })
 
+  // The two events as a 2.4.1 scratch server sent them for one prompt; 2.2.5
+  // and 2.3.2 send the same, and the id is the user message's in the log.
+  it("announces a delivered prompt as the turn's user message, under the server's id (#809)", () => {
+    const t = createEventTranslator().translate
+    const prompt = "msg_2287c937b001oVeZ20MIT9G2Lx"
+    expect(t(ev("session.inbox.enqueued", { inboxID: prompt, sessionID: S, item: { type: "user", payload: { text: "scenario:edits Make the scripted edits." }, delivery: "steer" } }))).toEqual([])
+    expect(t(ev("session.inbox.delivered", { sessionID: S, inboxID: prompt }))).toEqual([
+      { type: "message.updated", properties: { info: { id: prompt, sessionID: S, role: "user" } } },
+    ])
+    // Only once, and only for an item it saw queued as a prompt.
+    expect(t(ev("session.inbox.delivered", { sessionID: S, inboxID: prompt }))).toEqual([])
+  })
+
   it("carries a tool call through pending, running, and completed with its name and input", () => {
     const t = createEventTranslator().translate
     expect(t(ev("session.tool.input.started", { sessionID: S, assistantMessageID: M, id: "call_1", name: "read" }))).toEqual([

@@ -14,6 +14,13 @@ export type MockOpencodeV2 = {
   /** What the active route answers: the sessions the server is running. */
   active: Record<string, SessionActive>
   messages: Record<string, SessionMessageInfo[]>
+  /**
+   * What the diff route answers for a turn, keyed by the user message that
+   * began it (#809). Tests set it from recorded answers.
+   */
+  turnDiffs: Record<string, unknown[]>
+  /** The git root the location route reports (default: the request's directory). */
+  projectDirectory?: string
   models: ModelInfo[]
   providers: ProviderInfo[]
   agents: AgentInfo[]
@@ -40,6 +47,8 @@ export async function startMockOpencodeV2(password = "test-password"): Promise<M
     sessions: [],
     active: {} as Record<string, SessionActive>,
     messages: {},
+    turnDiffs: {} as Record<string, unknown[]>,
+    projectDirectory: undefined as string | undefined,
     models: [],
     providers: [],
     agents: [],
@@ -208,6 +217,20 @@ export async function startMockOpencodeV2(password = "test-password"): Promise<M
       const rows = state.messages[messages[1]!]
       if (!rows) return notFound(res, "Session", messages[1]!)
       return messagePage(res, rows, query)
+    }
+    // The turn's diff (#809). A message the session does not have answers a
+    // tagged 404 (recorded from 2.4.1).
+    const diff = path.match(/^\/api\/session\/([^/]+)\/diff$/)
+    if (diff && req.method === "GET") {
+      if (!state.sessions.some((s) => s.id === diff[1])) return notFound(res, "Session", diff[1]!)
+      const files = state.turnDiffs[query.from ?? ""]
+      if (!files) return json(res, 404, { _tag: "MessageNotFoundError", sessionID: diff[1], messageID: query.from, message: `Message not found: ${query.from}` })
+      return json(res, 200, { data: files })
+    }
+    // Where the project lives; the shape is recorded from 2.4.1.
+    if (path === "/api/location" && req.method === "GET") {
+      const root = state.projectDirectory ?? location.directory
+      return json(res, 200, { directory: location.directory, project: { id: "2453625748fb1f8d41e3f7bfefe5af2ec50eed66", directory: root, canonical: root } })
     }
     // Replies answer 204 with no body, as the server does.
     if (/^\/api\/session\/[^/]+\/permission\/[^/]+\/reply$/.test(path) && req.method === "POST") return empty(res)

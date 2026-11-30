@@ -35,6 +35,10 @@ export type BuiltinRunnerDeps = {
   getRedoStack: () => ChatMessage[][]
   getReviewHunks: () => Record<string, ReviewHunkState>
   clearReviewHunks: () => void
+  /** The server put files back (or forward again); the before-copy review reads them anew. */
+  filesReverted: () => void
+  /** Carries the files under review into a forked conversation. */
+  forkReview: (conversationID: string) => Promise<void>
   saveActive: () => void
   sendConversationState: () => void
   resetSessionState: () => void
@@ -164,6 +168,7 @@ export class BuiltinRunners {
       log("undo: session.revert threw", e)
       return
     }
+    this.deps.filesReverted()
     this.deps.getRedoStack().push(messages.slice(idx))
     this.deps.setMessages(messages.slice(0, idx))
     this.deps.clearReviewHunks()
@@ -205,6 +210,7 @@ export class BuiltinRunners {
       redoStack.push(tail)
       return
     }
+    this.deps.filesReverted()
     this.deps.setMessages([...this.deps.getMessages(), ...tail])
     this.deps.saveActive()
     this.deps.sendConversationState()
@@ -240,6 +246,7 @@ export class BuiltinRunners {
       const conversation = this.deps.manager.add(forked.title || "Forked chat")
       this.deps.manager.setActiveID(conversation.id)
       this.deps.manager.updateActive((c) => ({ ...c, sessionID: forked.id, messages: copied, reviewHunks: copiedHunks }))
+      await this.deps.forkReview(conversation.id)
       this.deps.applyActiveSnapshot()
       await this.deps.manager.flushPersist()
       this.deps.sendConversationState()

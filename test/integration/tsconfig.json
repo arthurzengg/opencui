@@ -4,7 +4,7 @@
     "target": "ES2022",
     "lib": ["ES2022"],
     "moduleResolution": "node",
-    "rootDir": ".",
+    "rootDir": "../..",
     "outDir": "../../dist/test/integration",
     "strict": true,
     "esModuleInterop": true,
@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "types": ["node", "mocha", "vscode"]
   },
-  "include": ["./**/*.ts"]
+  "include": ["./**/*.ts", "../../src/review/workspace-files.ts"]
 }

@@ -77,6 +77,8 @@ function makeHarness(opts: HarnessOpts = {}) {
     clearReviewHunks: vi.fn(() => {
       state.reviewHunks = {}
     }),
+    filesReverted: vi.fn(),
+    forkReview: vi.fn(async () => {}),
     saveActive: vi.fn(),
     sendConversationState: vi.fn(),
     resetSessionState: vi.fn(),
@@ -256,6 +258,8 @@ describe("BuiltinRunners: /undo", () => {
     expect(state.redoStack).toHaveLength(1)
     expect(state.redoStack[0]!.map((m) => m.id)).toEqual(["u2", "a2"])
     expect(deps.clearReviewHunks).toHaveBeenCalled()
+    // The server put the files back; the before-copy review reads them anew (#809).
+    expect(deps.filesReverted).toHaveBeenCalled()
     expect(deps.saveActive).toHaveBeenCalled()
     expect(deps.sendConversationState).toHaveBeenCalled()
     expect(state.posted).toContainEqual({ type: "setComposerText", text: "second" })
@@ -269,6 +273,7 @@ describe("BuiltinRunners: /undo", () => {
     expect(win.showErrorMessage).toHaveBeenCalledWith("Failed to undo the last turn.")
     expect(state.messages).toHaveLength(2)
     expect(state.redoStack).toHaveLength(0)
+    expect(deps.filesReverted).not.toHaveBeenCalled()
     expect(deps.saveActive).not.toHaveBeenCalled()
   })
 })
@@ -284,7 +289,7 @@ describe("BuiltinRunners: /redo", () => {
 
   it("unreverts and reappends the tail when restoring the latest turn", async () => {
     const tail = [user("u2", "second", "b_u2"), assistant("a2", "answer")]
-    const { runners, state } = makeHarness({
+    const { runners, deps, state } = makeHarness({
       messages: [user("u1", "first", "b_u1")],
       redoStack: [tail],
     })
@@ -293,6 +298,7 @@ describe("BuiltinRunners: /redo", () => {
     await runners.run("redo", makeBackend({ unrevert, revert }))
     expect(unrevert).toHaveBeenCalled()
     expect(revert).not.toHaveBeenCalled()
+    expect(deps.filesReverted).toHaveBeenCalled()
     expect(state.messages.map((m) => m.id)).toEqual(["u1", "u2", "a2"])
     expect(state.redoStack).toHaveLength(0)
     expect(state.posted).toContainEqual({ type: "setComposerText", text: "" })
@@ -360,6 +366,8 @@ describe("BuiltinRunners: /fork", () => {
     expect(copied.map((m) => m.backendID)).toEqual(["n1", "n2"])
     expect(copied.every((m) => m.pending === false)).toBe(true)
     expect(updated.reviewHunks).toEqual({ "src/x.ts:0": "accepted" })
+    // The files under review go with the fork (#809).
+    expect(deps.forkReview).toHaveBeenCalledWith("conv_new")
     expect(deps.applyActiveSnapshot).toHaveBeenCalled()
     expect(deps.attachSubscription).toHaveBeenCalledWith(backend, "sess_fork")
     expect(state.posted).toContainEqual({ type: "contextUsage", usage: undefined })

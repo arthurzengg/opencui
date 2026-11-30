@@ -57,6 +57,9 @@ import {
   turnChanges,
 } from "../../webview/src/review-extract"
 import { reviewAllForPath } from "./review-actions"
+import { ReviewBaselines } from "../review/baselines"
+import { BaselineFile } from "../review/baseline-file"
+import { workspaceFiles } from "../review/workspace-files"
 import { attachableConversationIDs, buildPrompt, readMentions, readConversationMentions, parseMention } from "./prompt-builder"
 import { buildManifest } from "../workspace-context/manifest"
 import { collectAutoContext } from "../workspace-context/collector"
@@ -149,6 +152,12 @@ export class ChatView implements vscode.WebviewViewProvider {
   /** Webview ID of the user message currently awaiting a backend ID from the stream. */
   private pendingUserBackendID?: string
   private reviewHunks: Record<string, ReviewHunkState> = {}
+  /** Files reviewed against the text they had before the agent touched them (#809). */
+  private readonly baselines: ReviewBaselines
+  private readonly baselineFile: BaselineFile
+  /** The conversation whose before-copies `baselines` holds. */
+  private baselineConversation?: string
+  private baselineLoads = 0
   private contextUsageRequest = 0
   /** Names from the last `command.list` fetch — lets a custom command shadow a built-in. */
   private customCommandNames = new Set<string>()
@@ -220,6 +229,8 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.post({ type: "permissionRules", rules }),
     )
     this.attachmentStore = new AttachmentStore(context.storageUri ?? context.globalStorageUri)
+    this.baselineFile = new BaselineFile(context.storageUri ?? context.globalStorageUri)
+    this.baselines = new ReviewBaselines(workspaceFiles(), () => this.queueReviewFiles())
     this.subagentDispatch = new SubagentDispatch({
       taskStore: this.taskStore,
       getSessionID: () => this.sessionID,
@@ -252,6 +263,8 @@ export class ChatView implements vscode.WebviewViewProvider {
       clearReviewHunks: () => {
         this.reviewHunks = {}
       },
+      filesReverted: () => void this.baselines.follow(),
+      forkReview: (conversationID) => this.baselineFile.save(conversationID, this.baselines.list()),
       saveActive: () => this.saveActive(),
       sendConversationState: () => this.sendConversationState(),
       resetSessionState: () => this.resetSessionState(),
@@ -295,6 +308,10 @@ export class ChatView implements vscode.WebviewViewProvider {
   private postIdle() {
     this.turnActive = false
     this.post({ type: "sessionIdle" })
+    this.queueTurnDiff()
+    // A 1.x server works out the last step's diff after it reports idle.
+    if (this.turnDiffSettleTimer) clearTimeout(this.turnDiffSettleTimer)
+    this.turnDiffSettleTimer = setTimeout(() => this.queueTurnDiff(), ChatView.TURN_DIFF_SETTLE_MS)
   }
 
   private postAgentsStatus(tasks: AgentTask[]) {
@@ -401,6 +418,21 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.pushContext()
       this.queueReviewHunkSync()
     }, null, this.context.subscriptions)
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      if (!event.contentChanges.length) return
+      const uri = event.document.uri.toString()
+      if (!this.baselines.tracks(uri)) return
+      const text = event.document.getText()
+      const changes = event.contentChanges.map((change) => ({ offset: change.rangeOffset, length: change.rangeLength, text: change.text }))
+      // While a turn runs, a document rewritten from disk is the agent's
+      // doing. Such a document stays clean; one the user typed in is marked
+      // dirty, but only a step after the change is announced, and an undo
+      // back to the saved text is clean too yet names its reason (all
+      // measured in a real editor, see review-files.test.ts). So every change
+      // waits that one step, which also keeps them in order.
+      const fromDisk = this.turnActive && event.reason === undefined && !event.document.isDirty
+      setTimeout(() => this.baselines.documentChanged(uri, text, changes, fromDisk && !event.document.isDirty), 0)
+    }, null, this.context.subscriptions)
     vscode.window.onDidChangeTextEditorSelection(
       () => this.pushContext(),
       null,
@@ -502,6 +534,11 @@ export class ChatView implements vscode.WebviewViewProvider {
       clearTimeout(this.reviewSyncTimer)
       this.reviewSyncTimer = undefined
     }
+    for (const timer of [this.turnDiffTimer, this.turnDiffSettleTimer]) if (timer) clearTimeout(timer)
+    this.turnDiffTimer = undefined
+    this.turnDiffSettleTimer = undefined
+    this.flushReviewFiles()
+    this.saveBaselines()
     if (this.catalogRefreshTimer) {
       clearTimeout(this.catalogRefreshTimer)
       this.catalogRefreshTimer = undefined
@@ -881,6 +918,9 @@ export class ChatView implements vscode.WebviewViewProvider {
     const wasActive = this.manager.getActiveID() === id
     const removedStorageIDs = this.manager.storageIDs(id)
     this.manager.remove(id)
+    // Its before-copies go with it, including any still waiting to be written.
+    if (this.baselineConversation === id) this.baselineConversation = undefined
+    void this.baselineFile.save(id, [])
     // Drop the deleted conversation's task history so the popover
     // doesn't carry forward rows the user can no longer trace back to
     // anything. Best-effort; failures here aren't fatal.
@@ -1078,10 +1118,12 @@ export class ChatView implements vscode.WebviewViewProvider {
         this.messages = msg.messages.map((m) => ({ ...m, pending: false }))
         this.reviewHunks = msg.reviewHunks ?? {}
         this.queueReviewHunkSync()
+        void this.loadBaselines()
         return
       case "clear":
         this.messages = []
         this.reviewHunks = {}
+        this.baselines.load([])
         this.saveActive()
         return
       case "userMessage": {
@@ -1162,6 +1204,8 @@ export class ChatView implements vscode.WebviewViewProvider {
         )
         this.saveActive()
         this.queueReviewHunkSync()
+        // A step that changed files has ended: the turn's diff has them now.
+        this.queueTurnDiff()
         return
       case "reviewHunkState":
         this.reviewHunks = { ...this.reviewHunks }
@@ -1491,6 +1535,9 @@ export class ChatView implements vscode.WebviewViewProvider {
       case "reviewAllInChange":
         await this.handleReviewAllInChange(msg.source, msg.path, msg.action)
         return
+      case "reviewFile":
+        await this.handleReviewFile(msg.path, msg.action)
+        return
       case "setAgent":
         // prefs.onChange re-posts selection + catalog, which is the echo the
         // picker's optimistic chip waits on.
@@ -1767,6 +1814,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     const ctx = getEditorContext()
     const label = formatContextHeader(ctx)
     const userMessageID = mintUserMessageID()
+    this.baselines.startTurn()
     // The message persists every chip pair as written — the edit flow rebuilds
     // label→id bindings from them. Self-mentions and duplicate chips are
     // filtered out of what the PROMPT attaches, never out of the message.
@@ -2054,6 +2102,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     const ctx = getEditorContext()
     const label = formatContextHeader(ctx)
     const userMessageID = mintUserMessageID()
+    this.baselines.startTurn()
     // Show the typed invocation, never the expanded template — the SSE
     // onUserMessage only associates the backend id, it never rewrites the text.
     const display = "/" + command + (args ? " " + args : "")
@@ -2164,6 +2213,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.redoStack = [] // a /compact or /init turn diverges the history
     const ctx = getEditorContext()
     const userMessageID = mintUserMessageID()
+    this.baselines.startTurn()
     this.pendingUserBackendID = userMessageID
     this.post({
       type: "userMessage",
@@ -2195,6 +2245,8 @@ export class ChatView implements vscode.WebviewViewProvider {
         if (res.error) {
           log("session.revert failed", res.error)
           revertFailed = true
+        } else {
+          void this.baselines.follow()
         }
       } catch (e) {
         log("session.revert threw", e)
@@ -2698,6 +2750,160 @@ export class ChatView implements vscode.WebviewViewProvider {
     return this.servers.currentWorkspace()?.fsPath
   }
 
+  private async handleReviewFile(path: string, action: ReviewHunkState) {
+    if (action === "accepted") {
+      await this.baselines.keep(path)
+      return
+    }
+    const edited = this.baselines.rows().some((row) => row.path === path && row.kind === "updated")
+    const outcome = await this.baselines.undo(path)
+    if (outcome === "moved") {
+      vscode.window.showWarningMessage(
+        `OpenCode Panel: couldn't undo the changes in ${path} — the file has changed since the panel last read it. It stays in the review list.`,
+      )
+      return
+    }
+    if (outcome !== "done" || !edited) return
+    // Shown, as Undo has always done, so the revert is seen and can be taken
+    // back from the editor.
+    try {
+      await revealDocument(await openFileDocument(path, this.backendDirectory()))
+    } catch (e) {
+      log(`review: could not show ${path} after undoing it`, e)
+    }
+  }
+
+  private reviewFilesTimer?: ReturnType<typeof setTimeout>
+  private static readonly REVIEW_FILES_DEBOUNCE_MS = 60
+
+  /**
+   * Tells the webview which files are under review and writes their
+   * before-copies to disk. Debounced: typing in a file under review changes
+   * its counts on every keystroke.
+   */
+  private queueReviewFiles() {
+    this.reviewFilesTimer ??= setTimeout(() => this.flushReviewFiles(), ChatView.REVIEW_FILES_DEBOUNCE_MS)
+  }
+
+  private flushReviewFiles() {
+    if (!this.reviewFilesTimer) return
+    clearTimeout(this.reviewFilesTimer)
+    this.reviewFilesTimer = undefined
+    this.post({ type: "reviewFiles", files: this.baselines.rows(), tracked: this.baselines.paths() })
+    // The before-copies are whole files; they go to disk once typing pauses.
+    this.baselineSaveTimer ??= setTimeout(() => this.saveBaselines(), ChatView.BASELINE_SAVE_DEBOUNCE_MS)
+  }
+
+  private baselineSaveTimer?: ReturnType<typeof setTimeout>
+  private static readonly BASELINE_SAVE_DEBOUNCE_MS = 400
+
+  private saveBaselines() {
+    if (!this.baselineSaveTimer) return
+    clearTimeout(this.baselineSaveTimer)
+    this.baselineSaveTimer = undefined
+    if (this.baselineConversation) void this.baselineFile.save(this.baselineConversation, this.baselines.list())
+  }
+
+  /** Brings the active conversation's before-copies in, after writing out the ones held. */
+  private async loadBaselines() {
+    const id = this.manager.getActiveID()
+    // The same conversation restored again (after /undo, or a webview that
+    // came back): what is held is newer than what is on disk.
+    if (id === this.baselineConversation) {
+      this.queueReviewFiles()
+      return
+    }
+    this.flushReviewFiles()
+    this.saveBaselines()
+    const load = ++this.baselineLoads
+    const entries = id ? await this.baselineFile.load(id) : []
+    if (load !== this.baselineLoads) return
+    this.baselineConversation = id
+    this.baselines.load(entries)
+  }
+
+  /**
+   * A file the before-copy review holds is listed from there, so what tool
+   * results say about it is settled: once the review lets the file go, the
+   * card must not list those results as pending again.
+   */
+  private settleTrackedToolResults() {
+    const tracked = this.baselines.paths()
+    if (!tracked.length) return
+    for (const change of turnChanges(this.messages)) {
+      if (!tracked.some((held) => samePath(held, change.path))) continue
+      for (const hunk of splitReviewDiff(change.patch).hunks) {
+        const key = reviewKey(change, hunk.id)
+        if (!this.reviewHunks[key]) this.post({ type: "reviewHunkState", key, state: "accepted" })
+      }
+    }
+  }
+
+  private turnDiffTimer?: ReturnType<typeof setTimeout>
+  private turnDiffSettleTimer?: ReturnType<typeof setTimeout>
+  private turnDiffRunning = false
+  private turnDiffWanted = false
+  private static readonly TURN_DIFF_DEBOUNCE_MS = 150
+  private static readonly TURN_DIFF_SETTLE_MS = 900
+
+  /** Reads the running turn's diff soon; steps that end close together share one read. */
+  private queueTurnDiff() {
+    this.turnDiffTimer ??= setTimeout(() => {
+      this.turnDiffTimer = undefined
+      void this.readTurnDiff()
+    }, ChatView.TURN_DIFF_DEBOUNCE_MS)
+  }
+
+  /**
+   * Takes the turn's diff into the before-copy review: files it does not hold
+   * get a before-copy, the ones it holds follow what the agent wrote.
+   */
+  private async readTurnDiff() {
+    if (this.turnDiffRunning) {
+      this.turnDiffWanted = true
+      return
+    }
+    this.turnDiffRunning = true
+    try {
+      const backend = this.servers.currentBackend()
+      const sessionID = this.sessionID
+      const conversation = this.manager.getActiveID()
+      const turn = this.messages.findLast((message) => message.role === "user")?.backendID
+      if (!backend || !sessionID || !turn) return
+      const res = await backend.api.session.diff(sessionID, turn)
+      if (this.sessionID !== sessionID || this.manager.getActiveID() !== conversation) return
+      if (!res.data) {
+        log("review: the turn's diff could not be read", res.error)
+        return
+      }
+      const remote = backend.workspace && backend.workspace.uri.scheme !== "file" ? backend.workspace.uri : undefined
+      const root = remote ? remote.with({ path: res.data.root }) : vscode.Uri.file(res.data.root)
+      const targets = res.data.files.flatMap((diff) => {
+        const parts = diff.file.split("/")
+        if (parts.includes("..")) return []
+        const uri = vscode.Uri.joinPath(root, ...parts)
+        const shown = relativeToCwd(backend.directory, uri.fsPath)
+        // Tool results spell the same file as an absolute path or relative
+        // to the git root, depending on the tool, and a Windows drive letter
+        // in either case.
+        const drive = /^[A-Za-z]:/.test(uri.fsPath) ? [uri.fsPath[0]!.toUpperCase() + uri.fsPath.slice(1), uri.fsPath[0]!.toLowerCase() + uri.fsPath.slice(1)] : []
+        const names = [...new Set([uri.fsPath, ...drive, diff.file])].filter((name) => name !== shown)
+        return [{ uri: uri.toString(), path: shown, names, diff }]
+      })
+      // A file the agent changed back to what it was leaves the diff.
+      await this.baselines.follow()
+      if ((await this.baselines.seed(targets)).length) this.settleTrackedToolResults()
+    } catch (e) {
+      log("review: reading the turn's diff failed", e)
+    } finally {
+      this.turnDiffRunning = false
+      if (this.turnDiffWanted) {
+        this.turnDiffWanted = false
+        this.queueTurnDiff()
+      }
+    }
+  }
+
   private reviewSyncTimer?: ReturnType<typeof setTimeout>
   private static readonly REVIEW_SYNC_DEBOUNCE_MS = 100
 
@@ -2721,6 +2927,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     // unlocatable banner) was removed — review actions live exclusively in
     // the Review Card now. This sync only purges hunks for files that have
     // been deleted on disk so they don't linger in the panel.
+    this.settleTrackedToolResults()
     const changes = turnChanges(this.messages).filter((change) => isTextReviewPathName(change.path))
     if (!changes.length) return
     await this.purgeMissingFileHunks(changes)

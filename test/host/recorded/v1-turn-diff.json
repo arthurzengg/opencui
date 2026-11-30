@@ -1,0 +1,290 @@
+{
+ "recordedFrom": "opencode 1.19.6 with a stub model: GET /session/{id}/diff?messageID=<user message>, GET /path. 1.18.30 answers the same shapes.",
+ "path": {
+  "home": "/home/scratch",
+  "state": "/home/scratch/.local/state/opencode",
+  "config": "/home/scratch/.config/opencode",
+  "worktree": "/repo",
+  "directory": "/repo/sub"
+ },
+ "turns": {
+  "edits": {
+   "before": {
+    "created.txt": null,
+    "doomed.txt": {
+     "text": "this file is removed by the shell\n"
+    },
+    "notes.md": {
+     "text": "# Notes\n\noriginal line one\nkept line\noriginal line three\n"
+    },
+    "shell.txt": {
+     "text": "shell file, first line\n"
+    },
+    "src/sample.ts": {
+     "text": "export class Counter {\n  private items: unknown[] = []\n\n  add(item: unknown) {\n    this.items.push(item)\n  }\n\n  count() {\n    const items = this.items\n    const total = items.length\n    return total\n  }\n\n  reset() {\n    this.items = []\n  }\n\n  // trailing helper\n  noop()\n}\n\nexport function log(value: unknown) {\n  console.log(value)\n}\n"
+    }
+   },
+   "after": {
+    "created.txt": {
+     "text": "first line\nsecond line\nthird line\n"
+    },
+    "doomed.txt": null,
+    "notes.md": {
+     "text": "# Notes\n\nrewritten line one\nkept line\nrewritten line three\n"
+    },
+    "shell.txt": {
+     "text": "shell file, first line\nappended by shell\n"
+    },
+    "src/sample.ts": {
+     "text": "export class Counter {\n  private items: unknown[] = []\n\n  add(item: unknown) {\n    this.items.push(item)\n  }\n\n  count() {\n    const items = this.items\n    const total = items.filter(Boolean).length\n    log(total)\n    return total\n  }\n\n  reset() {\n    this.items = []\n  }\n\n}\n\nexport function log(value: unknown) {\n  console.log(value)\n}\n"
+    }
+   },
+   "diff": [
+    {
+     "file": "created.txt",
+     "patch": "Index: created.txt\n===================================================================\n--- created.txt\t\n+++ created.txt\t\n@@ -0,0 +1,3 @@\n+first line\n+second line\n+third line\n",
+     "additions": 3,
+     "deletions": 0,
+     "status": "added"
+    },
+    {
+     "file": "doomed.txt",
+     "patch": "Index: doomed.txt\n===================================================================\n--- doomed.txt\t\n+++ doomed.txt\t\n@@ -1,1 +0,0 @@\n-this file is removed by the shell\n",
+     "additions": 0,
+     "deletions": 1,
+     "status": "deleted"
+    },
+    {
+     "file": "notes.md",
+     "patch": "Index: notes.md\n===================================================================\n--- notes.md\t\n+++ notes.md\t\n@@ -1,5 +1,5 @@\n # Notes\n \n-original line one\n+rewritten line one\n kept line\n-original line three\n+rewritten line three\n",
+     "additions": 2,
+     "deletions": 2,
+     "status": "modified"
+    },
+    {
+     "file": "shell.txt",
+     "patch": "Index: shell.txt\n===================================================================\n--- shell.txt\t\n+++ shell.txt\t\n@@ -1,1 +1,2 @@\n shell file, first line\n+appended by shell\n",
+     "additions": 1,
+     "deletions": 0,
+     "status": "modified"
+    },
+    {
+     "file": "src/sample.ts",
+     "patch": "Index: src/sample.ts\n===================================================================\n--- src/sample.ts\t\n+++ src/sample.ts\t\n@@ -1,24 +1,23 @@\n export class Counter {\n   private items: unknown[] = []\n \n   add(item: unknown) {\n     this.items.push(item)\n   }\n \n   count() {\n     const items = this.items\n-    const total = items.length\n+    const total = items.filter(Boolean).length\n+    log(total)\n     return total\n   }\n \n   reset() {\n     this.items = []\n   }\n \n-  // trailing helper\n-  noop()\n }\n \n export function log(value: unknown) {\n   console.log(value)\n }\n",
+     "additions": 2,
+     "deletions": 3,
+     "status": "modified"
+    }
+   ]
+  },
+  "exact": {
+   "before": {
+    "exact/blank-lines.txt": {
+     "text": "a\n\n\nb\n"
+    },
+    "exact/blob.bin": {
+     "text": "\u0000\u0001\u0002\u0003"
+    },
+    "exact/crlf.txt": {
+     "text": "one\r\ntwo\r\nthree\r\n"
+    },
+    "exact/emptied.txt": {
+     "text": "gone\n"
+    },
+    "exact/eol-added.txt": {
+     "text": "x\ny"
+    },
+    "exact/eol-removed.txt": {
+     "text": "x\ny\n"
+    },
+    "exact/filled.txt": {
+     "text": ""
+    },
+    "exact/new.txt": null,
+    "exact/noeol.txt": {
+     "text": "alpha\nbeta"
+    },
+    "exact/space.txt": {
+     "text": "\tindented with a tab\nkeep  \n"
+    },
+    "exact/uni.txt": {
+     "text": "hello\n"
+    }
+   },
+   "after": {
+    "exact/blank-lines.txt": {
+     "text": "a\n\nb\n\n"
+    },
+    "exact/blob.bin": {
+     "text": "\u0000\u0001\u0002\u0003changed"
+    },
+    "exact/crlf.txt": {
+     "text": "one\r\ntwo changed\r\nthree\r\n"
+    },
+    "exact/emptied.txt": {
+     "text": ""
+    },
+    "exact/eol-added.txt": {
+     "text": "x\ny\n"
+    },
+    "exact/eol-removed.txt": {
+     "text": "x\ny"
+    },
+    "exact/filled.txt": {
+     "text": "now\n"
+    },
+    "exact/new.txt": {
+     "text": "brand new\n"
+    },
+    "exact/noeol.txt": {
+     "text": "alpha\nbeta changed"
+    },
+    "exact/space.txt": {
+     "text": "\tindented with a tab, changed\nkeep  \n"
+    },
+    "exact/uni.txt": {
+     "text": "héllo wörld ✓\n"
+    }
+   },
+   "diff": [
+    {
+     "file": "exact/blank-lines.txt",
+     "patch": "Index: exact/blank-lines.txt\n===================================================================\n--- exact/blank-lines.txt\t\n+++ exact/blank-lines.txt\t\n@@ -1,4 +1,4 @@\n a\n \n-\n b\n+\n",
+     "additions": 1,
+     "deletions": 1,
+     "status": "modified"
+    },
+    {
+     "file": "exact/blob.bin",
+     "patch": "",
+     "additions": 0,
+     "deletions": 0,
+     "status": "modified"
+    },
+    {
+     "file": "exact/crlf.txt",
+     "patch": "Index: exact/crlf.txt\n===================================================================\n--- exact/crlf.txt\t\n+++ exact/crlf.txt\t\n@@ -1,3 +1,3 @@\n one\r\n-two\r\n+two changed\r\n three\r\n",
+     "additions": 1,
+     "deletions": 1,
+     "status": "modified"
+    },
+    {
+     "file": "exact/emptied.txt",
+     "patch": "Index: exact/emptied.txt\n===================================================================\n--- exact/emptied.txt\t\n+++ exact/emptied.txt\t\n@@ -1,1 +0,0 @@\n-gone\n",
+     "additions": 0,
+     "deletions": 1,
+     "status": "modified"
+    },
+    {
+     "file": "exact/eol-added.txt",
+     "patch": "Index: exact/eol-added.txt\n===================================================================\n--- exact/eol-added.txt\t\n+++ exact/eol-added.txt\t\n@@ -1,2 +1,2 @@\n x\n-y\n\\ No newline at end of file\n+y\n",
+     "additions": 1,
+     "deletions": 1,
+     "status": "modified"
+    },
+    {
+     "file": "exact/eol-removed.txt",
+     "patch": "Index: exact/eol-removed.txt\n===================================================================\n--- exact/eol-removed.txt\t\n+++ exact/eol-removed.txt\t\n@@ -1,2 +1,2 @@\n x\n-y\n+y\n\\ No newline at end of file\n",
+     "additions": 1,
+     "deletions": 1,
+     "status": "modified"
+    },
+    {
+     "file": "exact/filled.txt",
+     "patch": "Index: exact/filled.txt\n===================================================================\n--- exact/filled.txt\t\n+++ exact/filled.txt\t\n@@ -0,0 +1,1 @@\n+now\n",
+     "additions": 1,
+     "deletions": 0,
+     "status": "modified"
+    },
+    {
+     "file": "exact/new.txt",
+     "patch": "Index: exact/new.txt\n===================================================================\n--- exact/new.txt\t\n+++ exact/new.txt\t\n@@ -0,0 +1,1 @@\n+brand new\n",
+     "additions": 1,
+     "deletions": 0,
+     "status": "added"
+    },
+    {
+     "file": "exact/noeol.txt",
+     "patch": "Index: exact/noeol.txt\n===================================================================\n--- exact/noeol.txt\t\n+++ exact/noeol.txt\t\n@@ -1,2 +1,2 @@\n alpha\n-beta\n\\ No newline at end of file\n+beta changed\n\\ No newline at end of file\n",
+     "additions": 1,
+     "deletions": 1,
+     "status": "modified"
+    },
+    {
+     "file": "exact/space.txt",
+     "patch": "Index: exact/space.txt\n===================================================================\n--- exact/space.txt\t\n+++ exact/space.txt\t\n@@ -1,2 +1,2 @@\n-\tindented with a tab\n+\tindented with a tab, changed\n keep  \n",
+     "additions": 1,
+     "deletions": 1,
+     "status": "modified"
+    },
+    {
+     "file": "exact/uni.txt",
+     "patch": "Index: exact/uni.txt\n===================================================================\n--- exact/uni.txt\t\n+++ exact/uni.txt\t\n@@ -1,1 +1,1 @@\n-hello\n+héllo wörld ✓\n",
+     "additions": 1,
+     "deletions": 1,
+     "status": "modified"
+    }
+   ]
+  }
+ },
+ "unknownMessage": {
+  "status": 200,
+  "body": []
+ },
+ "unknownSession": {
+  "status": 500,
+  "body": {
+   "name": "UnknownError",
+   "data": {
+    "message": "Unexpected server error. Check server logs for details.",
+    "ref": "err_039dfe19"
+   }
+  }
+ },
+ "parts": {
+  "note": "Two parts of the edits turn as the server sent them: the first edit to src/sample.ts and the patch part that ended its step. Only the scratch folder is shortened to /ws and the session id replaced.",
+  "edit": {
+   "id": "prt_2287c5327001S1rf7pToBhe93L",
+   "sessionID": "ses_test",
+   "messageID": "msg_2287c5258001O43UWx9hPwRDQD",
+   "type": "tool",
+   "callID": "call_stub_4",
+   "tool": "edit",
+   "state": {
+    "status": "completed",
+    "input": {
+     "filePath": "/ws/src/sample.ts",
+     "oldString": "    const total = items.length\n    return total",
+     "newString": "    const total = items.filter(Boolean).length\n    log(total)\n    return total"
+    },
+    "output": "Edit applied successfully.",
+    "title": "src/sample.ts",
+    "metadata": {
+     "diagnostics": {},
+     "diff": "Index: /ws/src/sample.ts\n===================================================================\n--- /ws/src/sample.ts\n+++ /ws/src/sample.ts\n@@ -6,9 +6,10 @@\n }\n \n count() {\n   const items = this.items\n-  const total = items.length\n+  const total = items.filter(Boolean).length\n+  log(total)\n   return total\n }\n \n reset() {\n",
+     "filediff": {
+      "file": "/ws/src/sample.ts",
+      "patch": "Index: /ws/src/sample.ts\n===================================================================\n--- /ws/src/sample.ts\n+++ /ws/src/sample.ts\n@@ -6,9 +6,10 @@\n }\n \n count() {\n   const items = this.items\n-  const total = items.length\n+  const total = items.filter(Boolean).length\n+  log(total)\n   return total\n }\n \n reset() {\n",
+      "additions": 2,
+      "deletions": 1
+     },
+     "truncated": false
+    },
+    "time": {
+     "start": 1795975566123,
+     "end": 1795975566128
+    }
+   }
+  },
+  "patch": {
+   "id": "prt_2287c53e90014ZsP35vVzICpaO",
+   "sessionID": "ses_test",
+   "messageID": "msg_2287c5258001O43UWx9hPwRDQD",
+   "type": "patch",
+   "hash": "3697414cee412dbc2ed482f5ab70f35a0b8251bb",
+   "files": [
+    "/ws/src/sample.ts"
+   ]
+  }
+ }
+}

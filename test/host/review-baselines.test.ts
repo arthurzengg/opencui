@@ -1,0 +1,200 @@
+import { readFileSync } from "node:fs"
+import { describe, expect, it, vi } from "vitest"
+import { ReviewBaselines, type ReviewFiles } from "../../src/review/baselines"
+import type { TurnFileDiff } from "../../src/backend/types"
+
+// Two turns as scratch servers answered them, next to the files as they were
+// before and after each (see review-patch-sides.test.ts).
+type Turn = { before: Record<string, { text: string } | null>; after: Record<string, { text: string } | null>; diff: TurnFileDiff[] }
+const load = (name: string) => (JSON.parse(readFileSync(new URL(`./recorded/${name}`, import.meta.url), "utf8")) as { turns: Record<string, Turn> }).turns
+const servers = { "1.19.6": load("v1-turn-diff.json"), "2.4.1": load("v2-turn-diff.json") }
+
+const uriOf = (path: string) => `file:///repo/${path}`
+
+/** The files the review reads and writes, held in memory. */
+function disk(contents: Record<string, { text: string } | null>) {
+  const files = new Map<string, string>()
+  for (const [path, value] of Object.entries(contents)) if (value) files.set(uriOf(path), value.text)
+  const unreadable = new Set<string>()
+  const access: ReviewFiles = {
+    read: async (uri) => (unreadable.has(uri) ? undefined : (files.get(uri) ?? null)),
+    rewrite: async (uri, from, to) => {
+      if (files.get(uri) !== from) return false
+      files.set(uri, to)
+      return true
+    },
+    create: async (uri, text) => {
+      if (files.has(uri)) return false
+      files.set(uri, text)
+      return true
+    },
+    remove: async (uri) => files.delete(uri),
+  }
+  return { files, unreadable, access }
+}
+
+const targets = (turn: Turn) => turn.diff.map((diff) => ({ uri: uriOf(diff.file), path: diff.file, diff }))
+
+function reviewOf(turn: Turn) {
+  const store = disk(turn.after)
+  const changed = vi.fn()
+  return { ...store, changed, review: new ReviewBaselines(store.access, changed) }
+}
+
+describe("files under review against their before-copy (#809)", () => {
+  for (const [version, turns] of Object.entries(servers)) {
+    it(`lists every text file a turn changed, with the server's counts (${version})`, async () => {
+      for (const turn of Object.values(turns)) {
+        const { review } = reviewOf(turn)
+        await review.seed(targets(turn))
+        const kinds = { added: "created", deleted: "deleted", modified: "updated" } as const
+        expect(review.rows()).toEqual(
+          turn.diff
+            // A binary file has an empty patch and stays out.
+            .filter((file) => file.patch !== "")
+            .map((file) => ({ path: file.file, kind: kinds[file.status], additions: file.additions, deletions: file.deletions })),
+        )
+      }
+    })
+
+    // Line endings, missing final newlines, emptied, created and deleted files.
+    it(`Undo puts every file back byte for byte (${version})`, async () => {
+      for (const turn of Object.values(turns)) {
+        const { review, files } = reviewOf(turn)
+        await review.seed(targets(turn))
+        const pending = review.rows().map((row) => row.path)
+        for (const path of pending) expect(await review.undo(path), path).toBe("done")
+        for (const path of pending) expect(files.get(uriOf(path)) ?? null, path).toBe(turn.before[path]?.text ?? null)
+        expect(review.rows()).toEqual([])
+      }
+    })
+  }
+
+  const edits = servers["2.4.1"].edits!
+  const sample = "src/sample.ts"
+  const only = (path: string) => targets(edits).filter((target) => target.path === path)
+
+  it("Keep settles a file and leaves it as it is", async () => {
+    const { review, files } = reviewOf(edits)
+    await review.seed(only(sample))
+    await review.keep(sample)
+    expect(review.rows()).toEqual([])
+    expect(files.get(uriOf(sample))).toBe(edits.after[sample]!.text)
+  })
+
+  // While the agent is still writing, the diff can describe a file one step
+  // behind the disk. A before-copy taken then would not be the file's.
+  it("waits for a diff that describes the file as it stands", async () => {
+    const { review, files } = reviewOf(edits)
+    const settled = files.get(uriOf(sample))!
+    files.set(uriOf(sample), `${settled}// one more step\n`)
+    expect(await review.seed(only(sample))).toEqual([])
+    expect(review.rows()).toEqual([])
+    files.set(uriOf(sample), settled)
+    expect(await review.seed(only(sample))).toEqual([sample])
+    expect(review.rows()).toHaveLength(1)
+  })
+
+  it("leaves a file it cannot read as text alone", async () => {
+    const { review, unreadable } = reviewOf(edits)
+    unreadable.add(uriOf(sample))
+    await review.seed(only(sample))
+    expect(review.rows()).toEqual([])
+  })
+
+  // A lockfile or a generated bundle: megabytes held in memory and rewritten
+  // to disk with the conversation.
+  it("leaves a very large file on the older path", async () => {
+    const line = "const filler = 'x'\n"
+    const big = line.repeat(120_000)
+    const store = disk({ "big.js": { text: `${big}added\n` } })
+    const review = new ReviewBaselines(store.access, vi.fn())
+    const patch = `@@ -1,120000 +1,120001 @@\n${big.replace(/^/gm, " ").slice(0, -1)}+added\n`
+    expect(patch.length).toBeGreaterThan(2_000_000)
+    await review.seed([{ uri: uriOf("big.js"), path: "big.js", diff: { file: "big.js", status: "modified", patch, additions: 1, deletions: 0 } }])
+    expect(review.rows()).toEqual([])
+  })
+
+  it("keeps the first before-copy when a later turn changes the file again", async () => {
+    const { review, files } = reviewOf(edits)
+    await review.seed(only(sample))
+    files.set(uriOf(sample), "export const rewritten = true\n")
+    // The later turn's diff starts from where the first one ended.
+    await review.seed(only(sample))
+    expect(review.rows()).toEqual([{ path: sample, kind: "updated", additions: 1, deletions: 24 }])
+    expect(await review.undo(sample)).toBe("done")
+    expect(files.get(uriOf(sample))).toBe(edits.before[sample]!.text)
+  })
+
+  it("does not bring back a file kept during the turn, and forgets it when the next turn begins", async () => {
+    const { review } = reviewOf(edits)
+    await review.seed(only(sample))
+    await review.keep(sample)
+    await review.seed(only(sample))
+    expect(review.rows()).toEqual([])
+    expect(review.paths()).toEqual([sample])
+    review.startTurn()
+    expect(review.paths()).toEqual([])
+  })
+
+  it("follows a file the agent changed again outside the editor", async () => {
+    const { review, files } = reviewOf(edits)
+    await review.seed(only("notes.md"))
+    files.set(uriOf("notes.md"), `${files.get(uriOf("notes.md"))}one more line\n`)
+    await review.follow()
+    expect(review.rows()).toEqual([{ path: "notes.md", kind: "updated", additions: 3, deletions: 2 }])
+  })
+
+  it("refuses to undo a file that is no longer what it last saw, and writes nothing", async () => {
+    const { review, files } = reviewOf(edits)
+    await review.seed(only(sample))
+    files.set(uriOf(sample), "someone else's content\n")
+    expect(await review.undo(sample)).toBe("moved")
+    expect(files.get(uriOf(sample))).toBe("someone else's content\n")
+    expect(review.rows()).toHaveLength(1)
+  })
+
+  // Undoing a created file removes it, and removing asks no questions: the
+  // check before it is all that stands between Undo and someone's work.
+  it("does not remove a created file that changed behind it", async () => {
+    const { review, files } = reviewOf(edits)
+    await review.seed(only("created.txt"))
+    files.set(uriOf("created.txt"), "now holding someone's work\n")
+    expect(await review.undo("created.txt")).toBe("moved")
+    expect(files.get(uriOf("created.txt"))).toBe("now holding someone's work\n")
+  })
+
+  describe("an open document changes", () => {
+    const after = edits.after[sample]!.text
+    const before = edits.before[sample]!.text
+    const typed = { offset: 0, length: 0, text: "// mine\n" }
+
+    it("carries the user's edit outside the agent's changes, and Undo takes back only the agent's", async () => {
+      const { review, files } = reviewOf(edits)
+      await review.seed(only(sample))
+      const counts = review.rows()
+      files.set(uriOf(sample), `// mine\n${after}`)
+      review.documentChanged(uriOf(sample), `// mine\n${after}`, [typed], false)
+      expect(review.rows()).toEqual(counts)
+      expect(await review.undo(sample)).toBe("done")
+      expect(files.get(uriOf(sample))).toBe(`// mine\n${before}`)
+    })
+
+    // A document that reloads while a turn runs was written by the agent.
+    it("counts a reload during a turn as the agent's change", async () => {
+      const { review, files } = reviewOf(edits)
+      await review.seed(only(sample))
+      files.set(uriOf(sample), `// agent\n${after}`)
+      review.documentChanged(uriOf(sample), `// agent\n${after}`, [{ ...typed, text: "// agent\n" }], true)
+      expect(review.rows()[0]).toMatchObject({ additions: 3, deletions: 3 })
+      expect(await review.undo(sample)).toBe("done")
+      expect(files.get(uriOf(sample))).toBe(before)
+    })
+
+    it("ignores a document it does not hold", () => {
+      const { review, changed } = reviewOf(edits)
+      review.documentChanged(uriOf(sample), "anything", [typed], false)
+      expect(changed).not.toHaveBeenCalled()
+    })
+  })
+})

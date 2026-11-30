@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import * as vscode from "vscode"
 import { createV1Api } from "../../src/backend/v1"
@@ -2016,5 +2017,159 @@ describe("ChatView harness: the row that waits is the asker's (#786)", () => {
     ask("per_nested", "ses_nested")
     await until(() => status("main") === "waiting")
     expect(status("subagent")).toBe("running")
+  })
+})
+
+// The edits turn of a 1.19.6 scratch server: the turn's diff, the files before
+// and after it, and two of the parts the server sent while it ran.
+const recordedTurn = JSON.parse(readFileSync(new URL("./recorded/v1-turn-diff.json", import.meta.url), "utf8")) as {
+  turns: { edits: { before: Record<string, { text: string } | null>; after: Record<string, { text: string } | null>; diff: unknown[] } }
+  parts: { edit: { messageID: string }; patch: Record<string, unknown> }
+}
+
+describe("ChatView harness: review against the file before the turn (#809)", () => {
+  const turn = recordedTurn.turns.edits
+  const files = (vscode as unknown as { __fsFiles: Map<string, Uint8Array> }).__fsFiles
+  const onDisk = (path: string) => {
+    const bytes = files.get(`file:///ws/${path}`)
+    return bytes ? new TextDecoder().decode(bytes) : null
+  }
+  type Rows = Extract<Outbound, { type: "reviewFiles" }>
+  const rows = () => harness.posted.filter((m): m is Rows => m.type === "reviewFiles").at(-1)
+  const defaults = { readFile: vi.mocked(vscode.workspace.fs.readFile).getMockImplementation()!, stat: vi.mocked(vscode.workspace.fs.stat).getMockImplementation() }
+
+  beforeEach(() => {
+    files.clear()
+    for (const [path, value] of Object.entries(turn.after)) if (value) files.set(`file:///ws/${path}`, new TextEncoder().encode(value.text))
+    // The stub answers an empty file for a path it does not hold; a file that
+    // is not there has to read as missing here.
+    const missing = (uri: vscode.Uri) => !files.has(uri.toString())
+    vi.mocked(vscode.workspace.fs.readFile).mockImplementation(async (uri) => {
+      if (missing(uri)) throw vscode.FileSystemError.FileNotFound(uri)
+      return files.get(uri.toString())!
+    })
+    vi.mocked(vscode.workspace.fs.stat).mockImplementation(async (uri) => {
+      if (missing(uri)) throw vscode.FileSystemError.FileNotFound(uri)
+      return {} as vscode.FileStat
+    })
+  })
+  afterEach(() => {
+    vi.mocked(vscode.workspace.fs.readFile).mockImplementation(defaults.readFile)
+    vi.mocked(vscode.workspace.fs.stat).mockReset().mockResolvedValue({} as vscode.FileStat)
+    files.clear()
+  })
+
+  /** Runs the recorded turn up to the end of the step that edited `src/sample.ts`. */
+  async function runToFirstStep() {
+    await harness.send({ type: "mounted" })
+    server.setTurnDiff("usr_1", turn.diff)
+    await harness.send({ type: "send", text: "make the edits" })
+    server.push({ type: "message.updated", info: { id: "usr_1", role: "user", sessionID: SESSION_ID } })
+    await until(() => harness.posted.some((m) => m.type === "userMessageBackendID"))
+    server.push({ type: "message.updated", info: { id: recordedTurn.parts.edit.messageID, role: "assistant", sessionID: SESSION_ID } })
+    server.push({ type: "message.part.updated", part: recordedTurn.parts.edit })
+    server.push({ type: "message.part.updated", part: recordedTurn.parts.patch })
+    await until(() => (rows()?.files.length ?? 0) > 0)
+  }
+
+  // The overwrite of notes.md and the shell's changes to shell.txt and
+  // doomed.txt are in no tool result; the turn's diff has them.
+  it("lists every file the turn changed while the turn is still running", async () => {
+    await runToFirstStep()
+    expect(harness.posted.some((m) => m.type === "sessionIdle")).toBe(false)
+    expect(server.turnDiffQueries.at(-1)).toMatchObject({ messageID: "usr_1", directory: "/ws" })
+    expect(rows()!.files).toEqual([
+      { path: "created.txt", kind: "created", additions: 3, deletions: 0 },
+      { path: "doomed.txt", kind: "deleted", additions: 0, deletions: 1 },
+      { path: "notes.md", kind: "updated", additions: 2, deletions: 2 },
+      { path: "shell.txt", kind: "updated", additions: 1, deletions: 0 },
+      { path: "src/sample.ts", kind: "updated", additions: 2, deletions: 3 },
+    ])
+    // Each file under the names tool results use for it: relative to the
+    // workspace and absolute.
+    expect(rows()!.tracked).toEqual(["created.txt", "doomed.txt", "notes.md", "shell.txt", "src/sample.ts"].flatMap((path) => [path, `/ws/${path}`]))
+  })
+
+  // The edit tool's own result describes src/sample.ts too. Left pending, the
+  // card would list the file a second time once the before-copy lets it go.
+  it("settles what tool results say about a file it holds", async () => {
+    await runToFirstStep()
+    await until(() => harness.posted.some((m) => m.type === "reviewHunkState"))
+    const settled = harness.posted.filter((m): m is Extract<Outbound, { type: "reviewHunkState" }> => m.type === "reviewHunkState")
+    expect(settled.every((m) => m.state === "accepted" && m.key.includes("src/sample.ts"))).toBe(true)
+  })
+
+  it("Undo removes a created file and restores a deleted one; Keep settles a file where it stands", async () => {
+    await runToFirstStep()
+    await harness.send({ type: "reviewFile", path: "created.txt", action: "rejected" })
+    expect(onDisk("created.txt")).toBeNull()
+    await harness.send({ type: "reviewFile", path: "doomed.txt", action: "rejected" })
+    expect(onDisk("doomed.txt")).toBe(turn.before["doomed.txt"]!.text)
+    await harness.send({ type: "reviewFile", path: "notes.md", action: "accepted" })
+    expect(onDisk("notes.md")).toBe(turn.after["notes.md"]!.text)
+    await until(() => rows()!.files.length === 2)
+    expect(rows()!.files.map((file) => file.path)).toEqual(["shell.txt", "src/sample.ts"])
+  })
+
+  it("refuses to undo a file that changed behind it, and says so", async () => {
+    await runToFirstStep()
+    files.set("file:///ws/created.txt", new TextEncoder().encode("edited in another program\n"))
+    vi.mocked(vscode.window.showWarningMessage).mockClear()
+    await harness.send({ type: "reviewFile", path: "created.txt", action: "rejected" })
+    expect(onDisk("created.txt")).toBe("edited in another program\n")
+    expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining("created.txt"))
+  })
+
+  // What a change says about who made it is measured in a real editor
+  // (test/integration/review-files.test.ts): typing marks the document dirty
+  // one step after the change is announced, a rewrite from disk never does.
+  it("takes typing during a turn for the user's and a rewrite from disk for the agent's", async () => {
+    await runToFirstStep()
+    const announce = vi.mocked(vscode.workspace.onDidChangeTextDocument).mock.calls.at(-1)![0] as (event: unknown) => void
+    const after = turn.after["src/sample.ts"]!.text
+    const sample = () => rows()!.files.find((file) => file.path === "src/sample.ts")
+    const change = (text: string, inserted: string, dirtyAStepLater: boolean) => {
+      const document = { uri: vscode.Uri.file("/ws/src/sample.ts"), isDirty: false, getText: () => text }
+      const posts = harness.posted.length
+      announce({ document, reason: undefined, contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: inserted }] })
+      document.isDirty = dirtyAStepLater
+      return until(() => harness.posted.slice(posts).some((m) => m.type === "reviewFiles"))
+    }
+
+    await change(`// mine\n${after}`, "// mine\n", true)
+    expect(sample()).toMatchObject({ additions: 2, deletions: 3 })
+    await change(`// agent\n// mine\n${after}`, "// agent\n", false)
+    expect(sample()).toMatchObject({ additions: 3, deletions: 3 })
+  })
+
+  it("keeps each conversation's before-copies on disk and brings them back with it", async () => {
+    await runToFirstStep()
+    const first = harness.posted.filter((m): m is Extract<Outbound, { type: "restore" }> => m.type === "restore").at(-1)!.conversationID
+    const saved = () => [...files.keys()].find((key) => key.startsWith("file:///storage/review/"))
+    await until(() => saved() !== undefined)
+    const stored = JSON.parse(new TextDecoder().decode(files.get(saved()!)!)) as { entries: Array<{ path: string; before: string | null }> }
+    expect(stored.entries.find((entry) => entry.path === "src/sample.ts")?.before).toBe(turn.before["src/sample.ts"]!.text)
+
+    await harness.send({ type: "createConversation" })
+    await until(() => rows()!.files.length === 0)
+    await harness.send({ type: "openConversation", id: first })
+    await until(() => rows()!.files.length === 5)
+  })
+
+  // /undo has the server put the turn's files back, then restores the same
+  // conversation. Reading the before-copies from disk again at that point
+  // brought back the rows the review had just let go.
+  it("lets a file go once the server has put it back, and keeps it gone when the conversation is restored", async () => {
+    await runToFirstStep()
+    // The older copy has to be on disk for a reload to bring it back.
+    await until(() => [...files.keys()].some((key) => key.startsWith("file:///storage/review/")))
+    for (const [path, value] of Object.entries(turn.before)) {
+      if (value) files.set(`file:///ws/${path}`, new TextEncoder().encode(value.text))
+      else files.delete(`file:///ws/${path}`)
+    }
+    await harness.send({ type: "runCommand", command: "undo", arguments: "" })
+    await until(() => rows()!.files.length === 0)
+    await new Promise((r) => setTimeout(r, 600))
+    expect(rows()!.files).toEqual([])
   })
 })

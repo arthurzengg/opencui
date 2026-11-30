@@ -65,6 +65,17 @@ export type ReviewChange = {
   actors?: ReviewChangeActor[]
 }
 
+/**
+ * A pending file as the host reviews it: against the text it had before the
+ * agent touched it, with counts taken from the file as it stands (#809).
+ */
+export type ReviewFile = {
+  path: string
+  kind: "created" | "updated" | "deleted"
+  additions: number
+  deletions: number
+}
+
 export type ToolUpdate = {
   callID: string
   tool: string
@@ -534,6 +545,12 @@ export type Outbound =
   | { type: "tool"; id: string; update: ToolUpdate; actor?: ReviewChangeActor }
   | { type: "patch"; id: string; files: string[]; diff?: string; actor?: ReviewChangeActor }
   | { type: "reviewHunkState"; key: string; state?: ReviewHunkState }
+  /**
+   * The files the host holds a before-copy for. `files` are the pending ones;
+   * `tracked` names every one, pending or settled, so the card leaves those
+   * paths to the host and does not also list them from tool results.
+   */
+  | { type: "reviewFiles"; files: ReviewFile[]; tracked: string[] }
   | { type: "assistantError"; id: string; message: string }
   | { type: "assistantDone"; id: string; usage?: UsageDelta }
   | { type: "aborted" }
@@ -605,6 +622,8 @@ export type Inbound =
   | { type: "openExternal"; url: string }
   | { type: "openReviewChange"; change: ReviewChange }
   | { type: "reviewAllInChange"; source: string; path: string; action: ReviewHunkState }
+  /** Keep or Undo a file the host reviews against its before-copy. */
+  | { type: "reviewFile"; path: string; action: ReviewHunkState }
   /**
    * Direct agent selection from the picker's Agent chips. Undefined name
    * means "reset to the opencode default agent".
