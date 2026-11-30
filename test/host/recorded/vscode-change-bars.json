@@ -1,0 +1,273 @@
+{
+  "recordedFrom": "VS Code 1.143.1: the lines its own change bars mark for each pair, read from the editor of a real window",
+  "cases": {
+    "counter": {
+      "before": "export class Counter {\n  private items: unknown[] = []\n\n  add(item: unknown) {\n    this.items.push(item)\n  }\n\n  count() {\n    const items = this.items\n    let total = 0\n    for (const item of items) total += 1\n    return total\n  }\n\n  reset() {\n    this.items = []\n  }\n\n  // legacy helper, unused\n  size() {\n    return this.items.length\n  }\n}\n\nexport function log(value: unknown) {\n  console.log(value)\n}\n",
+      "after": "export class Counter {\n  private items: unknown[] = []\n\n  add(item: unknown) {\n    this.items.push(item)\n  }\n\n  isEmpty() {\n    return this.items.length === 0\n  }\n\n  count() {\n    const items = this.items\n    const total = items.filter(Boolean).length\n    log(total)\n    return total\n  }\n\n  reset() {\n    this.items = []\n  }\n}\n\nexport function log(value: unknown) {\n  console.log(value)\n}\n",
+      "changed": [
+        7,
+        8,
+        9,
+        10,
+        14,
+        15
+      ],
+      "deletedAfter": [
+        21
+      ]
+    },
+    "add-method": {
+      "before": "class A {\n  one() {\n    return 1\n  }\n\n  two() {\n    return 2\n  }\n\n  extra() {\n    return 0\n  }\n\n  three() {\n    return 3\n  }\n}\n",
+      "after": "class A {\n  one() {\n    return 1\n  }\n\n  two() {\n    return 2\n  }\n\n  extra() {\n    return 0\n  }\n\n  mid() {\n    return 5\n  }\n\n  three() {\n    return 3\n  }\n}\n",
+      "changed": [
+        13,
+        14,
+        15,
+        16
+      ],
+      "deletedAfter": []
+    },
+    "remove-method": {
+      "before": "class A {\n  one() {\n    return 1\n  }\n\n  two() {\n    return 2\n  }\n\n  three() {\n    return 3\n  }\n}\n",
+      "after": "class A {\n  one() {\n    return 1\n  }\n\n  three() {\n    return 3\n  }\n}\n",
+      "changed": [],
+      "deletedAfter": [
+        4
+      ]
+    },
+    "remove-last-method": {
+      "before": "class A {\n  one() {\n    return 1\n  }\n\n  two() {\n    return 2\n  }\n\n  three() {\n    return 3\n  }\n}\n",
+      "after": "class A {\n  one() {\n    return 1\n  }\n\n  two() {\n    return 2\n  }\n}\n",
+      "changed": [],
+      "deletedAfter": [
+        8
+      ]
+    },
+    "append-repeat": {
+      "before": "foo()\nbar()\n",
+      "after": "foo()\nbar()\nbar()\n",
+      "changed": [
+        2
+      ],
+      "deletedAfter": []
+    },
+    "repeat-middle": {
+      "before": "a\nb\nb\nb\nc\n",
+      "after": "a\nb\nb\nb\nb\nb\nc\n",
+      "changed": [
+        2,
+        3
+      ],
+      "deletedAfter": []
+    },
+    "add-if": {
+      "before": "function f(x) {\n  if (x > 0) {\n    log(x)\n  }\n  if (x > 1) {\n    log(x)\n  }\n  return x\n}\n",
+      "after": "function f(x) {\n  if (x > 0) {\n    log(x)\n  }\n  if (x > 1) {\n    log(x)\n  }\n  if (x > 2) {\n    log(x)\n  }\n  return x\n}\n",
+      "changed": [
+        8,
+        9,
+        10
+      ],
+      "deletedAfter": []
+    },
+    "remove-if": {
+      "before": "function f(x) {\n  if (x > 0) {\n    log(x)\n  }\n  if (x > 1) {\n    log(x)\n  }\n  return x\n}\n",
+      "after": "function f(x) {\n  if (x > 0) {\n    log(x)\n  }\n  return x\n}\n",
+      "changed": [],
+      "deletedAfter": [
+        4
+      ]
+    },
+    "add-import": {
+      "before": "import a from 'a'\nimport b from 'b'\nimport c from 'c'\n\nrun(a, b, c)\n",
+      "after": "import a from 'a'\nimport b from 'b'\nimport c from 'c'\nimport d from 'd'\n\nrun(a, b, c)\n",
+      "changed": [
+        4
+      ],
+      "deletedAfter": []
+    },
+    "remove-blank": {
+      "before": "one\n\n\n\ntwo\n",
+      "after": "one\n\n\ntwo\n",
+      "changed": [],
+      "deletedAfter": [
+        1
+      ]
+    },
+    "add-blank": {
+      "before": "one\n\n\n\ntwo\n",
+      "after": "one\n\n\n\n\ntwo\n",
+      "changed": [
+        2
+      ],
+      "deletedAfter": []
+    },
+    "add-top": {
+      "before": "x\ny\n",
+      "after": "x\nx\ny\n",
+      "changed": [
+        1
+      ],
+      "deletedAfter": []
+    },
+    "add-end": {
+      "before": "x\ny\n",
+      "after": "x\ny\ny\n",
+      "changed": [
+        2
+      ],
+      "deletedAfter": []
+    },
+    "add-elif": {
+      "before": "def f(x):\n    if x == 1:\n        return \"a\"\n    elif x == 2:\n        return \"b\"\n    else:\n        return \"c\"\n",
+      "after": "def f(x):\n    if x == 1:\n        return \"a\"\n    elif x == 2:\n        return \"b\"\n    elif x == 3:\n        return \"b\"\n    else:\n        return \"c\"\n",
+      "changed": [
+        5,
+        6
+      ],
+      "deletedAfter": []
+    },
+    "add-object": {
+      "before": "[\n  {\n    \"id\": 1\n  },\n  {\n    \"id\": 2\n  }\n]\n",
+      "after": "[\n  {\n    \"id\": 1\n  },\n  {\n    \"id\": 2\n  },\n  {\n    \"id\": 3\n  }\n]\n",
+      "changed": [
+        7,
+        8,
+        9
+      ],
+      "deletedAfter": []
+    },
+    "remove-object": {
+      "before": "[\n  {\n    \"id\": 1\n  },\n  {\n    \"id\": 2\n  },\n  {\n    \"id\": 2\n  }\n]\n",
+      "after": "[\n  {\n    \"id\": 1\n  },\n  {\n    \"id\": 2\n  }\n]\n",
+      "changed": [],
+      "deletedAfter": [
+        4
+      ]
+    },
+    "add-paragraph": {
+      "before": "# Title\n\nFirst paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n",
+      "after": "# Title\n\nFirst paragraph.\n\nSecond paragraph.\n\nNew paragraph.\n\nThird paragraph.\n",
+      "changed": [
+        6,
+        7
+      ],
+      "deletedAfter": []
+    },
+    "remove-paragraph": {
+      "before": "# Title\n\nFirst paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n",
+      "after": "# Title\n\nFirst paragraph.\n\nThird paragraph.\n",
+      "changed": [],
+      "deletedAfter": [
+        3
+      ]
+    },
+    "add-braces": {
+      "before": "a {\n  b {\n    c {\n    }\n  }\n}\n",
+      "after": "a {\n  b {\n    c {\n    }\n    d {\n    }\n  }\n}\n",
+      "changed": [
+        5,
+        6
+      ],
+      "deletedAfter": []
+    },
+    "add-doc": {
+      "before": "/**\n * one\n */\nfunction a() {}\n\n/**\n * two\n */\nfunction b() {}\n",
+      "after": "/**\n * one\n */\nfunction a() {}\n\n/**\n * two\n */\nfunction b() {}\n\n/**\n * three\n */\nfunction c() {}\n",
+      "changed": [
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "deletedAfter": []
+    },
+    "add-doc-middle": {
+      "before": "/**\n * one\n */\nfunction a() {}\n\n/**\n * two\n */\nfunction b() {}\n",
+      "after": "/**\n * one\n */\nfunction a() {}\n\n/**\n * mid\n */\nfunction m() {}\n\n/**\n * two\n */\nfunction b() {}\n",
+      "changed": [
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "deletedAfter": []
+    },
+    "seam-added-1": {
+      "before": "{\n\nx\n    a()\n  {\n  x\nb()\n{\n",
+      "after": "{\n\nx\n    a()\n  {\n  x\nb()\n    a()\n  {\nb()\n{\n",
+      "changed": [
+        8,
+        9,
+        10
+      ],
+      "deletedAfter": []
+    },
+    "seam-added-2": {
+      "before": "  {\n    b()\n    }\n\n  }\n\n",
+      "after": "  {\n    b()\n    }\n    a()\n\n    }\n\n  }\n\n",
+      "changed": [
+        4,
+        5,
+        6
+      ],
+      "deletedAfter": []
+    },
+    "seam-removed-3": {
+      "before": "  x\n    a()\nb()\n\n    x\n\n    x\n}\n\n\n",
+      "after": "  x\n    a()\nb()\n\n    x\n\n\n",
+      "changed": [],
+      "deletedAfter": [
+        6
+      ]
+    },
+    "seam-added-4": {
+      "before": "  {\n  a()\nx\n  x\n  }\n    {\n",
+      "after": "  {\n\n    b()\n  {\n  a()\nx\n  x\n  }\n    {\n",
+      "changed": [
+        1,
+        2,
+        3
+      ],
+      "deletedAfter": []
+    },
+    "seam-removed-5": {
+      "before": "    }\n\n\n\n\n    b()\n\n  {\nx\n",
+      "after": "    }\n\n\n\n  {\nx\n",
+      "changed": [],
+      "deletedAfter": [
+        3
+      ]
+    },
+    "seam-removed-6": {
+      "before": "  b()\n    }\n  }\n  a()\n\n  }\n  }\n    x\na()\n",
+      "after": "  b()\n    }\n  }\n  }\n    x\na()\n",
+      "changed": [],
+      "deletedAfter": [
+        3
+      ]
+    },
+    "seam-added-7": {
+      "before": "  b()\n\nb()\n    x\n    b()\n",
+      "after": "  b()\n\n    x\n  }\n\nb()\n    x\n    b()\n",
+      "changed": [
+        3,
+        4,
+        5
+      ],
+      "deletedAfter": []
+    },
+    "seam-added-8": {
+      "before": "\n  b()\n  }\nx\n  x\n",
+      "after": "\n  b()\nx\n    {\n  b()\n  }\nx\n  x\n",
+      "changed": [
+        2,
+        3,
+        4
+      ],
+      "deletedAfter": []
+    }
+  }
+}
