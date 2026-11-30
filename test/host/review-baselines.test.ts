@@ -84,6 +84,17 @@ describe("files under review against their before-copy (#809)", () => {
 
   // While the agent is still writing, the diff can describe a file one step
   // behind the disk. A before-copy taken then would not be the file's.
+  // What the editor's marks are drawn from (#811).
+  it("answers a file's before-copy only while the file has changes to review", async () => {
+    const { review } = reviewOf(edits)
+    await review.seed(targets(edits))
+    expect(review.pending(uriOf(sample))?.before).toBe(edits.before[sample]!.text)
+    expect(review.pending(uriOf("created.txt"))?.before).toBeNull()
+    await review.keep(sample)
+    expect(review.pending(uriOf(sample))).toBeUndefined()
+    expect(review.pending(uriOf("never-touched.txt"))).toBeUndefined()
+  })
+
   it("waits for a diff that describes the file as it stands", async () => {
     const { review, files } = reviewOf(edits)
     const settled = files.get(uriOf(sample))!
