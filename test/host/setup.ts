@@ -69,6 +69,9 @@ vi.mock("vscode", () => {
   class ThemeColor {
     constructor(public id: string) {}
   }
+  class Hover {
+    constructor(public contents: MarkdownString) {}
+  }
   class EventEmitter<T> {
     private listeners: Array<(e: T) => void> = []
     event = (l: (e: T) => void) => {
@@ -85,6 +88,7 @@ vi.mock("vscode", () => {
     WorkspaceEdit,
     MarkdownString,
     ThemeColor,
+    Hover,
     EventEmitter,
     DecorationRangeBehavior: { ClosedClosed: 0, OpenOpen: 1, OpenClosed: 2, ClosedOpen: 3 },
     OverviewRulerLane: { Left: 1, Center: 2, Right: 4, Full: 7 },
@@ -134,6 +138,7 @@ vi.mock("vscode", () => {
       onDidDeleteFiles: vi.fn(() => ({ dispose: vi.fn() })),
       onDidRenameFiles: vi.fn(() => ({ dispose: vi.fn() })),
       onDidChangeWorkspaceFolders: vi.fn(() => ({ dispose: vi.fn() })),
+      onDidChangeConfiguration: vi.fn(() => ({ dispose: vi.fn() })),
     },
     window: {
       activeTextEditor: undefined,
@@ -196,6 +201,7 @@ vi.mock("vscode", () => {
     },
     languages: {
       registerCodeLensProvider: vi.fn(() => ({ dispose: vi.fn() })),
+      registerHoverProvider: vi.fn(() => ({ dispose: vi.fn() })),
       getDiagnostics: vi.fn(() => [] as Array<[Uri, unknown[]]>),
     },
     __fsFiles: fsFiles,
