@@ -164,6 +164,7 @@ vi.mock("vscode", () => {
       onDidChangeVisibleTextEditors: vi.fn(() => ({ dispose: vi.fn() })),
       showWarningMessage: vi.fn(),
       showInformationMessage: vi.fn(),
+      setStatusBarMessage: vi.fn(() => ({ dispose: vi.fn() })),
       showErrorMessage: vi.fn(),
       showTextDocument: vi.fn(),
       showQuickPick: vi.fn(),

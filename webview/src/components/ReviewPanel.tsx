@@ -20,6 +20,7 @@ type DiffHunk = {
 const HOST_REVIEWED = "before-copy"
 const NO_FILES: ReviewFile[] = []
 const NO_PATHS: string[] = []
+const UNDO_WAITS = "Undo is available when opencode finishes"
 
 /**
  * A zero count is not drawn, a red "-0" reads as a change that is not there,
@@ -37,6 +38,7 @@ export function ReviewPanel({
   reviewedHunks,
   files = NO_FILES,
   tracked = NO_PATHS,
+  undoWaits = false,
   onSelectPath,
   onOpenReviewChange,
   onReviewAllInChange,
@@ -51,6 +53,8 @@ export function ReviewPanel({
   files?: ReviewFile[]
   /** Every path the host holds a before-copy for; tool results for these are not listed. */
   tracked?: string[]
+  /** A turn is running: Undo is shown but waits for its end (#814). The host refuses it too. */
+  undoWaits?: boolean
   onSelectPath?: (path: string) => void
   onOpenReviewChange?: (change: ReviewChange) => void
   onReviewAllInChange?: (source: string, path: string, action: ReviewHunkState) => void
@@ -101,6 +105,7 @@ export function ReviewPanel({
   const onlyChange = isSingle ? pendingChanges[0].change : undefined
 
   const review = (change: ReviewChange, action: ReviewHunkState) => {
+    if (action === "rejected" && undoWaits) return
     if (change.source === HOST_REVIEWED) onReviewFile?.(change.path, action)
     else onReviewAllInChange?.(change.source, change.path, action)
   }
@@ -108,6 +113,9 @@ export function ReviewPanel({
     for (const { change } of pendingChanges) review(change, action)
   }
   const stopHead = (event: MouseEvent | KeyboardEvent) => event.stopPropagation()
+  // aria-disabled, not disabled: the button stays reachable and says why.
+  const held = undoWaits || undefined
+  const undoTitle = (title: string) => (undoWaits ? UNDO_WAITS : title)
 
   return (
     <div className={`review-panel ${open ? "" : "is-collapsed"}`}>
@@ -144,8 +152,9 @@ export function ReviewPanel({
                 className="review-bulk-action reject"
                 onClick={(event) => { stopHead(event); review(onlyChange!, "rejected") }}
                 onKeyDown={stopHead}
-                title="Undo all changes in this file"
+                title={undoTitle("Undo all changes in this file")}
                 aria-label={`Undo changes in ${basename(onlyChange!.path)}`}
+                aria-disabled={held}
               >
                 <span className="codicon codicon-discard" aria-hidden="true" />
               </button>
@@ -166,8 +175,9 @@ export function ReviewPanel({
                 className="review-bulk-action reject"
                 onClick={(event) => { stopHead(event); bulkAct("rejected") }}
                 onKeyDown={stopHead}
-                title={`Undo changes in all ${pendingChanges.length} files`}
+                title={undoTitle(`Undo changes in all ${pendingChanges.length} files`)}
                 aria-label="Undo all changes"
+                aria-disabled={held}
               >
                 <span className="codicon codicon-discard" aria-hidden="true" />
                 <span className="review-bulk-label">Undo all</span>
@@ -221,7 +231,8 @@ export function ReviewPanel({
                           onClick={(event) => { stop(event); act("rejected") }}
                           onKeyDown={stop}
                           aria-label={`Undo changes in ${basename(change.path)}`}
-                          title="Undo all changes in this file"
+                          title={undoTitle("Undo all changes in this file")}
+                          aria-disabled={held}
                         >
                           <span className="codicon codicon-discard" aria-hidden="true" />
                         </button>

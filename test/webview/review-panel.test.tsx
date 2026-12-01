@@ -355,5 +355,35 @@ describe("ReviewPanel", () => {
       expect(onReviewFile).toHaveBeenCalledWith("src/notes.md", "accepted")
       expect(onReviewAllInChange).toHaveBeenCalledWith(expect.any(String), "ignored.log", "accepted")
     })
+
+    // The host refuses Undo while a turn runs (#814); the card shows why
+    // instead of offering a click that does nothing.
+    it("holds every Undo back while a turn runs, and leaves Keep alone", async () => {
+      const user = userEvent.setup()
+      const onReviewFile = vi.fn()
+      const onReviewAllInChange = vi.fn()
+      const messages = [editMessage("m1", { filePath: "ignored.log", patch: "@@\n+a", additions: 1, deletions: 0 })]
+      const card = (undoWaits: boolean) => (
+        <ReviewPanel reviewRevision={0} messages={messages} reviewedHunks={{}} files={[hostFiles[0]!]} tracked={["src/notes.md"]} undoWaits={undoWaits} onReviewFile={onReviewFile} onReviewAllInChange={onReviewAllInChange} />
+      )
+      const { rerender } = render(card(true))
+      const undos = screen.getAllByRole("button", { name: /^Undo/ })
+      expect(undos).toHaveLength(3)
+      for (const undo of undos) {
+        expect(undo).toHaveAttribute("aria-disabled", "true")
+        expect(undo).toHaveAttribute("title", "Undo is available when opencode finishes")
+        await user.click(undo)
+      }
+      expect(onReviewFile).not.toHaveBeenCalled()
+      expect(onReviewAllInChange).not.toHaveBeenCalled()
+      await user.click(screen.getByRole("button", { name: /Keep changes in notes.md/ }))
+      expect(onReviewFile).toHaveBeenCalledWith("src/notes.md", "accepted")
+
+      rerender(card(false))
+      const undo = screen.getByRole("button", { name: /Undo changes in notes.md/ })
+      expect(undo).not.toHaveAttribute("aria-disabled")
+      await user.click(undo)
+      expect(onReviewFile).toHaveBeenLastCalledWith("src/notes.md", "rejected")
+    })
   })
 })

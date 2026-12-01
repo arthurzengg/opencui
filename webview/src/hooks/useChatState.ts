@@ -89,6 +89,8 @@ export type ChatState = {
   reviewFiles: ReviewFile[]
   /** Every path the host holds a before-copy for, pending or settled. */
   reviewTracked: string[]
+  /** A turn is running: the host refuses Undo until it ends (#814). */
+  reviewUndoWaits: boolean
   /**
    * Bumped only by the arms that can change what the Review panel extracts
    * from `messages`: completed tools, patches, restore, removal, clear.
@@ -144,6 +146,7 @@ const initial: ChatState = {
   reviewHunks: {},
   reviewFiles: [],
   reviewTracked: [],
+  reviewUndoWaits: false,
   reviewRevision: 0,
   queued: [],
   idleNonce: 0,
@@ -386,7 +389,7 @@ export function reducer(state: ChatState, action: Action): ChatState {
         ),
       }
     case "reviewFiles":
-      return { ...state, reviewFiles: action.files, reviewTracked: action.tracked }
+      return { ...state, reviewFiles: action.files, reviewTracked: action.tracked, reviewUndoWaits: action.undoWaits }
     case "reviewHunkState": {
       const reviewHunks = { ...state.reviewHunks }
       if (action.state) reviewHunks[action.key] = action.state

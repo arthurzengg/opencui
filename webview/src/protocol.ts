@@ -549,8 +549,10 @@ export type Outbound =
    * The files the host holds a before-copy for. `files` are the pending ones;
    * `tracked` names every one, pending or settled, so the card leaves those
    * paths to the host and does not also list them from tool results.
+   * `undoWaits`: a turn is running, and the host refuses Undo of any row
+   * until it ends (#814).
    */
-  | { type: "reviewFiles"; files: ReviewFile[]; tracked: string[] }
+  | { type: "reviewFiles"; files: ReviewFile[]; tracked: string[]; undoWaits: boolean }
   | { type: "assistantError"; id: string; message: string }
   | { type: "assistantDone"; id: string; usage?: UsageDelta }
   | { type: "aborted" }

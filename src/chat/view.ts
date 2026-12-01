@@ -189,8 +189,19 @@ export class ChatView implements vscode.WebviewViewProvider {
    * deadlock (#579): aborting an already-idle session emits no new
    * session.idle, so entering the aborting state then would wedge both sides
    * forever.
+   *
+   * Undo of a change waits for the turn's end (#814), so the review card is
+   * told whenever this flips.
    */
-  private turnActive = false
+  private get turnActive(): boolean {
+    return this.turnRunning
+  }
+  private set turnActive(active: boolean) {
+    if (active === this.turnRunning) return
+    this.turnRunning = active
+    this.postReviewFiles()
+  }
+  private turnRunning = false
   private taskStoreUnsub?: vscode.Disposable
   /**
    * Owns the per-turn main-task lifecycle in the AgentTaskStore and
@@ -2717,6 +2728,7 @@ export class ChatView implements vscode.WebviewViewProvider {
   }
 
   private async handleReviewAllInChange(source: string, requestedPath: string, action: ReviewHunkState) {
+    if (action === "rejected" && this.undoHeld()) return
     // The webview's review row is keyed on the AGGREGATED change (one row per
     // path), but the action must iterate the UN-aggregated per-tool records:
     // `aggregateChanges` keeps only the LAST contributing record's `patch`,
@@ -2762,11 +2774,24 @@ export class ChatView implements vscode.WebviewViewProvider {
     return this.servers.currentWorkspace()?.fsPath
   }
 
+  /**
+   * Undo waits for the turn to end (#814): the agent works from the files as
+   * it wrote them, and a change taken back under it fails its next edit or is
+   * written again. The card does not offer Undo meanwhile; this turns away a
+   * click that got through.
+   */
+  private undoHeld(): boolean {
+    if (!this.turnActive) return false
+    vscode.window.setStatusBarMessage("OpenCode Panel: Undo is available when opencode finishes.", 4000)
+    return true
+  }
+
   private async handleReviewFile(path: string, action: ReviewHunkState) {
     if (action === "accepted") {
       await this.baselines.keep(path)
       return
     }
+    if (this.undoHeld()) return
     const edited = this.baselines.rows().some((row) => row.path === path && row.kind === "updated")
     const outcome = await this.baselines.undo(path)
     if (outcome === "moved") {
@@ -2801,9 +2826,13 @@ export class ChatView implements vscode.WebviewViewProvider {
     if (!this.reviewFilesTimer) return
     clearTimeout(this.reviewFilesTimer)
     this.reviewFilesTimer = undefined
-    this.post({ type: "reviewFiles", files: this.baselines.rows(), tracked: this.baselines.paths() })
+    this.postReviewFiles()
     // The before-copies are whole files; they go to disk once typing pauses.
     this.baselineSaveTimer ??= setTimeout(() => this.saveBaselines(), ChatView.BASELINE_SAVE_DEBOUNCE_MS)
+  }
+
+  private postReviewFiles() {
+    this.post({ type: "reviewFiles", files: this.baselines.rows(), tracked: this.baselines.paths(), undoWaits: this.turnActive })
   }
 
   private baselineSaveTimer?: ReturnType<typeof setTimeout>
