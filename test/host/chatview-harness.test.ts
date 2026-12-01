@@ -10,6 +10,8 @@ import {
   type SavedConversation,
 } from "../../src/chat/conversation-store"
 import { getOutputChannel } from "../../src/output"
+import { editorChanges } from "../../src/review/editor-changes"
+import { KEEP_CHANGE, UNDO_CHANGE } from "../../src/review/editor-rows"
 import { PERMISSION_RULES_KEY } from "../../src/chat/permission-rules"
 import type { PermissionRuleInfo } from "../../src/protocol"
 import { AgentTaskStore } from "../../src/agents/task-store"
@@ -2156,6 +2158,53 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     vi.mocked(vscode.workspace.openTextDocument).mockResolvedValueOnce(document as unknown as vscode.TextDocument)
     await harness.send(undo)
     expect(answered()).toBe(true)
+  })
+
+  // The rows themselves are tested in review-editor-rows.test.ts, and one
+  // change at a time in review-baselines.test.ts; this is a row's click
+  // reaching the review, and the card following.
+  it("acts on one change from its row in the editor", async () => {
+    const workspace = vscode.workspace as unknown as { textDocuments: unknown[] }
+    const sample = vscode.Uri.file("/ws/src/sample.ts")
+    const created = vscode.Uri.file("/ws/created.txt")
+    const text = { sample: turn.after["src/sample.ts"]!.text, created: turn.after["created.txt"]!.text }
+    workspace.textDocuments = [
+      { uri: sample, version: 4, getText: () => text.sample },
+      { uri: created, version: 2, getText: () => text.created },
+    ]
+    try {
+      await runToFirstStep()
+      const row = () => rows()!.files.find((file) => file.path === "src/sample.ts")
+      const lenses = vi.mocked(vscode.languages.registerCodeLensProvider).mock.calls.at(-1)![1]
+      const undoCommands = () => (lenses.provideCodeLenses(workspace.textDocuments[0] as vscode.TextDocument, {} as vscode.CancellationToken) as vscode.CodeLens[]).map((lens) => lens.command!.command).filter((command) => command !== KEEP_CHANGE)
+      const redrawn = vi.fn()
+      lenses.onDidChangeCodeLenses!(redrawn)
+      // The agent is working: the rows offer no Undo.
+      expect(undoCommands()).toEqual(["", ""])
+
+      const [rewrite] = editorChanges(turn.before["src/sample.ts"]!.text, text.sample)
+      // A row drawn on an older text of the document answers for nothing.
+      await harness.chatView.reviewChange(sample.toString(), 3, rewrite!, "accepted")
+      await new Promise((r) => setTimeout(r, 150))
+      expect(row()).toMatchObject({ additions: 2, deletions: 3 })
+      expect(redrawn).not.toHaveBeenCalled()
+      await harness.chatView.reviewChange(sample.toString(), 4, rewrite!, "accepted")
+      await until(() => row()?.additions === 0)
+      expect(row()).toMatchObject({ additions: 0, deletions: 2 })
+      expect(redrawn).toHaveBeenCalledTimes(1)
+
+      const [whole] = editorChanges(null, text.created)
+      await harness.chatView.reviewChange(created.toString(), 2, whole!, "rejected")
+      expect(onDisk("created.txt")).toBe(text.created)
+      await endTurn()
+      // The turn's end redraws the rows, now with Undo.
+      expect(redrawn).toHaveBeenCalledTimes(2)
+      expect(undoCommands()).toEqual([UNDO_CHANGE])
+      await harness.chatView.reviewChange(created.toString(), 2, whole!, "rejected")
+      expect(onDisk("created.txt")).toBeNull()
+    } finally {
+      workspace.textDocuments = []
+    }
   })
 
   // The marks themselves are tested in review-editor-marks.test.ts; this is

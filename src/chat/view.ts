@@ -59,7 +59,9 @@ import {
 import { reviewAllForPath } from "./review-actions"
 import { ReviewBaselines } from "../review/baselines"
 import { DocumentChanges } from "../review/document-changes"
+import type { EditorChange } from "../review/editor-changes"
 import { EditorMarks } from "../review/editor-marks"
+import { EditorRows } from "../review/editor-rows"
 import { BaselineFile } from "../review/baseline-file"
 import { workspaceFiles } from "../review/workspace-files"
 import { attachableConversationIDs, buildPrompt, readMentions, readConversationMentions, parseMention } from "./prompt-builder"
@@ -162,6 +164,8 @@ export class ChatView implements vscode.WebviewViewProvider {
   private baselineLoads = 0
   /** The pending changes of `baselines`, drawn in the open editors (#811). */
   private editorMarks?: EditorMarks
+  /** The Keep / Undo row above each of them (#814). */
+  private editorRows?: EditorRows
   private contextUsageRequest = 0
   /** Names from the last `command.list` fetch — lets a custom command shadow a built-in. */
   private customCommandNames = new Set<string>()
@@ -190,8 +194,8 @@ export class ChatView implements vscode.WebviewViewProvider {
    * session.idle, so entering the aborting state then would wedge both sides
    * forever.
    *
-   * Undo of a change waits for the turn's end (#814), so the review card is
-   * told whenever this flips.
+   * Undo of a change waits for the turn's end (#814), so the review card and
+   * the editor rows are told whenever this flips.
    */
   private get turnActive(): boolean {
     return this.turnRunning
@@ -200,6 +204,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     if (active === this.turnRunning) return
     this.turnRunning = active
     this.postReviewFiles()
+    this.editorRows?.refresh()
   }
   private turnRunning = false
   private taskStoreUnsub?: vscode.Disposable
@@ -248,6 +253,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.baselines = new ReviewBaselines(workspaceFiles(), () => {
       this.queueReviewFiles()
       this.editorMarks?.refresh()
+      this.editorRows?.refresh()
     })
     this.subagentDispatch = new SubagentDispatch({
       taskStore: this.taskStore,
@@ -437,8 +443,11 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.queueReviewHunkSync()
     }, null, this.context.subscriptions)
     this.editorMarks?.dispose()
-    this.editorMarks = new EditorMarks(new DocumentChanges((uri) => this.baselines.pending(uri)))
+    this.editorRows?.dispose()
+    const pendingChanges = new DocumentChanges((uri) => this.baselines.pending(uri))
+    this.editorMarks = new EditorMarks(pendingChanges)
     this.editorMarks.refresh()
+    this.editorRows = new EditorRows(pendingChanges, () => this.turnActive)
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (!event.contentChanges.length) return
       const uri = event.document.uri.toString()
@@ -562,6 +571,8 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.saveBaselines()
     this.editorMarks?.dispose()
     this.editorMarks = undefined
+    this.editorRows?.dispose()
+    this.editorRows = undefined
     if (this.catalogRefreshTimer) {
       clearTimeout(this.catalogRefreshTimer)
       this.catalogRefreshTimer = undefined
@@ -2777,13 +2788,30 @@ export class ChatView implements vscode.WebviewViewProvider {
   /**
    * Undo waits for the turn to end (#814): the agent works from the files as
    * it wrote them, and a change taken back under it fails its next edit or is
-   * written again. The card does not offer Undo meanwhile; this turns away a
-   * click that got through.
+   * written again. The card and the editor rows do not offer Undo meanwhile;
+   * this turns away a click that got through.
    */
   private undoHeld(): boolean {
     if (!this.turnActive) return false
     vscode.window.setStatusBarMessage("OpenCode Panel: Undo is available when opencode finishes.", 4000)
     return true
+  }
+
+  /** Keep or Undo of one change, from its row in the editor (#814). */
+  async reviewChange(uri: string, version: number, change: EditorChange, action: ReviewHunkState) {
+    // A row answers for the text it was drawn on. One still on screen after
+    // the text moved on may sit where another change is now.
+    const document = vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === uri)
+    if (!document || document.version !== version) return
+    if (action === "accepted") {
+      await this.baselines.keepChange(uri, change)
+      return
+    }
+    if (this.undoHeld()) return
+    if ((await this.baselines.undoChange(uri, change)) !== "moved") return
+    vscode.window.showWarningMessage(
+      `OpenCode Panel: couldn't undo this change in ${vscode.workspace.asRelativePath(document.uri)} — the file has changed since the panel last read it.`,
+    )
   }
 
   private async handleReviewFile(path: string, action: ReviewHunkState) {

@@ -159,7 +159,7 @@
         "opencui.review.showInEditor": {
           "type": "boolean",
           "default": true,
-          "description": "Mark the changes awaiting review in the editor: the lines opencode added or rewrote are highlighted, and hovering a change shows the lines it removed. Needs a git repository."
+          "description": "Show the changes awaiting review in the editor: the lines opencode added or rewrote are highlighted, hovering a change shows the lines it removed, and a Keep / Undo row sits above each change. Needs a git repository; the row also needs editor.codeLens."
         },
         "opencui.context.enabled": {
           "type": "boolean",
