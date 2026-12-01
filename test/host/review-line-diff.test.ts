@@ -55,6 +55,30 @@ describe("the line diff behind review (#809)", () => {
   })
 })
 
+// A block whose first line repeats right after it can sit at more than one
+// place. Each pair here was shown in a real VS Code window with the earlier
+// text committed, and the lines its own change bars marked were read from the
+// page.
+describe("where an added or removed block sits (#811)", () => {
+  type Case = { before: string; after: string; changed: number[]; deletedAfter: number[] }
+  const bars = JSON.parse(readFileSync(new URL("./recorded/vscode-change-bars.json", import.meta.url), "utf8")) as { cases: Record<string, Case> }
+
+  it("marks the lines VS Code's own change bars mark", () => {
+    for (const [name, pair] of Object.entries(bars.cases)) {
+      const hunks = diffLines(splitLines(pair.before), splitLines(pair.after))
+      expect(
+        {
+          changed: hunks.flatMap((hunk) => Array.from({ length: hunk.afterCount }, (_, i) => hunk.afterStart + i + 1)),
+          // VS Code marks a removal on the line above it, counted from one.
+          deletedAfter: hunks.filter((hunk) => hunk.afterCount === 0).map((hunk) => hunk.afterStart),
+        },
+        name,
+      ).toEqual({ changed: pair.changed, deletedAfter: pair.deletedAfter })
+      expect(applyChanges(pair.after, revertChanges(pair.before, pair.after)), name).toBe(pair.before)
+    }
+  })
+})
+
 describe("carrying a user's edit into the before-copy (#809)", () => {
   const edit = (find: string, text: string, length = 0) => ({ offset: sample.after.indexOf(find), length, text })
   const settle = (change: { offset: number; length: number; text: string }) => ({

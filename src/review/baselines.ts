@@ -85,6 +85,12 @@ export class ReviewBaselines {
     return this.entries.has(uri)
   }
 
+  /** The file's entry while it has changes to review. */
+  pending(uri: string): ReviewEntry | undefined {
+    const entry = this.entries.get(uri)
+    return entry && entry.before !== entry.after ? entry : undefined
+  }
+
   rows(): ReviewFileRow[] {
     return this.list()
       .filter((entry) => entry.before !== entry.after)

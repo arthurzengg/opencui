@@ -29,6 +29,63 @@ export function splitLines(text: string): string[] {
   return lines
 }
 
+/** How far a block is tried from where the search left it. */
+const MAX_SLIDE = 100
+
+function indentation(line: string | undefined): number {
+  if (line === undefined) return 0
+  let width = 0
+  while (line.charCodeAt(width) === 32 || line.charCodeAt(width) === 9) width++
+  return width
+}
+
+/** How well a block may begin or end above line `at`: the less indented the lines on both sides, the better. */
+function seam(lines: string[], at: number): number {
+  return -(indentation(lines[at - 1]) + indentation(lines[at]))
+}
+
+/**
+ * A block of added or removed lines whose first line repeats right after it
+ * can sit at more than one place, and the search leaves it wherever it got
+ * to: often with the brace that closes the block above, short of its own.
+ * This puts each such block where VS Code's diff puts it, between the least
+ * indented lines with the higher place winning a tie, so the review marks the
+ * lines the editor's own change bars and diff view mark.
+ */
+function settle(before: string[], after: string[], hunks: Hunk[]): Hunk[] {
+  for (let i = 0; i < hunks.length; i++) {
+    const hunk = hunks[i]!
+    if (hunk.beforeCount && hunk.afterCount) continue
+    const previous = hunks[i - 1]
+    const next = hunks[i + 1]
+    const added = hunk.beforeCount === 0
+    const [lines, other] = added ? [after, before] : [before, after]
+    const start = added ? hunk.afterStart : hunk.beforeStart
+    const end = start + (added ? hunk.afterCount : hunk.beforeCount)
+    const otherAt = added ? hunk.beforeStart : hunk.afterStart
+    // A shared line stays between two neighbours.
+    const floor = (side: "before" | "after") => (previous ? previous[`${side}Start`] + previous[`${side}Count`] + 1 : 0)
+    const ceiling = (side: "before" | "after") => (next ? next[`${side}Start`] - 1 : side === "before" ? before.length : after.length)
+    const [min, otherMin] = added ? [floor("after"), floor("before")] : [floor("before"), floor("after")]
+    const [max, otherMax] = added ? [ceiling("after"), ceiling("before")] : [ceiling("before"), ceiling("after")]
+    let up = 0
+    while (up < MAX_SLIDE && start - up - 1 >= min && otherAt - up - 1 >= otherMin && lines[start - up - 1] === lines[end - up - 1]) up++
+    let down = 0
+    while (down < MAX_SLIDE && end + down < max && otherAt + down < otherMax && lines[start + down] === lines[end + down]) down++
+    let best = 0
+    let bestScore = -Infinity
+    for (let delta = -up; delta <= down; delta++) {
+      const score = seam(other, otherAt + delta) + seam(lines, start + delta) + seam(lines, end + delta)
+      if (score <= bestScore) continue
+      bestScore = score
+      best = delta
+    }
+    hunk.beforeStart += best
+    hunk.afterStart += best
+  }
+  return hunks
+}
+
 /** The hunks that turn `before` into `after`, top to bottom. */
 export function diffLines(before: string[], after: string[]): Hunk[] {
   let head = 0
@@ -40,7 +97,7 @@ export function diffLines(before: string[], after: string[]): Hunk[] {
   const m = after.length - head - tail
   if (n === 0 && m === 0) return []
   const whole = [{ beforeStart: head, beforeCount: n, afterStart: head, afterCount: m }]
-  if (n === 0 || m === 0) return whole
+  if (n === 0 || m === 0) return settle(before, after, whole)
   const runs = commonRuns(before, after, head, n, m)
   if (!runs) return whole
 
@@ -53,7 +110,7 @@ export function diffLines(before: string[], after: string[]): Hunk[] {
     b = bi + length
   }
   if (a < n || b < m) hunks.push({ beforeStart: head + a, beforeCount: n - a, afterStart: head + b, afterCount: m - b })
-  return hunks
+  return settle(before, after, hunks)
 }
 
 /**

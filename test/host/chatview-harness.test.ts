@@ -2111,6 +2111,29 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     expect(rows()!.files.map((file) => file.path)).toEqual(["shell.txt", "src/sample.ts"])
   })
 
+  // The marks themselves are tested in review-editor-marks.test.ts; this is
+  // the review reaching them (#811).
+  it("draws a file's changes in its open editor, and takes them away when the file is kept", async () => {
+    const window = vscode.window as unknown as { visibleTextEditors: unknown[] }
+    const text = turn.after["src/sample.ts"]!.text
+    const editor = {
+      document: { uri: vscode.Uri.file("/ws/src/sample.ts"), languageId: "typescript", version: 1, lineCount: text.split("\n").length, getText: () => text },
+      setDecorations: vi.fn(),
+    }
+    window.visibleTextEditors = [editor]
+    try {
+      await runToFirstStep()
+      const marked = () => (editor.setDecorations.mock.calls as Array<[unknown, vscode.Range[]]>).slice(-3).flatMap(([, ranges]) => ranges.map((range) => range.start.line))
+      await until(() => marked().length > 0)
+      // One line became two at line 9, and two lines went above line 18.
+      expect(marked().sort((a, b) => a - b)).toEqual([9, 10, 18])
+      await harness.send({ type: "reviewFile", path: "src/sample.ts", action: "accepted" })
+      await until(() => marked().length === 0)
+    } finally {
+      window.visibleTextEditors = []
+    }
+  })
+
   it("refuses to undo a file that changed behind it, and says so", async () => {
     await runToFirstStep()
     files.set("file:///ws/created.txt", new TextEncoder().encode("edited in another program\n"))
