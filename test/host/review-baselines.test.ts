@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it, vi } from "vitest"
 import { ReviewBaselines, type ReviewFiles } from "../../src/review/baselines"
+import { editorChanges, type EditorChange } from "../../src/review/editor-changes"
 import { revertChanges } from "../../src/review/line-diff"
 import type { TurnFileDiff } from "../../src/backend/types"
 
@@ -239,6 +240,72 @@ describe("files under review against their before-copy (#809)", () => {
       const { review, changed } = reviewOf(edits)
       review.documentChanged(uriOf(sample), "anything", [typed], false)
       expect(changed).not.toHaveBeenCalled()
+    })
+  })
+
+  // The recorded file has two changes: a line rewritten as two, and two
+  // lines removed further down. Each is named the way an editor drew it.
+  describe("one change at a time (#814)", () => {
+    const uri = uriOf(sample)
+    const after = edits.after[sample]!.text
+    const before = edits.before[sample]!.text
+    const [rewrite, removal] = editorChanges(before, after) as [EditorChange, EditorChange]
+    const removalUndone = after.replace("\n}\n\nexport function log", "\n  // trailing helper\n  noop()\n}\n\nexport function log")
+
+    it("keeps one change: the file is untouched and only the other is left to review", async () => {
+      const { review, files } = reviewOf(edits)
+      await review.seed(only(sample))
+      await review.keepChange(uri, rewrite)
+      expect(files.get(uri)).toBe(after)
+      expect(review.rows()).toEqual([{ path: sample, kind: "updated", additions: 0, deletions: 2 }])
+      // Undo of the file now takes back the removal alone.
+      expect(await review.undo(sample)).toBe("done")
+      expect(files.get(uri)).toBe(removalUndone)
+    })
+
+    it("undoes one change in the file and leaves the other pending", async () => {
+      const { review, files } = reviewOf(edits)
+      await review.seed(only(sample))
+      expect(await review.undoChange(uri, removal)).toBe("done")
+      expect(files.get(uri)).toBe(removalUndone)
+      expect(review.rows()).toEqual([{ path: sample, kind: "updated", additions: 2, deletions: 1 }])
+      expect(await review.undoChange(uri, rewrite)).toBe("done")
+      expect(files.get(uri)).toBe(before)
+      expect(review.rows()).toEqual([])
+    })
+
+    it("writes nothing for a change that is no longer there", async () => {
+      const { review, files } = reviewOf(edits)
+      await review.seed(only(sample))
+      await review.keepChange(uri, rewrite)
+      expect(await review.undoChange(uri, rewrite)).toBe("unknown")
+      // Drawn before a line was typed above it: it points one line too high.
+      files.set(uri, `// mine\n${after}`)
+      review.documentChanged(uri, `// mine\n${after}`, [{ offset: 0, length: 0, text: "// mine\n" }], false)
+      expect(await review.undoChange(uri, removal)).toBe("unknown")
+      expect(files.get(uri)).toBe(`// mine\n${after}`)
+    })
+
+    it("refuses to undo a change in a file that is no longer what it last saw", async () => {
+      const { review, files } = reviewOf(edits)
+      await review.seed(only(sample))
+      files.set(uri, `${after}// behind its back\n`)
+      expect(await review.undoChange(uri, removal)).toBe("moved")
+      expect(files.get(uri)).toBe(`${after}// behind its back\n`)
+    })
+
+    it("treats a file the agent created as one change", async () => {
+      const created = uriOf("created.txt")
+      const [whole] = editorChanges(null, edits.after["created.txt"]!.text)
+      const kept = reviewOf(edits)
+      await kept.review.seed(only("created.txt"))
+      await kept.review.keepChange(created, whole!)
+      expect(kept.review.rows()).toEqual([])
+      expect(kept.files.has(created)).toBe(true)
+      const undone = reviewOf(edits)
+      await undone.review.seed(only("created.txt"))
+      expect(await undone.review.undoChange(created, whole!)).toBe("done")
+      expect(undone.files.has(created)).toBe(false)
     })
   })
 })

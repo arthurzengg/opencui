@@ -1,5 +1,6 @@
 import type { TurnFileDiff } from "../backend/turn-diff"
-import { countChanges, mirrorChanges, applyChanges, type TextChange } from "./line-diff"
+import { hunkOf, type EditorChange } from "./editor-changes"
+import { countChanges, mirrorChanges, applyChanges, splitLines, type TextChange } from "./line-diff"
 import { patchSides } from "./patch-sides"
 
 /**
@@ -45,8 +46,16 @@ export type ReviewFiles = {
  */
 const MAX_PATCH_LENGTH = 2_000_000
 
-/** `moved`: the file is no longer what the review last saw, so nothing was written. */
+/**
+ * `moved`: the file is no longer what the review last saw, so nothing was
+ * written. `unknown`: the review holds no such file, or no such change.
+ */
 export type UndoOutcome = "done" | "moved" | "unknown"
+
+/** `lines` with `count` of them from `start` replaced, as a text. */
+function replaceLines(lines: string[], start: number, count: number, replacement: string[]): string {
+  return [...lines.slice(0, start), ...replacement, ...lines.slice(start + count)].join("")
+}
 
 /**
  * The files a conversation has under review, each against the text it had
@@ -190,16 +199,60 @@ export class ReviewBaselines {
 
   async keep(path: string): Promise<void> {
     const entry = this.byPath(path)
+    if (entry) await this.keepFile(entry)
+  }
+
+  async undo(path: string): Promise<UndoOutcome> {
+    const entry = this.byPath(path)
+    return entry ? this.undoFile(entry) : "unknown"
+  }
+
+  /**
+   * Keeps one change of a file as an editor drew it: the before-copy takes
+   * the lines that change wrote, and the file's other changes stay pending.
+   * A file the agent created is one change.
+   */
+  async keepChange(uri: string, drawn: EditorChange): Promise<void> {
+    const entry = this.entries.get(uri)
     if (!entry) return
+    if (entry.before === null) return this.keepFile(entry)
+    const now = await this.files.read(uri)
+    if (typeof now !== "string") return
+    const before = splitLines(entry.before)
+    const after = splitLines(now)
+    const hunk = hunkOf(before, after, drawn)
+    if (!hunk) return
+    entry.after = now
+    entry.before = replaceLines(before, hunk.beforeStart, hunk.beforeCount, after.slice(hunk.afterStart, hunk.afterStart + hunk.afterCount))
+    this.changed()
+  }
+
+  /** Undoes one change of a file: the file gets back the lines that change replaced. */
+  async undoChange(uri: string, drawn: EditorChange): Promise<UndoOutcome> {
+    const entry = this.entries.get(uri)
+    if (!entry) return "unknown"
+    if (entry.before === null) return this.undoFile(entry)
+    const now = await this.files.read(uri)
+    if (typeof now !== "string" || now !== entry.after) return "moved"
+    const before = splitLines(entry.before)
+    const after = splitLines(now)
+    const hunk = hunkOf(before, after, drawn)
+    if (!hunk) return "unknown"
+    const restored = replaceLines(after, hunk.afterStart, hunk.afterCount, before.slice(hunk.beforeStart, hunk.beforeStart + hunk.beforeCount))
+    if (!(await this.write(uri, now, restored))) return "moved"
+    entry.after = restored
+    this.changed()
+    return "done"
+  }
+
+  private async keepFile(entry: ReviewEntry): Promise<void> {
     const now = await this.files.read(entry.uri)
     if (now !== undefined) entry.after = now
     entry.before = entry.after
     this.changed()
   }
 
-  async undo(path: string): Promise<UndoOutcome> {
-    const entry = this.byPath(path)
-    if (!entry) return "unknown"
+  private async undoFile(entry: ReviewEntry): Promise<UndoOutcome> {
     const now = await this.files.read(entry.uri)
     if (now === undefined || now !== entry.after) return "moved"
     const done =
