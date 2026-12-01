@@ -61,6 +61,8 @@ export type UndoOutcome = "done" | "moved" | "unknown"
 export class ReviewBaselines {
   private entries = new Map<string, ReviewEntry>()
   private counts = new WeakMap<ReviewEntry, { before: string | null; after: string | null; additions: number; deletions: number }>()
+  /** The text the review is itself writing to a file, while it does. */
+  private writing = new Map<string, string>()
 
   constructor(
     private readonly files: ReviewFiles,
@@ -175,7 +177,11 @@ export class ReviewBaselines {
   documentChanged(uri: string, text: string, changes: readonly TextChange[], byAgent: boolean) {
     const entry = this.entries.get(uri)
     if (!entry || entry.after === text) return
-    if (!byAgent && entry.before !== null && entry.after !== null && applyChanges(entry.after, changes) === text) {
+    // An editor reports the review's own Undo like any edit. Carried over as
+    // the user's, lines put back where the agent had only removed some would
+    // end up in the before-copy twice (#813).
+    const own = this.writing.get(uri) === text
+    if (!own && !byAgent && entry.before !== null && entry.after !== null && applyChanges(entry.after, changes) === text) {
       entry.before = mirrorChanges(entry.before, entry.after, changes)
     }
     entry.after = text
@@ -201,11 +207,20 @@ export class ReviewBaselines {
         ? await this.files.remove(entry.uri)
         : entry.after === null
           ? await this.files.create(entry.uri, entry.before)
-          : await this.files.rewrite(entry.uri, entry.after, entry.before)
+          : await this.write(entry.uri, entry.after, entry.before)
     if (!done) return "moved"
     entry.after = entry.before
     this.changed()
     return "done"
+  }
+
+  private async write(uri: string, from: string, to: string): Promise<boolean> {
+    this.writing.set(uri, to)
+    try {
+      return await this.files.rewrite(uri, from, to)
+    } finally {
+      this.writing.delete(uri)
+    }
   }
 
   private byPath(path: string): ReviewEntry | undefined {

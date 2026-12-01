@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it, vi } from "vitest"
 import { ReviewBaselines, type ReviewFiles } from "../../src/review/baselines"
+import { revertChanges } from "../../src/review/line-diff"
 import type { TurnFileDiff } from "../../src/backend/types"
 
 // Two turns as scratch servers answered them, next to the files as they were
@@ -200,6 +201,38 @@ describe("files under review against their before-copy (#809)", () => {
       expect(review.rows()[0]).toMatchObject({ additions: 3, deletions: 3 })
       expect(await review.undo(sample)).toBe("done")
       expect(files.get(uriOf(sample))).toBe(before)
+    })
+
+    // An editor announces the review's own write while the save behind it
+    // is still under way, so the review hears of it in the middle of its
+    // Undo. The recorded file lost two lines with nothing written for them.
+    it("does not take its own Undo for the user's edit (#813)", async () => {
+      const { review, files, access } = reviewOf(edits)
+      await review.seed(only(sample))
+      const rewrite = access.rewrite
+      access.rewrite = async (uri, from, to) => {
+        const done = await rewrite(uri, from, to)
+        if (done) review.documentChanged(uri, to, revertChanges(to, from), false)
+        return done
+      }
+      expect(await review.undo(sample)).toBe("done")
+      files.set(uriOf(sample), `// mine\n${before}`)
+      review.documentChanged(uriOf(sample), `// mine\n${before}`, [typed], false)
+      expect(review.rows()).toEqual([])
+    })
+
+    // Only while the review is writing: the same text reached later, by the
+    // editor's own undo and redo of that write, is the user's doing.
+    it("takes the same text for the user's once its own write is over", async () => {
+      const { review, files } = reviewOf(edits)
+      await review.seed(only(sample))
+      expect(await review.undo(sample)).toBe("done")
+      const whole = (from: string, to: string) => [{ offset: 0, length: from.length, text: to }]
+      files.set(uriOf(sample), after)
+      review.documentChanged(uriOf(sample), after, whole(before, after), false)
+      files.set(uriOf(sample), before)
+      review.documentChanged(uriOf(sample), before, whole(after, before), false)
+      expect(review.rows()).toEqual([])
     })
 
     it("ignores a document it does not hold", () => {
