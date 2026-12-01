@@ -1,10 +1,7 @@
 import * as vscode from "vscode"
-import { changeAtLine, editorChanges, removedPreview, type EditorChange } from "./editor-changes"
+import { SHOW_IN_EDITOR, type DocumentChanges } from "./document-changes"
+import { changeAtLine, removedPreview } from "./editor-changes"
 
-/** The before-copy of a file with changes to review; undefined for any other file. */
-export type PendingBefore = (uri: string) => { before: string | null } | undefined
-
-const SETTING = "review.showInEditor"
 const REFRESH_DELAY_MS = 30
 const HOVER_LINES = 30
 
@@ -26,9 +23,6 @@ function icon(shapes: string): vscode.Uri {
  * review (#811): the lines that differ from the before-copy are highlighted
  * and marked in the gutter and the overview ruler, a place that lost lines
  * carries a mark of its own, and hovering a change shows what it removed.
- *
- * The changes are worked out from the document as it reads now, so the marks
- * hold while the user types.
  */
 export class EditorMarks implements vscode.Disposable {
   private readonly added: vscode.TextEditorDecorationType
@@ -37,10 +31,9 @@ export class EditorMarks implements vscode.Disposable {
   private readonly removed: vscode.TextEditorDecorationType
   private readonly subscriptions: vscode.Disposable[]
   private readonly drawn = new WeakMap<vscode.TextEditor, string>()
-  private computed = new Map<string, { version: number; before: string | null; changes: EditorChange[] }>()
   private timer?: ReturnType<typeof setTimeout>
 
-  constructor(private readonly pending: PendingBefore) {
+  constructor(private readonly changes: DocumentChanges) {
     const lines = {
       isWholeLine: true,
       backgroundColor: new vscode.ThemeColor("diffEditor.insertedLineBackground"),
@@ -62,7 +55,7 @@ export class EditorMarks implements vscode.Disposable {
       this.removed,
       vscode.window.onDidChangeVisibleTextEditors(() => this.refresh()),
       vscode.workspace.onDidChangeConfiguration((event) => {
-        if (event.affectsConfiguration(`opencui.${SETTING}`)) this.refresh()
+        if (event.affectsConfiguration(SHOW_IN_EDITOR)) this.refresh()
       }),
       vscode.languages.registerHoverProvider("*", { provideHover: (document, position) => this.hover(document, position) }),
     ]
@@ -82,24 +75,6 @@ export class EditorMarks implements vscode.Disposable {
     for (const subscription of this.subscriptions) subscription.dispose()
   }
 
-  private enabled(): boolean {
-    return vscode.workspace.getConfiguration("opencui").get<boolean>(SETTING) !== false
-  }
-
-  private changesOf(document: vscode.TextDocument): EditorChange[] {
-    const uri = document.uri.toString()
-    const entry = this.enabled() ? this.pending(uri) : undefined
-    if (!entry) {
-      this.computed.delete(uri)
-      return []
-    }
-    const held = this.computed.get(uri)
-    if (held && held.version === document.version && held.before === entry.before) return held.changes
-    const changes = editorChanges(entry.before, document.getText())
-    this.computed.set(uri, { version: document.version, before: entry.before, changes })
-    return changes
-  }
-
   private draw() {
     const visible = new Set<string>()
     for (const editor of vscode.window.visibleTextEditors) {
@@ -108,7 +83,7 @@ export class EditorMarks implements vscode.Disposable {
       const added: vscode.Range[] = []
       const replaced: vscode.Range[] = []
       const removed: vscode.Range[] = []
-      for (const change of this.changesOf(document)) {
+      for (const change of this.changes.of(document)) {
         if (!change.count) {
           removed.push(new vscode.Range(change.line, 0, change.line, 0))
           continue
@@ -129,11 +104,11 @@ export class EditorMarks implements vscode.Disposable {
       editor.setDecorations(this.replaced, replaced)
       editor.setDecorations(this.removed, removed)
     }
-    for (const uri of this.computed.keys()) if (!visible.has(uri)) this.computed.delete(uri)
+    this.changes.keepOnly(visible)
   }
 
   private hover(document: vscode.TextDocument, position: vscode.Position): vscode.Hover | undefined {
-    const change = changeAtLine(this.changesOf(document), position.line)
+    const change = changeAtLine(this.changes.of(document), position.line)
     if (!change?.removed) return undefined
     const preview = removedPreview(change.removed, HOVER_LINES)
     const text = new vscode.MarkdownString()

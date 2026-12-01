@@ -58,6 +58,7 @@ import {
 } from "../../webview/src/review-extract"
 import { reviewAllForPath } from "./review-actions"
 import { ReviewBaselines } from "../review/baselines"
+import { DocumentChanges } from "../review/document-changes"
 import { EditorMarks } from "../review/editor-marks"
 import { BaselineFile } from "../review/baseline-file"
 import { workspaceFiles } from "../review/workspace-files"
@@ -425,7 +426,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.queueReviewHunkSync()
     }, null, this.context.subscriptions)
     this.editorMarks?.dispose()
-    this.editorMarks = new EditorMarks((uri) => this.baselines.pending(uri))
+    this.editorMarks = new EditorMarks(new DocumentChanges((uri) => this.baselines.pending(uri)))
     this.editorMarks.refresh()
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (!event.contentChanges.length) return

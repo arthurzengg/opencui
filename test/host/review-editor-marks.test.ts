@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import * as vscode from "vscode"
+import { DocumentChanges } from "../../src/review/document-changes"
 import { EditorMarks } from "../../src/review/editor-marks"
 import { patchSides } from "../../src/review/patch-sides"
 import type { TurnFileDiff } from "../../src/backend/types"
@@ -45,7 +46,7 @@ describe("the review's marks in an editor (#811)", () => {
     vi.useFakeTimers()
     vi.mocked(vscode.window.createTextEditorDecorationType).mockImplementation((options) => ({ key: "", options, dispose: vi.fn() }) as vscode.TextEditorDecorationType)
     before = sample.before
-    marks = new EditorMarks((file) => (file === uri && before !== undefined ? { before } : undefined))
+    marks = new EditorMarks(new DocumentChanges((file) => (file === uri && before !== undefined ? { before } : undefined)))
   })
   afterEach(() => {
     marks.dispose()
