@@ -62,6 +62,7 @@ import { BeforeDocuments, reviewedFile } from "../review/before-documents"
 import { DocumentChanges } from "../review/document-changes"
 import type { EditorChange } from "../review/editor-changes"
 import { EditorMarks } from "../review/editor-marks"
+import { EditorNavigation, nothingToReview } from "../review/editor-navigation"
 import { EditorRows } from "../review/editor-rows"
 import { BaselineFile } from "../review/baseline-file"
 import { workspaceFiles } from "../review/workspace-files"
@@ -167,6 +168,8 @@ export class ChatView implements vscode.WebviewViewProvider {
   private editorMarks?: EditorMarks
   /** The Keep / Undo row above each of them (#814). */
   private editorRows?: EditorRows
+  /** The count in the status bar, the editor title's buttons and the way from change to change (#816). */
+  private editorNavigation?: EditorNavigation
   /** The before-copies as documents, for the diff editor (#816). */
   private beforeDocuments?: BeforeDocuments
   private contextUsageRequest = 0
@@ -448,12 +451,18 @@ export class ChatView implements vscode.WebviewViewProvider {
     }, null, this.context.subscriptions)
     this.editorMarks?.dispose()
     this.editorRows?.dispose()
+    this.editorNavigation?.dispose()
     this.beforeDocuments?.dispose()
     const pendingChanges = new DocumentChanges((uri) => this.baselines.pending(uri))
     this.editorMarks = new EditorMarks(pendingChanges)
     this.editorMarks.refresh()
     this.editorRows = new EditorRows(pendingChanges, () => this.turnActive)
     this.beforeDocuments = new BeforeDocuments((uri) => this.baselines.beforeOf(uri))
+    this.editorNavigation = new EditorNavigation(
+      pendingChanges,
+      { files: () => this.baselines.pendingEntries(), changeCount: () => this.baselines.changeCount(), undoWaits: () => this.turnActive },
+      this.beforeDocuments,
+    )
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (!event.contentChanges.length) return
       const uri = event.document.uri.toString()
@@ -579,6 +588,8 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.editorMarks = undefined
     this.editorRows?.dispose()
     this.editorRows = undefined
+    this.editorNavigation?.dispose()
+    this.editorNavigation = undefined
     this.beforeDocuments?.dispose()
     this.beforeDocuments = undefined
     if (this.catalogRefreshTimer) {
@@ -2828,6 +2839,12 @@ export class ChatView implements vscode.WebviewViewProvider {
     )
   }
 
+  /** Next or previous change awaiting review, from the editor (#816). */
+  async reviewNavigate(direction: 1 | -1) {
+    if (this.editorNavigation) await this.editorNavigation.go(direction)
+    else nothingToReview()
+  }
+
   /**
    * The diff of a file under review against its before-copy (#816). A
    * change's row hands over the file and the change's line. An editor's title
@@ -2841,6 +2858,13 @@ export class ChatView implements vscode.WebviewViewProvider {
     if (!entry) return
     const here = editor && editor.document.uri.toString() === uri ? editor.selection.active.line : undefined
     await this.beforeDocuments?.open(entry, typeof line === "number" ? line : here)
+  }
+
+  /** Keep or Undo of every change in a file, from its editor's title (#816). */
+  async reviewEditorFile(target: vscode.Uri | undefined, action: ReviewHunkState) {
+    const uri = this.editorFile(target)
+    const entry = uri ? this.baselines.pending(uri) : undefined
+    if (entry) await this.handleReviewFile(entry.path, action)
   }
 
   /** The file an editor command is about: the one handed over, else the active editor's, a diff's side standing for its file. */
@@ -2896,6 +2920,9 @@ export class ChatView implements vscode.WebviewViewProvider {
 
   private postReviewFiles() {
     this.post({ type: "reviewFiles", files: this.baselines.rows(), tracked: this.baselines.paths(), undoWaits: this.turnActive })
+    // Here, and not on every change to the review: the count costs what the
+    // card's rows cost, and is worked out with them.
+    this.editorNavigation?.refresh()
   }
 
   private baselineSaveTimer?: ReturnType<typeof setTimeout>

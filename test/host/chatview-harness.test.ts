@@ -2272,6 +2272,66 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     })
   })
 
+  // The count, the context and the steps are tested in
+  // review-editor-navigation.test.ts; this is the review feeding them and the
+  // editor title's commands reaching the review.
+  describe("from the editor's title and the status bar (#816)", () => {
+    type Item = { name?: string; text: string; shown: boolean }
+    const item = () => vi.mocked(vscode.window.createStatusBarItem).mock.results.map((result) => result.value as unknown as Item).findLast((entry) => entry.name === "OpenCode Panel: Changes to Review")!
+    const pendingUris = () => vi.mocked(vscode.commands.executeCommand).mock.calls.findLast(([command, key]) => command === "setContext" && key === "opencui.review.pendingUris")?.[2]
+    afterEach(() => {
+      activeEditor.activeTextEditor = undefined
+      vi.mocked(vscode.workspace.openTextDocument).mockReset()
+      vi.mocked(vscode.window.showTextDocument).mockReset()
+      vi.mocked(vscode.commands.executeCommand).mockReset()
+    })
+
+    it("counts the changes, and keeps or undoes a whole file, Undo only once the turn has ended", async () => {
+      await runToFirstStep()
+      // Two changes in notes.md, two in src/sample.ts, one for each other file.
+      await until(() => item().text === "$(diff) 7 changes to review")
+      expect(item().shown).toBe(true)
+      // The deleted file has no editor whose title could show the buttons.
+      expect(pendingUris()).toEqual(["created.txt", "notes.md", "shell.txt", "src/sample.ts"].map((path) => fileUri(path).toString()))
+
+      await harness.chatView.reviewEditorFile(fileUri("created.txt"), "rejected")
+      expect(onDisk("created.txt")).toBe(turn.after["created.txt"]!.text)
+      await harness.chatView.reviewEditorFile(fileUri("notes.md"), "accepted")
+      await until(() => item().text === "$(diff) 5 changes to review")
+      expect(pendingUris()).not.toContain(fileUri("notes.md").toString())
+
+      await endTurn()
+      await harness.chatView.reviewEditorFile(fileUri("created.txt"), "rejected")
+      expect(onDisk("created.txt")).toBeNull()
+      // Run by name the command has no file: it is the active editor's, and
+      // in the file's diff either side stands for the file.
+      await harness.chatView.reviewOpenDiff(fileUri("shell.txt"))
+      const [, beforeSide] = vi.mocked(vscode.commands.executeCommand).mock.calls.findLast(([command]) => command === "vscode.diff")!
+      activeEditor.activeTextEditor = { ...editorOf("shell.txt"), document: { uri: beforeSide } }
+      await harness.chatView.reviewEditorFile(undefined, "accepted")
+      await until(() => item().text === "$(diff) 3 changes to review")
+      expect(rows()!.files.map((file) => file.path)).toEqual(["doomed.txt", "src/sample.ts"])
+    })
+
+
+    it("goes from change to change in the card's order, the deleted file's diff among them", async () => {
+      await runToFirstStep()
+      // An opened diff has its right side as the active editor.
+      vi.mocked(vscode.commands.executeCommand).mockImplementation((async (command: string, _left: unknown, right: vscode.Uri, title: string) => {
+        if (command === "vscode.diff") activeEditor.activeTextEditor = { ...editorOf("doomed.txt"), document: { uri: right }, title }
+      }) as unknown as typeof vscode.commands.executeCommand)
+      vi.mocked(vscode.workspace.openTextDocument).mockImplementation((async (uri: vscode.Uri) => editorOf(uri.fsPath.replace("/ws/", "")).document) as unknown as typeof vscode.workspace.openTextDocument)
+      vi.mocked(vscode.window.showTextDocument).mockImplementation((async (document: vscode.TextDocument) => (activeEditor.activeTextEditor = editorOf(document.uri.fsPath.replace("/ws/", "")))) as unknown as typeof vscode.window.showTextDocument)
+      const visited: string[] = []
+      for (let step = 0; step < 8; step++) {
+        await harness.chatView.reviewNavigate(1)
+        const editor = activeEditor.activeTextEditor as ReturnType<typeof editorOf> & { title?: string }
+        visited.push(editor.title ?? `${editor.document.uri.fsPath.replace("/ws/", "")} ${editor.selection.active.line}`)
+      }
+      expect(visited).toEqual(["created.txt 0", "doomed.txt (deleted by opencode)", "notes.md 2", "notes.md 4", "shell.txt 1", "src/sample.ts 9", "src/sample.ts 18", "created.txt 0"])
+    })
+  })
+
   // The marks themselves are tested in review-editor-marks.test.ts; this is
   // the review reaching them (#811).
   it("draws a file's changes in its open editor, and takes them away when the file is kept", async () => {

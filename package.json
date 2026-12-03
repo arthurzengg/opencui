@@ -99,8 +99,82 @@
       {
         "command": "opencui.showLogs",
         "title": "OpenCode Panel: Show Logs"
+      },
+      {
+        "command": "opencui.review.nextChange",
+        "title": "Next Change by opencode",
+        "category": "OpenCode Panel",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "opencui.review.previousChange",
+        "title": "Previous Change by opencode",
+        "category": "OpenCode Panel",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "opencui.review.openDiff",
+        "title": "Open Diff of opencode's Changes",
+        "category": "OpenCode Panel",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "opencui.review.keepFile",
+        "title": "Keep opencode's Changes in This File",
+        "category": "OpenCode Panel",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "opencui.review.undoFile",
+        "title": "Undo opencode's Changes in This File",
+        "category": "OpenCode Panel",
+        "icon": "$(discard)",
+        "enablement": "!opencui.review.undoWaits"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "opencui.review.keepFile",
+          "group": "navigation@0.1",
+          "when": "resource in opencui.review.pendingUris && !isInDiffEditor"
+        },
+        {
+          "command": "opencui.review.undoFile",
+          "group": "navigation@0.2",
+          "when": "resource in opencui.review.pendingUris && !isInDiffEditor"
+        },
+        {
+          "command": "opencui.review.previousChange",
+          "group": "navigation@0.3",
+          "when": "resource in opencui.review.pendingUris && !isInDiffEditor"
+        },
+        {
+          "command": "opencui.review.nextChange",
+          "group": "navigation@0.4",
+          "when": "resource in opencui.review.pendingUris && !isInDiffEditor"
+        },
+        {
+          "command": "opencui.review.openDiff",
+          "group": "opencui",
+          "when": "resource in opencui.review.pendingUris && !isInDiffEditor"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "opencui.review.openDiff",
+          "when": "resource in opencui.review.pendingUris"
+        },
+        {
+          "command": "opencui.review.keepFile",
+          "when": "resource in opencui.review.pendingUris"
+        },
+        {
+          "command": "opencui.review.undoFile",
+          "when": "resource in opencui.review.pendingUris"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "opencui.chat.focus",
@@ -116,6 +190,16 @@
         "win": "ctrl+k",
         "linux": "ctrl+k",
         "when": "editorTextFocus"
+      },
+      {
+        "command": "opencui.review.nextChange",
+        "key": "alt+f5",
+        "when": "editorTextFocus && !isInDiffEditor && resource in opencui.review.pendingUris"
+      },
+      {
+        "command": "opencui.review.previousChange",
+        "key": "shift+alt+f5",
+        "when": "editorTextFocus && !isInDiffEditor && resource in opencui.review.pendingUris"
       }
     ],
     "configuration": {
@@ -159,7 +243,7 @@
         "opencui.review.showInEditor": {
           "type": "boolean",
           "default": true,
-          "description": "Show the changes awaiting review in the editor: the lines opencode added or rewrote are highlighted, hovering a change shows the lines it removed, and a Keep / Undo row sits above each change. Needs a git repository; the row also needs editor.codeLens."
+          "description": "Show the changes awaiting review in the editor: the lines opencode added or rewrote are highlighted, hovering a change shows the lines it removed, and a Keep / Undo row sits above each change. The editor title gets buttons to keep or undo the file and to go to the next or previous change, and the status bar counts the changes left. Needs a git repository; the row also needs editor.codeLens."
         },
         "opencui.context.enabled": {
           "type": "boolean",
