@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { applyChanges, countChanges, diffLines, mirrorChanges, revertChanges, splitLines } from "../../src/review/line-diff"
+import { applyChanges, carryOver, countChanges, diffLines, mirrorChanges, revertChanges, splitLines } from "../../src/review/line-diff"
 import { patchSides } from "../../src/review/patch-sides"
 import type { TurnFileDiff } from "../../src/backend/types"
 
@@ -130,5 +130,26 @@ describe("carrying a user's edit into the before-copy (#809)", () => {
     const before = "a\nb"
     const after = "a\nb changed"
     expect(mirrorChanges(before, after, [{ offset: after.length, length: 0, text: "!" }])).toBe(before)
+  })
+})
+
+// What a revert, or an edit made while the review was not looking, leaves
+// behind: only the text as it reads now, with no edits to go by.
+describe("carrying over a change the review did not see being made (#818)", () => {
+  const rewritten = "    const total = items.filter(Boolean).length\n    log(total)\n"
+  // The before-copy once the first of the two changes was kept.
+  const keptOne = sample.before.replace("    const total = items.length\n", rewritten)
+
+  it("takes a file put back as it was for no change, the removed lines included, whatever had been kept", () => {
+    expect(keptOne).not.toBe(sample.before)
+    for (const before of [sample.before, keptOne, sample.after]) expect(carryOver(before, sample.after, sample.before)).toBe(sample.before)
+  })
+
+  it("carries changes above and below the agent's to where those lines sit in the before-copy", () => {
+    expect(carryOver(sample.before, sample.after, `// mine\n${sample.after}// and mine\n`)).toBe(`// mine\n${sample.before}// and mine\n`)
+  })
+
+  it("leaves a change inside the agent's out, so Undo takes it back with the change", () => {
+    expect(carryOver(sample.before, sample.after, sample.after.replace("log(total)", "log(total + 1)"))).toBe(sample.before)
   })
 })

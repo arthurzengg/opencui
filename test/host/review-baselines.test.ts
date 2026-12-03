@@ -208,7 +208,7 @@ describe("files under review against their before-copy (#809)", () => {
       await review.seed(only(sample))
       const counts = review.rows()
       files.set(uriOf(sample), `// mine\n${after}`)
-      review.documentChanged(uriOf(sample), `// mine\n${after}`, [typed], false)
+      review.documentChanged(uriOf(sample), `// mine\n${after}`, [typed], "typed")
       expect(review.rows()).toEqual(counts)
       expect(await review.undo(sample)).toBe("done")
       expect(files.get(uriOf(sample))).toBe(`// mine\n${before}`)
@@ -219,7 +219,7 @@ describe("files under review against their before-copy (#809)", () => {
       const { review, files } = reviewOf(edits)
       await review.seed(only(sample))
       files.set(uriOf(sample), `// agent\n${after}`)
-      review.documentChanged(uriOf(sample), `// agent\n${after}`, [{ ...typed, text: "// agent\n" }], true)
+      review.documentChanged(uriOf(sample), `// agent\n${after}`, [{ ...typed, text: "// agent\n" }], "agent")
       expect(review.rows()[0]).toMatchObject({ additions: 3, deletions: 3 })
       expect(await review.undo(sample)).toBe("done")
       expect(files.get(uriOf(sample))).toBe(before)
@@ -234,12 +234,13 @@ describe("files under review against their before-copy (#809)", () => {
       const rewrite = access.rewrite
       access.rewrite = async (uri, from, to) => {
         const done = await rewrite(uri, from, to)
-        if (done) review.documentChanged(uri, to, revertChanges(to, from), false)
+        if (done) review.documentChanged(uri, to, revertChanges(to, from), "typed")
         return done
       }
       expect(await review.undo(sample)).toBe("done")
+      expect(review.beforeOf(uriOf(sample))).toBe(before)
       files.set(uriOf(sample), `// mine\n${before}`)
-      review.documentChanged(uriOf(sample), `// mine\n${before}`, [typed], false)
+      review.documentChanged(uriOf(sample), `// mine\n${before}`, [typed], "typed")
       expect(review.rows()).toEqual([])
     })
 
@@ -251,16 +252,95 @@ describe("files under review against their before-copy (#809)", () => {
       expect(await review.undo(sample)).toBe("done")
       const whole = (from: string, to: string) => [{ offset: 0, length: from.length, text: to }]
       files.set(uriOf(sample), after)
-      review.documentChanged(uriOf(sample), after, whole(before, after), false)
+      review.documentChanged(uriOf(sample), after, whole(before, after), "typed")
       files.set(uriOf(sample), before)
-      review.documentChanged(uriOf(sample), before, whole(after, before), false)
+      review.documentChanged(uriOf(sample), before, whole(after, before), "typed")
       expect(review.rows()).toEqual([])
     })
 
     it("ignores a document it does not hold", () => {
       const { review, changed } = reviewOf(edits)
-      review.documentChanged(uriOf(sample), "anything", [typed], false)
+      review.documentChanged(uriOf(sample), "anything", [typed], "typed")
       expect(changed).not.toHaveBeenCalled()
+    })
+  })
+
+  // /undo has the server put a turn's files back, and /redo has it write
+  // them again. Another chat shown, or no window at all, leaves the review
+  // not looking while files change.
+  describe("files changed by other hands than the agent's (#818)", () => {
+    const uri = uriOf(sample)
+    const after = edits.after[sample]!.text
+    const before = edits.before[sample]!.text
+    const put = (files: Map<string, string>, contents: Record<string, { text: string } | null>) => {
+      for (const [path, value] of Object.entries(contents)) {
+        if (value) files.set(uriOf(path), value.text)
+        else files.delete(uriOf(path))
+      }
+    }
+    /** The whole turn under review, with one file and one change of another kept. */
+    async function partlyKept() {
+      const held = reviewOf(edits)
+      await held.review.seed(targets(edits))
+      await held.review.keep("notes.md")
+      await held.review.keepChange(uri, editorChanges(before, after)[0]!)
+      return held
+    }
+
+    it("lists nothing once a revert has put the files back, whatever was kept of them", async () => {
+      const { review, files } = await partlyKept()
+      put(files, edits.before)
+      await review.resync()
+      expect(review.rows()).toEqual([])
+    })
+
+    it("brings the review back as it was when the revert is taken back", async () => {
+      const { review, files } = await partlyKept()
+      const rows = review.rows()
+      const snapshot = review.snapshot()
+      put(files, edits.before)
+      await review.resync()
+      put(files, edits.after)
+      // One file did not come back as it was: it is read as after any revert.
+      files.set(uriOf("shell.txt"), "someone else's line\n")
+      // An open editor reports its file before the review is told of the redo.
+      review.documentChanged(uri, after, [{ offset: 0, length: before.length, text: after }], "disk")
+      await review.restore(snapshot)
+      expect(rows.map((row) => row.path)).toEqual(["created.txt", "doomed.txt", "shell.txt", sample])
+      expect(review.rows()).toEqual(rows.filter((row) => row.path !== "shell.txt"))
+      expect(review.list().find((entry) => entry.path === "shell.txt")!.after).toBe("someone else's line\n")
+    })
+
+    it("takes a file as it reads after not looking: the user's line is no change, and Undo leaves it in", async () => {
+      const { review, files } = reviewOf(edits)
+      await review.seed(only(sample))
+      const counts = review.rows()
+      files.set(uri, `// mine\n${after}`)
+      await review.resync()
+      expect(review.rows()).toEqual(counts)
+      expect(await review.undo(sample)).toBe("done")
+      expect(files.get(uri)).toBe(`// mine\n${before}`)
+    })
+
+    // An editor reports a file rewritten under it as one edit. Where the only
+    // change was a removal, that edit puts lines in at the very place they
+    // went from, which typing there would not undo.
+    it("lets go of a removal that a rewrite from disk took back", () => {
+      const { review } = reviewOf(edits)
+      const removed = "  // trailing helper\n  noop()\n"
+      const offset = before.indexOf(removed)
+      const gone = before.replace(removed, "")
+      const removal = [{ path: sample, kind: "updated", additions: 0, deletions: 2 }]
+      review.load([{ uri, path: sample, before, after: gone }])
+      expect(review.rows()).toEqual(removal)
+      // A line typed at that place is the user's, and the removal stands.
+      const typed = { offset, length: 0, text: "  // mine\n" }
+      review.documentChanged(uri, gone.slice(0, offset) + typed.text + gone.slice(offset), [typed], "typed")
+      expect(review.rows()).toEqual(removal)
+
+      review.load([{ uri, path: sample, before, after: gone }])
+      review.documentChanged(uri, before, [{ offset, length: 0, text: removed }], "disk")
+      expect(review.rows()).toEqual([])
     })
 
     // A saved file is read from the disk, ahead of its editor. What is drawn
@@ -269,7 +349,7 @@ describe("files under review against their before-copy (#809)", () => {
       const { review, changed } = reviewOf(edits)
       await review.seed(only(sample))
       changed.mockClear()
-      review.documentChanged(uriOf(sample), after, [], true)
+      review.documentChanged(uri, after, [], "agent")
       expect(changed).toHaveBeenCalledTimes(1)
     })
   })
@@ -312,7 +392,7 @@ describe("files under review against their before-copy (#809)", () => {
       expect(await review.undoChange(uri, rewrite)).toBe("unknown")
       // Drawn before a line was typed above it: it points one line too high.
       files.set(uri, `// mine\n${after}`)
-      review.documentChanged(uri, `// mine\n${after}`, [{ offset: 0, length: 0, text: "// mine\n" }], false)
+      review.documentChanged(uri, `// mine\n${after}`, [{ offset: 0, length: 0, text: "// mine\n" }], "typed")
       expect(await review.undoChange(uri, removal)).toBe("unknown")
       expect(files.get(uri)).toBe(`// mine\n${after}`)
     })

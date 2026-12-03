@@ -2386,6 +2386,27 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     expect(sample()).toMatchObject({ additions: 2, deletions: 3 })
     await change(`// agent\n// mine\n${after}`, "// agent\n", false)
     expect(sample()).toMatchObject({ additions: 3, deletions: 3 })
+    // Between turns a rewrite from disk is a revert's, or the user's from
+    // outside the editor (#818). This one put the two removed lines back and
+    // added a line at the end: the removal is gone, and the new line is no
+    // change of the agent's. Typed, the lines put back would leave the removal
+    // standing; written by the agent, the new line would count.
+    await endTurn()
+    const held = `// agent\n// mine\n${after}`
+    const seam = held.indexOf("\n}\n\nexport function log") + 1
+    const removed = "  // trailing helper\n  noop()\n"
+    const document = { uri: vscode.Uri.file("/ws/src/sample.ts"), isDirty: false, getText: () => `${held.slice(0, seam)}${removed}${held.slice(seam)}// pulled\n` }
+    const posts = harness.posted.length
+    announce({
+      document,
+      reason: undefined,
+      contentChanges: [
+        { rangeOffset: seam, rangeLength: 0, text: removed },
+        { rangeOffset: held.length, rangeLength: 0, text: "// pulled\n" },
+      ],
+    })
+    await until(() => harness.posted.slice(posts).some((m) => m.type === "reviewFiles"))
+    expect(sample()).toMatchObject({ additions: 3, deletions: 1 })
   })
 
   it("keeps each conversation's before-copies on disk and brings them back with it", async () => {
@@ -2417,6 +2438,97 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     await until(() => rows()!.files.length === 0)
     await new Promise((r) => setTimeout(r, 600))
     expect(rows()!.files).toEqual([])
+  })
+
+  // What the review holds is right while one chat stays open and its turns
+  // run to their end. These are the other cases (#818).
+  describe("after /undo, another chat or a reload (#818)", () => {
+    const put = (contents: Record<string, { text: string } | null>) => {
+      for (const [path, value] of Object.entries(contents)) {
+        if (value) files.set(`file:///ws/${path}`, new TextEncoder().encode(value.text))
+        else files.delete(`file:///ws/${path}`)
+      }
+    }
+    const stored = () => {
+      const key = [...files.keys()].find((name) => name.startsWith("file:///storage/review/"))
+      return key ? (JSON.parse(new TextDecoder().decode(files.get(key)!)) as { entries: Array<{ path: string; before: string | null; after: string | null }>; turn?: string }) : undefined
+    }
+    const conversation = () => harness.posted.filter((m): m is Extract<Outbound, { type: "restore" }> => m.type === "restore").at(-1)!.conversationID
+    const only = (...paths: string[]) => (turn.diff as Array<{ file: string }>).filter((file) => paths.includes(file.file))
+    const created = only("created.txt")
+    /** The turn, as far as its first step: the server's diff has only these files yet. */
+    async function runToFirstFile(diff = created) {
+      await harness.send({ type: "mounted" })
+      server.setTurnDiff("usr_1", diff)
+      await harness.send({ type: "send", text: "make the edits" })
+      server.push({ type: "message.updated", info: { id: "usr_1", role: "user", sessionID: SESSION_ID } })
+      await until(() => harness.posted.some((m) => m.type === "userMessageBackendID"))
+      server.push({ type: "message.updated", info: { id: recordedTurn.parts.edit.messageID, role: "assistant", sessionID: SESSION_ID } })
+      server.push({ type: "message.part.updated", part: recordedTurn.parts.patch })
+      await until(() => rows()?.files.length === diff.length)
+    }
+
+    it("lists nothing after /undo of a partly kept turn, and has the review back as it was after /redo", async () => {
+      await runToFirstStep()
+      await endTurn()
+      await harness.send({ type: "reviewFile", path: "notes.md", action: "accepted" })
+      await until(() => rows()!.files.length === 4)
+      const held = rows()!.files
+      put(turn.before)
+      await harness.send({ type: "runCommand", command: "undo", arguments: "" })
+      await until(() => rows()!.files.length === 0)
+      put(turn.after)
+      await harness.send({ type: "runCommand", command: "redo", arguments: "" })
+      await until(() => rows()!.files.length === 4)
+      expect(rows()!.files).toEqual(held)
+    })
+
+    it("takes a turn back when its prompt is edited, as /undo does", async () => {
+      const workspace = vscode.workspace as unknown as { textDocuments: unknown[] }
+      const sample = vscode.Uri.file("/ws/src/sample.ts")
+      const text = turn.after["src/sample.ts"]!.text
+      workspace.textDocuments = [{ uri: sample, version: 4, isDirty: false, getText: () => text }]
+      try {
+        await runToFirstStep()
+        await endTurn()
+        await harness.chatView.reviewChange(sample.toString(), 4, editorChanges(turn.before["src/sample.ts"]!.text, text)[0]!, "accepted")
+        await until(() => rows()!.files.find((file) => file.path === "src/sample.ts")?.additions === 0)
+        put(turn.before)
+        const prompt = harness.posted.find((m): m is Extract<Outbound, { type: "userMessage" }> => m.type === "userMessage")!.id
+        await harness.send({ type: "editMessage", id: prompt, text: "make other edits" })
+        await until(() => rows()!.files.length === 0)
+        await new Promise((r) => setTimeout(r, 300))
+        expect(rows()!.files).toEqual([])
+      } finally {
+        workspace.textDocuments = []
+      }
+    })
+
+    // The reads a turn's end still has coming are for that turn. Made after
+    // the turn was taken back they would read the turn before it, and made
+    // in another chat that chat's last turn: either way what was settled
+    // long ago would be listed again.
+    describe("the reads a turn's end still has coming", () => {
+      /** A whole turn, every file of it kept, and a second turn that changed nothing and has just ended. */
+      async function endSecondTurn() {
+        await runToFirstStep()
+        await endTurn()
+        for (const file of rows()!.files) await harness.send({ type: "reviewFile", path: file.path, action: "accepted" })
+        await until(() => rows()!.files.length === 0)
+        await harness.send({ type: "send", text: "and nothing more" })
+        server.push({ type: "message.updated", info: { id: "usr_2", role: "user", sessionID: SESSION_ID } })
+        await until(() => harness.posted.filter((m) => m.type === "userMessageBackendID").length === 2)
+        server.push({ type: "session.idle", sessionID: SESSION_ID })
+        await until(() => harness.posted.filter((m) => m.type === "sessionIdle").length === 2)
+      }
+
+      it("are called off when the turn is taken back", async () => {
+        await endSecondTurn()
+        await harness.send({ type: "runCommand", command: "undo", arguments: "" })
+        await new Promise((r) => setTimeout(r, 500))
+        expect(rows()!.files).toEqual([])
+      })
+    })
   })
 
   // A 1.x server says when it has worked out what a step changed. Nothing

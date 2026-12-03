@@ -57,7 +57,7 @@ import {
   turnChanges,
 } from "../../webview/src/review-extract"
 import { reviewAllForPath } from "./review-actions"
-import { ReviewBaselines } from "../review/baselines"
+import { ReviewBaselines, type ReviewEntry } from "../review/baselines"
 import { BeforeDocuments, reviewedFile } from "../review/before-documents"
 import { DocumentChanges } from "../review/document-changes"
 import type { EditorChange } from "../review/editor-changes"
@@ -164,6 +164,8 @@ export class ChatView implements vscode.WebviewViewProvider {
   /** The conversation whose before-copies `baselines` holds. */
   private baselineConversation?: string
   private baselineLoads = 0
+  /** What the review held when `/undo` took a tail of the conversation back, for `/redo` to bring back with it. */
+  private undoneReview = new WeakMap<ChatMessage[], ReviewEntry[]>()
   /** The pending changes of `baselines`, drawn in the open editors (#811). */
   private editorMarks?: EditorMarks
   /** The Keep / Undo row above each of them (#814). */
@@ -294,7 +296,12 @@ export class ChatView implements vscode.WebviewViewProvider {
       clearReviewHunks: () => {
         this.reviewHunks = {}
       },
-      filesReverted: () => void this.baselines.follow(),
+      reviewBeforeUndo: (tail) => {
+        // A read of the turn's diff still owed would take the revert for the agent's work.
+        this.stopTurnDiffReads()
+        this.undoneReview.set(tail, this.baselines.snapshot())
+      },
+      filesReverted: (returned) => void (returned ? this.baselines.restore(this.undoneReview.get(returned) ?? []) : this.baselines.resync()),
       forkReview: (conversationID) => this.baselineFile.save(conversationID, this.baselines.list()),
       saveActive: () => this.saveActive(),
       sendConversationState: () => this.sendConversationState(),
@@ -470,14 +477,16 @@ export class ChatView implements vscode.WebviewViewProvider {
       if (!this.baselines.tracks(uri)) return
       const text = event.document.getText()
       const changes = event.contentChanges.map((change) => ({ offset: change.rangeOffset, length: change.rangeLength, text: change.text }))
-      // While a turn runs, a document rewritten from disk is the agent's
-      // doing. Such a document stays clean; one the user typed in is marked
-      // dirty, but only a step after the change is announced, and an undo
-      // back to the saved text is clean too yet names its reason (all
+      // A document rewritten from disk stays clean; one the user typed in is
+      // marked dirty, but only a step after the change is announced, and an
+      // undo back to the saved text is clean too yet names its reason (all
       // measured in a real editor, see review-files.test.ts). So every change
-      // waits that one step, which also keeps them in order.
-      const fromDisk = this.turnActive && event.reason === undefined && !event.document.isDirty
-      setTimeout(() => this.baselines.documentChanged(uri, text, changes, fromDisk && !event.document.isDirty), 0)
+      // waits that one step, which also keeps them in order. While a turn
+      // runs a rewrite from disk is the agent's; at any other time it is a
+      // revert's, or the user's own from outside the editor.
+      const quiet = event.reason === undefined && !event.document.isDirty
+      const writer = this.turnActive ? "agent" : "disk"
+      setTimeout(() => this.baselines.documentChanged(uri, text, changes, quiet && !event.document.isDirty ? writer : "typed"), 0)
     }, null, this.context.subscriptions)
     vscode.window.onDidChangeTextEditorSelection(
       () => this.pushContext(),
@@ -2295,12 +2304,14 @@ export class ChatView implements vscode.WebviewViewProvider {
       let revertFailed = false
       try {
         const backend = await this.servers.ensure()
+        this.stopTurnDiffReads()
         const res = await backend.api.session.revert(this.sessionID, { messageID: target.backendID })
         if (res.error) {
           log("session.revert failed", res.error)
           revertFailed = true
         } else {
-          void this.baselines.follow()
+          // Before the new turn begins, so the revert is not taken for its work.
+          await this.baselines.resync()
         }
       } catch (e) {
         log("session.revert threw", e)
@@ -2976,6 +2987,11 @@ export class ChatView implements vscode.WebviewViewProvider {
   private turnDiffSettleTimer?: ReturnType<typeof setTimeout>
   private turnDiffRunning = false
   private turnDiffWanted = false
+  /**
+   * Raised when the reads owed so far are called off by a revert: a read
+   * under way then lets its answer go.
+   */
+  private turnDiffEpoch = 0
   private static readonly TURN_DIFF_DEBOUNCE_MS = 150
   private static readonly TURN_DIFF_ANNOUNCED_MS = 20
   private static readonly TURN_DIFF_SETTLE_MS = 900
@@ -2992,6 +3008,13 @@ export class ChatView implements vscode.WebviewViewProvider {
     }, delay)
   }
 
+  private stopTurnDiffReads() {
+    for (const timer of [this.turnDiffTimer, this.turnDiffSettleTimer]) if (timer) clearTimeout(timer)
+    this.turnDiffTimer = undefined
+    this.turnDiffSettleTimer = undefined
+    this.turnDiffEpoch++
+  }
+
   /**
    * Takes the turn's diff into the before-copy review: files it does not hold
    * get a before-copy, the ones it holds follow what the agent wrote.
@@ -3002,6 +3025,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       return
     }
     this.turnDiffRunning = true
+    const epoch = this.turnDiffEpoch
     try {
       const backend = this.servers.currentBackend()
       const sessionID = this.sessionID
@@ -3009,7 +3033,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       const turn = this.messages.findLast((message) => message.role === "user")?.backendID
       if (!backend || !sessionID || !turn) return
       const res = await backend.api.session.diff(sessionID, turn)
-      if (this.sessionID !== sessionID || this.manager.getActiveID() !== conversation) return
+      if (epoch !== this.turnDiffEpoch || this.sessionID !== sessionID || this.manager.getActiveID() !== conversation) return
       if (!res.data) {
         log("review: the turn's diff could not be read", res.error)
         return

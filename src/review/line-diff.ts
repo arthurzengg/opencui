@@ -268,3 +268,35 @@ export function mirrorChanges(before: string, after: string, changes: readonly T
   }
   return applyChanges(before, carried)
 }
+
+/**
+ * The before-copy once `after` has become `now` by other hands than the
+ * agent's: a revert, or an edit made out of the review's sight. What changed
+ * outside the agent's changes is carried over, as `mirrorChanges` does for
+ * typing. Lines put where the agent had only removed some belong to that
+ * change here, so a removal that was taken back is not left standing.
+ */
+export function carryOver(before: string, after: string, now: string): string {
+  const afterLines = splitLines(after)
+  const nowLines = splitLines(now)
+  let out = splitLines(before)
+  const own = diffLines(out, afterLines)
+  // Bottom up, so the lines above a change keep their numbers.
+  for (const change of diffLines(afterLines, nowLines).reverse()) {
+    const start = change.beforeStart
+    const end = start + change.beforeCount
+    let shift = 0
+    let touches = false
+    for (const hunk of own) {
+      const hunkEnd = hunk.afterStart + hunk.afterCount
+      if (hunk.afterCount === 0 ? start <= hunk.afterStart && end >= hunk.afterStart : start < hunkEnd && end >= hunk.afterStart) {
+        touches = true
+        break
+      }
+      if (hunkEnd <= start) shift += hunk.afterCount - hunk.beforeCount
+    }
+    if (touches) continue
+    out = [...out.slice(0, start - shift), ...nowLines.slice(change.afterStart, change.afterStart + change.afterCount), ...out.slice(end - shift)]
+  }
+  return out.join("")
+}

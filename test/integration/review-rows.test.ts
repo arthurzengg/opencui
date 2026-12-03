@@ -49,7 +49,7 @@ suite("Review rows in a real editor", () => {
         if (event.document !== doc || !event.contentChanges.length) return
         const text = doc.getText()
         const changes = event.contentChanges.map((change) => ({ offset: change.rangeOffset, length: change.rangeLength, text: change.text }))
-        setTimeout(() => review.documentChanged(uri, text, changes, false), 0)
+        setTimeout(() => review.documentChanged(uri, text, changes, "typed"), 0)
       }),
     )
 
