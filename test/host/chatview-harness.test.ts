@@ -11,7 +11,7 @@ import {
 } from "../../src/chat/conversation-store"
 import { getOutputChannel } from "../../src/output"
 import { editorChanges } from "../../src/review/editor-changes"
-import { KEEP_CHANGE, UNDO_CHANGE } from "../../src/review/editor-rows"
+import { UNDO_CHANGE } from "../../src/review/editor-rows"
 import { PERMISSION_RULES_KEY } from "../../src/chat/permission-rules"
 import type { PermissionRuleInfo } from "../../src/protocol"
 import { AgentTaskStore } from "../../src/agents/task-store"
@@ -2176,7 +2176,7 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
       await runToFirstStep()
       const row = () => rows()!.files.find((file) => file.path === "src/sample.ts")
       const lenses = vi.mocked(vscode.languages.registerCodeLensProvider).mock.calls.at(-1)![1]
-      const undoCommands = () => (lenses.provideCodeLenses(workspace.textDocuments[0] as vscode.TextDocument, {} as vscode.CancellationToken) as vscode.CodeLens[]).map((lens) => lens.command!.command).filter((command) => command !== KEEP_CHANGE)
+      const undoCommands = () => (lenses.provideCodeLenses(workspace.textDocuments[0] as vscode.TextDocument, {} as vscode.CancellationToken) as vscode.CodeLens[]).map((lens) => lens.command!.command).filter((command) => command === "" || command === UNDO_CHANGE)
       const redrawn = vi.fn()
       lenses.onDidChangeCodeLenses!(redrawn)
       // The agent is working: the rows offer no Undo.
@@ -2205,6 +2205,71 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     } finally {
       workspace.textDocuments = []
     }
+  })
+
+  // What an editor is to the review's commands (#816): a file, and where the cursor is.
+  const fileUri = (path: string) => vscode.Uri.file(`/ws/${path}`)
+  const activeEditor = vscode.window as unknown as { activeTextEditor?: unknown }
+  const editorOf = (path: string, line = 0) => ({
+    document: { uri: fileUri(path), version: 1, languageId: "plaintext", getText: () => onDisk(path) ?? "" },
+    selection: new vscode.Selection(new vscode.Position(line, 0), new vscode.Position(line, 0)),
+    revealRange: vi.fn(),
+  })
+
+  // The documents are tested in review-before-documents.test.ts; this is the
+  // review's commands opening them, and the review keeping them current.
+  describe("a file's diff against its before-copy (#816)", () => {
+    afterEach(() => {
+      activeEditor.activeTextEditor = undefined
+    })
+
+    it("opens a file's diff against its before-copy, and the diff follows the review", async () => {
+      await runToFirstStep()
+      const sample = fileUri("src/sample.ts")
+      const diffs = () =>
+        vi.mocked(vscode.commands.executeCommand).mock.calls.filter(([command]) => command === "vscode.diff").map(([, left, right, title, options]) => ({ left: left as vscode.Uri, right: String(right), title, line: (options as { selection?: vscode.Range }).selection?.start.line }))
+      const opened = diffs().length
+      // From a change's row: the file and the change's line.
+      await harness.chatView.reviewOpenDiff(sample.toString(), 18)
+      expect(diffs().at(-1)).toMatchObject({ right: sample.toString(), title: "sample.ts (changes by opencode)", line: 18 })
+      const { left } = diffs().at(-1)!
+      const provider = vi.mocked(vscode.workspace.registerTextDocumentContentProvider).mock.calls.at(-1)![1]
+      expect(provider.provideTextDocumentContent(left, {} as vscode.CancellationToken)).toBe(turn.before["src/sample.ts"]!.text)
+
+      // From an editor's title: the file, then the editor it is in, which is no line.
+      activeEditor.activeTextEditor = editorOf("src/sample.ts", 14)
+      await harness.chatView.reviewOpenDiff(sample, { groupId: 1, editorIndex: 0 })
+      expect(diffs().at(-1)).toMatchObject({ title: "sample.ts (changes by opencode)", line: 14 })
+      // A file the review does not hold has no diff.
+      await harness.chatView.reviewOpenDiff(fileUri("README.md"))
+      expect(diffs()).toHaveLength(opened + 2)
+
+      // Kept, the file reads the same on both sides.
+      const reread = vi.fn()
+      provider.onDidChange!(reread)
+      await harness.send({ type: "reviewFile", path: "src/sample.ts", action: "accepted" })
+      expect(reread).toHaveBeenCalledWith(left)
+      expect(provider.provideTextDocumentContent(left, {} as vscode.CancellationToken)).toBe(turn.after["src/sample.ts"]!.text)
+    })
+
+
+    // Opening the file answered "could not open doomed.txt as text".
+    it("shows what a deleted file held when its row in the card is clicked", async () => {
+      await runToFirstStep()
+      vi.mocked(vscode.window.showWarningMessage).mockClear()
+      await harness.send({ type: "openReviewChange", change: { source: "review", path: "doomed.txt", kind: "deleted", additions: 0, deletions: 1, patch: "" } })
+      const [command, left, right, title] = vi.mocked(vscode.commands.executeCommand).mock.calls.findLast(([name]) => name === "vscode.diff")!
+      expect([command, title]).toEqual(["vscode.diff", "doomed.txt (deleted by opencode)"])
+      const provider = vi.mocked(vscode.workspace.registerTextDocumentContentProvider).mock.calls.at(-1)![1]
+      const read = (uri: unknown) => provider.provideTextDocumentContent(uri as vscode.Uri, {} as vscode.CancellationToken)
+      expect([read(left), read(right)]).toEqual([turn.before["doomed.txt"]!.text, ""])
+      expect(vscode.window.showWarningMessage).not.toHaveBeenCalled()
+      // A file that is still there opens as itself, as it always has.
+      const diffs = () => vi.mocked(vscode.commands.executeCommand).mock.calls.filter(([name]) => name === "vscode.diff").length
+      const opened = diffs()
+      await harness.send({ type: "openReviewChange", change: { source: "review", path: "notes.md", kind: "updated", additions: 2, deletions: 2, patch: "" } })
+      expect(diffs()).toBe(opened)
+    })
   })
 
   // The marks themselves are tested in review-editor-marks.test.ts; this is

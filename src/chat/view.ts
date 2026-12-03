@@ -58,6 +58,7 @@ import {
 } from "../../webview/src/review-extract"
 import { reviewAllForPath } from "./review-actions"
 import { ReviewBaselines } from "../review/baselines"
+import { BeforeDocuments, reviewedFile } from "../review/before-documents"
 import { DocumentChanges } from "../review/document-changes"
 import type { EditorChange } from "../review/editor-changes"
 import { EditorMarks } from "../review/editor-marks"
@@ -166,6 +167,8 @@ export class ChatView implements vscode.WebviewViewProvider {
   private editorMarks?: EditorMarks
   /** The Keep / Undo row above each of them (#814). */
   private editorRows?: EditorRows
+  /** The before-copies as documents, for the diff editor (#816). */
+  private beforeDocuments?: BeforeDocuments
   private contextUsageRequest = 0
   /** Names from the last `command.list` fetch — lets a custom command shadow a built-in. */
   private customCommandNames = new Set<string>()
@@ -254,6 +257,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.queueReviewFiles()
       this.editorMarks?.refresh()
       this.editorRows?.refresh()
+      this.beforeDocuments?.refresh()
     })
     this.subagentDispatch = new SubagentDispatch({
       taskStore: this.taskStore,
@@ -444,10 +448,12 @@ export class ChatView implements vscode.WebviewViewProvider {
     }, null, this.context.subscriptions)
     this.editorMarks?.dispose()
     this.editorRows?.dispose()
+    this.beforeDocuments?.dispose()
     const pendingChanges = new DocumentChanges((uri) => this.baselines.pending(uri))
     this.editorMarks = new EditorMarks(pendingChanges)
     this.editorMarks.refresh()
     this.editorRows = new EditorRows(pendingChanges, () => this.turnActive)
+    this.beforeDocuments = new BeforeDocuments((uri) => this.baselines.beforeOf(uri))
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (!event.contentChanges.length) return
       const uri = event.document.uri.toString()
@@ -573,6 +579,8 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.editorMarks = undefined
     this.editorRows?.dispose()
     this.editorRows = undefined
+    this.beforeDocuments?.dispose()
+    this.beforeDocuments = undefined
     if (this.catalogRefreshTimer) {
       clearTimeout(this.catalogRefreshTimer)
       this.catalogRefreshTimer = undefined
@@ -2691,6 +2699,12 @@ export class ChatView implements vscode.WebviewViewProvider {
       vscode.window.showWarningMessage(`OpenCode Panel: ${change.path} cannot be reviewed as text.`)
       return
     }
+    // A file the agent deleted has nothing to open; its diff shows what went.
+    const deleted = this.baselines.pendingEntries().find((entry) => entry.after === null && samePath(entry.path, change.path))
+    if (deleted && this.beforeDocuments) {
+      await this.beforeDocuments.open(deleted)
+      return
+    }
     try {
       const root = this.backendDirectory()
       const doc = await openFileDocument(change.path, root)
@@ -2812,6 +2826,27 @@ export class ChatView implements vscode.WebviewViewProvider {
     vscode.window.showWarningMessage(
       `OpenCode Panel: couldn't undo this change in ${vscode.workspace.asRelativePath(document.uri)} — the file has changed since the panel last read it.`,
     )
+  }
+
+  /**
+   * The diff of a file under review against its before-copy (#816). A
+   * change's row hands over the file and the change's line. An editor's title
+   * menu hands over its file and, second, the editor it is in, which is no
+   * line; there, and run by name, the diff opens where the cursor is.
+   */
+  async reviewOpenDiff(target?: vscode.Uri | string, line?: unknown) {
+    const editor = vscode.window.activeTextEditor
+    const uri = typeof target === "string" ? target : this.editorFile(target)
+    const entry = uri ? this.baselines.pending(uri) : undefined
+    if (!entry) return
+    const here = editor && editor.document.uri.toString() === uri ? editor.selection.active.line : undefined
+    await this.beforeDocuments?.open(entry, typeof line === "number" ? line : here)
+  }
+
+  /** The file an editor command is about: the one handed over, else the active editor's, a diff's side standing for its file. */
+  private editorFile(target: vscode.Uri | undefined): string | undefined {
+    const uri = target ?? vscode.window.activeTextEditor?.document.uri
+    return uri && reviewedFile(uri)
   }
 
   private async handleReviewFile(path: string, action: ReviewHunkState) {

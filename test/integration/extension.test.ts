@@ -26,6 +26,7 @@ suite("Command registration", () => {
     "opencui.conversation.select",
     "opencui.inlineEdit",
     "opencui.review.keepChange",
+    "opencui.review.openDiff",
     "opencui.review.undoChange",
     "opencui.selectAgent",
     "opencui.selectModel",

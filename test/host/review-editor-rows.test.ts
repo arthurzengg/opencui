@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import * as vscode from "vscode"
 import { DocumentChanges } from "../../src/review/document-changes"
 import { editorChanges } from "../../src/review/editor-changes"
+import { OPEN_DIFF } from "../../src/review/before-documents"
 import { EditorRows, KEEP_CHANGE, UNDO_CHANGE } from "../../src/review/editor-rows"
 import { patchSides } from "../../src/review/patch-sides"
 import type { TurnFileDiff } from "../../src/backend/types"
@@ -38,15 +39,23 @@ describe("the Keep / Undo row above a change in an editor (#814)", () => {
     expect(drawn()).toEqual([
       [9, "$(check) Keep", KEEP_CHANGE, [uri, 7, rewrite]],
       [9, "$(discard) Undo", UNDO_CHANGE, [uri, 7, rewrite]],
+      // What the change removed opens in the file's diff, at the change (#816).
+      [9, "$(diff) 1 line removed", OPEN_DIFF, [uri, 9]],
       // The removal's row sits above the line the removed text sat above.
       [18, "$(check) Keep", KEEP_CHANGE, [uri, 7, removal]],
       [18, "$(discard) Undo", UNDO_CHANGE, [uri, 7, removal]],
+      [18, "$(diff) 2 lines removed", OPEN_DIFF, [uri, 18]],
     ])
+  })
+
+  it("names no removed lines on a change that only added some", () => {
+    before = sample.after.replace("    log(total)\n", "")
+    expect(drawn().map(([, title]) => title)).toEqual(["$(check) Keep", "$(discard) Undo"])
   })
 
   it("shows Undo as words with nothing to click while the agent works", () => {
     undoWaits = true
-    expect(drawn().map(([, title, command, args]) => [title, command, args])).toEqual([
+    expect(drawn().filter(([, , command]) => command !== OPEN_DIFF).map(([, title, command, args]) => [title, command, args])).toEqual([
       ["$(check) Keep", KEEP_CHANGE, expect.any(Array)],
       ["Undo when opencode finishes", "", undefined],
       ["$(check) Keep", KEEP_CHANGE, expect.any(Array)],

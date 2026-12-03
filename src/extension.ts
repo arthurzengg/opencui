@@ -3,6 +3,7 @@ import { ServerManager, UnsupportedOpencodeError } from "./server"
 import { StatusBar } from "./status"
 import { ChatView } from "./chat/view"
 import type { EditorChange } from "./review/editor-changes"
+import { OPEN_DIFF } from "./review/before-documents"
 import { KEEP_CHANGE, UNDO_CHANGE } from "./review/editor-rows"
 import { InlineEdit } from "./inline/edit"
 import { Preferences } from "./preferences"
@@ -73,6 +74,8 @@ export async function activate(context: vscode.ExtensionContext) {
     // The rows in the editor (#814). Not contributed: they need the change they stand above.
     vscode.commands.registerCommand(KEEP_CHANGE, (uri: string, version: number, change: EditorChange) => chat.reviewChange(uri, version, change, "accepted")),
     vscode.commands.registerCommand(UNDO_CHANGE, (uri: string, version: number, change: EditorChange) => chat.reviewChange(uri, version, change, "rejected")),
+    // A file's diff against its before-copy (#816). A change's row hands over the file and the change's line.
+    vscode.commands.registerCommand(OPEN_DIFF, (target?: vscode.Uri | string, line?: unknown) => chat.reviewOpenDiff(target, line)),
     vscode.commands.registerCommand("opencui.selectAgent", () => picker.pickAgent()),
     vscode.commands.registerCommand("opencui.selectModel", () => picker.pickModel()),
     vscode.commands.registerCommand("opencui.selectVariant", () => picker.pickVariantForCurrent()),
