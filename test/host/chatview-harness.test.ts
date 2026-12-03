@@ -115,6 +115,7 @@ let harness: {
   servers: ServerManager
   taskStore: AgentTaskStore
   prefs: Preferences
+  reopen: () => Promise<ReturnType<typeof makeFakeWebviewView>>
 }
 
 beforeEach(async () => {
@@ -166,7 +167,19 @@ beforeEach(async () => {
   )
   const fake = makeFakeWebviewView()
   await chatView.resolveWebviewView(fake.view)
-  harness = { chatView, posted: fake.posted, send: fake.send, disposeView: fake.disposeView, setVisible: fake.setVisible, badge: fake.badge, workspaceState, servers, taskStore, prefs }
+  const reopened: Array<() => void> = []
+  // The window after a reload: a new ChatView over the same storage.
+  const reopen = async () => {
+    const next = makeFakeWebviewView()
+    reopened.push(next.disposeView)
+    await new ChatView(context, servers, prefs, {} as RecentEditsTracker, indexManager, taskStore).resolveWebviewView(next.view)
+    return next
+  }
+  const disposeView = () => {
+    fake.disposeView()
+    for (const dispose of reopened) dispose()
+  }
+  harness = { chatView, posted: fake.posted, send: fake.send, disposeView, setVisible: fake.setVisible, badge: fake.badge, workspaceState, servers, taskStore, prefs, reopen }
 })
 
 afterEach(async () => {
@@ -2483,6 +2496,48 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
       expect(rows()!.files).toEqual(held)
     })
 
+    // Undo then writes to the file as it reads, and puts back all but the
+    // user's line (review-baselines.test.ts).
+    it("reads its files again on coming back to a chat, and takes the user's edit meanwhile for no change", async () => {
+      await runToFirstStep()
+      await endTurn()
+      // The turn has been read to its end, so what changes from here on is not the agent's.
+      await until(() => stored() !== undefined && stored()!.turn === undefined, 6000)
+      const first = conversation()
+      await harness.send({ type: "createConversation" })
+      await until(() => rows()!.files.length === 0)
+      put({ "src/sample.ts": { text: `// mine\n${turn.after["src/sample.ts"]!.text}` } })
+      await harness.send({ type: "openConversation", id: first })
+      const sample = () => stored()?.entries.find((entry) => entry.path === "src/sample.ts")
+      await until(() => sample()?.after === `// mine\n${turn.after["src/sample.ts"]!.text}`)
+      expect(sample()!.before).toBe(`// mine\n${turn.before["src/sample.ts"]!.text}`)
+      expect(rows()!.files.find((file) => file.path === "src/sample.ts")).toMatchObject({ additions: 2, deletions: 3 })
+    })
+
+    it("reads a turn again that another chat cut short, and holds Undo while the agent still works", async () => {
+      await runToFirstFile(only("created.txt", "shell.txt"))
+      const first = conversation()
+      await harness.send({ type: "createConversation" })
+      // The agent goes on in the server, out of the panel's sight, and writes
+      // once more to a file the review already holds.
+      put({ "shell.txt": { text: `${turn.after["shell.txt"]!.text}and a line more\n` } })
+      server.setTurnDiff("usr_1", turn.diff)
+      server.setSessionStatus(SESSION_ID, { type: "busy" })
+      await harness.send({ type: "openConversation", id: first })
+      await until(() => rows()!.files.length === 5)
+      expect(rows()!.undoWaits).toBe(true)
+      // What the file holds beyond the review's last look is the agent's.
+      expect(rows()!.files.find((file) => file.path === "shell.txt")).toMatchObject({ additions: 2 })
+      expect(harness.posted.some((m) => m.type === "sessionIdle")).toBe(false)
+
+      server.setSessionStatus(SESSION_ID, { type: "idle" })
+      await until(() => rows()!.undoWaits === false, 8000)
+      await until(() => stored()!.turn === undefined, 4000)
+    }, 20_000)
+
+    // One of a file's two changes was kept, so the file is still under
+    // review when the new turn begins, and the revert must not pass for that
+    // turn's work.
     it("takes a turn back when its prompt is edited, as /undo does", async () => {
       const workspace = vscode.workspace as unknown as { textDocuments: unknown[] }
       const sample = vscode.Uri.file("/ws/src/sample.ts")
@@ -2527,7 +2582,77 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
         await harness.send({ type: "runCommand", command: "undo", arguments: "" })
         await new Promise((r) => setTimeout(r, 500))
         expect(rows()!.files).toEqual([])
+
+        // Nor is the turn read in the next window: the mark it left is for a turn that is gone.
+        await harness.chatView.flushPersist()
+        expect(stored()!.turn).toBeDefined()
+        const next = await harness.reopen()
+        await next.send({ type: "mounted" })
+        await new Promise((r) => setTimeout(r, 500))
+        expect(next.posted.filter((m): m is Rows => m.type === "reviewFiles").at(-1)?.files ?? []).toEqual([])
       })
+
+      // The server's last word on a turn can come after the turn has ended.
+      it("stay owed to a chat that is left before the last of them was made", async () => {
+        await runToFirstFile()
+        const first = conversation()
+        server.push({ type: "session.idle", sessionID: SESSION_ID })
+        await until(() => harness.posted.some((m) => m.type === "sessionIdle"))
+        // The read at the turn's end has been made by now, the one that gives the server its time has not.
+        await new Promise((r) => setTimeout(r, 300))
+        server.setTurnDiff("usr_1", turn.diff)
+        await harness.send({ type: "createConversation" })
+        // Past the moment that read was due: in the other chat it has nothing to read.
+        await new Promise((r) => setTimeout(r, 800))
+        await harness.send({ type: "openConversation", id: first })
+        await until(() => rows()!.files.length === 5)
+      })
+
+      it("are called off when another chat is shown", async () => {
+        await runToFirstStep()
+        await endTurn()
+        const first = conversation()
+        await harness.send({ type: "createConversation" })
+        // The first chat as one from before its changes were kept this way: nothing stored for it.
+        await until(() => stored() !== undefined)
+        for (const key of [...files.keys()]) if (key.startsWith("file:///storage/review/")) files.delete(key)
+        await harness.send({ type: "send", text: "in the other chat" })
+        server.push({ type: "message.updated", info: { id: "usr_2", role: "user", sessionID: SESSION_ID } })
+        await until(() => harness.posted.filter((m) => m.type === "userMessageBackendID").length === 2)
+        server.push({ type: "session.idle", sessionID: SESSION_ID })
+        await until(() => harness.posted.filter((m) => m.type === "sessionIdle").length === 2)
+        await harness.send({ type: "openConversation", id: first })
+        await new Promise((r) => setTimeout(r, 500))
+        expect(rows()!.files).toEqual([])
+      })
+    })
+
+    it("writes the before-copies out before the window goes, and reads the turn again in the next one", async () => {
+      await harness.send({ type: "mounted" })
+      await harness.send({ type: "send", text: "make the edits" })
+      const prompt = harness.posted.find((m): m is Extract<Outbound, { type: "userMessage" }> => m.type === "userMessage")!.id
+      // A turn that has changed nothing yet is owed a read all the same.
+      await harness.chatView.flushPersist()
+      expect(stored()).toEqual({ entries: [], turn: prompt })
+
+      server.setTurnDiff("usr_1", created)
+      server.push({ type: "message.updated", info: { id: "usr_1", role: "user", sessionID: SESSION_ID } })
+      await until(() => harness.posted.some((m) => m.type === "userMessageBackendID"))
+      server.push({ type: "message.updated", info: { id: recordedTurn.parts.edit.messageID, role: "assistant", sessionID: SESSION_ID } })
+      server.push({ type: "message.part.updated", part: recordedTurn.parts.patch })
+      await until(() => rows()?.files.length === 1)
+      await harness.chatView.flushPersist()
+      expect(stored()!.entries.map((entry) => entry.path)).toEqual(["created.txt"])
+      expect(stored()!.turn).toBe(prompt)
+
+      // The server had worked out more than the first window read.
+      server.setTurnDiff("usr_1", turn.diff)
+      const queries = server.turnDiffQueries.length
+      const next = await harness.reopen()
+      await next.send({ type: "mounted" })
+      const listed = () => next.posted.filter((m): m is Rows => m.type === "reviewFiles").at(-1)?.files.length
+      await until(() => listed() === 5)
+      expect(server.turnDiffQueries.length).toBeGreaterThan(queries)
     })
   })
 
