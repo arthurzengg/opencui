@@ -72,6 +72,9 @@ vi.mock("vscode", () => {
   class Hover {
     constructor(public contents: MarkdownString) {}
   }
+  class CodeLens {
+    constructor(public range: Range, public command?: unknown) {}
+  }
   class EventEmitter<T> {
     private listeners: Array<(e: T) => void> = []
     event = (l: (e: T) => void) => {
@@ -89,6 +92,7 @@ vi.mock("vscode", () => {
     MarkdownString,
     ThemeColor,
     Hover,
+    CodeLens,
     EventEmitter,
     DecorationRangeBehavior: { ClosedClosed: 0, OpenOpen: 1, OpenClosed: 2, ClosedOpen: 3 },
     OverviewRulerLane: { Left: 1, Center: 2, Right: 4, Full: 7 },
@@ -164,6 +168,7 @@ vi.mock("vscode", () => {
       onDidChangeVisibleTextEditors: vi.fn(() => ({ dispose: vi.fn() })),
       showWarningMessage: vi.fn(),
       showInformationMessage: vi.fn(),
+      setStatusBarMessage: vi.fn(() => ({ dispose: vi.fn() })),
       showErrorMessage: vi.fn(),
       showTextDocument: vi.fn(),
       showQuickPick: vi.fn(),

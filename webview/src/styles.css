@@ -2842,6 +2842,16 @@ button:focus-visible {
 .review-file-action .codicon {
   font-size: 13px;
 }
+/* Undo waits for the turn to end (#814): still shown, so the card keeps its
+   shape, but it does not answer. */
+.review-bulk-action[aria-disabled="true"],
+.review-bulk-action[aria-disabled="true"]:hover,
+.review-file-action[aria-disabled="true"],
+.review-file-action[aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--vscode-disabledForeground);
+  cursor: default;
+}
 @media (hover: none) {
   /* Nothing reveals the actions without a pointer, so both stay visible. */
   .review-file-tail {

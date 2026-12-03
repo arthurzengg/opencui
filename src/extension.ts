@@ -2,6 +2,8 @@ import * as vscode from "vscode"
 import { ServerManager, UnsupportedOpencodeError } from "./server"
 import { StatusBar } from "./status"
 import { ChatView } from "./chat/view"
+import type { EditorChange } from "./review/editor-changes"
+import { KEEP_CHANGE, UNDO_CHANGE } from "./review/editor-rows"
 import { InlineEdit } from "./inline/edit"
 import { Preferences } from "./preferences"
 import { Picker } from "./picker"
@@ -68,6 +70,9 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("opencui.chat.addSelection", () => chat.addSelectionToChat()),
     vscode.commands.registerCommand("opencui.conversation.select", () => chat.pickConversation()),
     vscode.commands.registerCommand("opencui.inlineEdit", () => inline.run()),
+    // The rows in the editor (#814). Not contributed: they need the change they stand above.
+    vscode.commands.registerCommand(KEEP_CHANGE, (uri: string, version: number, change: EditorChange) => chat.reviewChange(uri, version, change, "accepted")),
+    vscode.commands.registerCommand(UNDO_CHANGE, (uri: string, version: number, change: EditorChange) => chat.reviewChange(uri, version, change, "rejected")),
     vscode.commands.registerCommand("opencui.selectAgent", () => picker.pickAgent()),
     vscode.commands.registerCommand("opencui.selectModel", () => picker.pickModel()),
     vscode.commands.registerCommand("opencui.selectVariant", () => picker.pickVariantForCurrent()),

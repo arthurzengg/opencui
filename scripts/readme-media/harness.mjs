@@ -27,6 +27,7 @@ export const THEME = `
   --vscode-charts-yellow: #e0b97f;
   --vscode-debugIcon-stopForeground: #f48771;
   --vscode-descriptionForeground: #8c8c8c;
+  --vscode-disabledForeground: #555555;
   --vscode-dropdown-background: #191a1b;
   --vscode-dropdown-border: #333536;
   --vscode-editor-background: #121314;

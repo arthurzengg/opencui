@@ -1,16 +1,16 @@
-import { diffLines, splitLines } from "./line-diff"
+import { diffLines, splitLines, type Hunk } from "./line-diff"
 
 /**
  * One change under review as an editor shows it, in document lines. A change
  * that only removed text covers no line: `line` is then the one the removed
- * text sat above.
+ * text sat above. A file the agent created is one change, marked `created`.
  */
-export type EditorChange = { line: number; count: number; removed: string }
+export type EditorChange = { line: number; count: number; removed: string; created?: true }
 
 /** The changes that turn the before-copy into `text`, top to bottom. `null` is a file that did not exist. */
 export function editorChanges(before: string | null, text: string): EditorChange[] {
   const lines = splitLines(text)
-  if (before === null) return lines.length ? [{ line: 0, count: lines.length, removed: "" }] : []
+  if (before === null) return lines.length ? [{ line: 0, count: lines.length, removed: "", created: true }] : []
   const old = splitLines(before)
   return diffLines(old, lines).map((hunk) => ({
     line: hunk.afterStart,
@@ -22,6 +22,20 @@ export function editorChanges(before: string | null, text: string): EditorChange
 /** The change a document line belongs to; a removal belongs to the line it sat above. */
 export function changeAtLine(changes: readonly EditorChange[], line: number): EditorChange | undefined {
   return changes.find((change) => (change.count ? line >= change.line && line < change.line + change.count : line === change.line))
+}
+
+/**
+ * The hunk a drawn change stands for, when the two texts still hold it where
+ * it was drawn. A change is acted on a moment after it was drawn, and one
+ * that has moved or changed since is not taken for another.
+ */
+export function hunkOf(before: string[], after: string[], drawn: EditorChange): Hunk | undefined {
+  return diffLines(before, after).find(
+    (hunk) =>
+      hunk.afterStart === drawn.line &&
+      hunk.afterCount === drawn.count &&
+      before.slice(hunk.beforeStart, hunk.beforeStart + hunk.beforeCount).join("") === drawn.removed,
+  )
 }
 
 /**

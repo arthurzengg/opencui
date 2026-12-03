@@ -3,6 +3,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import * as vscode from "vscode"
+import { DocumentChanges } from "../../src/review/document-changes"
 import { EditorMarks } from "../../src/review/editor-marks"
 
 // An editor does not say which decorations it carries, so what the marks draw
@@ -26,7 +27,7 @@ suite("Review marks in a real editor", () => {
     fs.writeFileSync(path.join(dir, "changed.txt"), "first\nnew second\nfourth\n")
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(dir, "changed.txt")))
     await vscode.window.showTextDocument(doc)
-    marks = new EditorMarks((uri) => (uri === doc.uri.toString() ? { before } : undefined))
+    marks = new EditorMarks(new DocumentChanges((uri) => (uri === doc.uri.toString() ? { before } : undefined)))
     marks.refresh()
     const hoverAt = async (line: number) => {
       const hovers = await vscode.commands.executeCommand<vscode.Hover[]>("vscode.executeHoverProvider", doc.uri, new vscode.Position(line, 1))

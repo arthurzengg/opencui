@@ -10,6 +10,8 @@ import {
   type SavedConversation,
 } from "../../src/chat/conversation-store"
 import { getOutputChannel } from "../../src/output"
+import { editorChanges } from "../../src/review/editor-changes"
+import { KEEP_CHANGE, UNDO_CHANGE } from "../../src/review/editor-rows"
 import { PERMISSION_RULES_KEY } from "../../src/chat/permission-rules"
 import type { PermissionRuleInfo } from "../../src/protocol"
 import { AgentTaskStore } from "../../src/agents/task-store"
@@ -2072,6 +2074,12 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     await until(() => (rows()?.files.length ?? 0) > 0)
   }
 
+  /** Undo waits for this (#814). */
+  async function endTurn() {
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => rows()!.undoWaits === false)
+  }
+
   // The overwrite of notes.md and the shell's changes to shell.txt and
   // doomed.txt are in no tool result; the turn's diff has them.
   it("lists every file the turn changed while the turn is still running", async () => {
@@ -2101,6 +2109,7 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
 
   it("Undo removes a created file and restores a deleted one; Keep settles a file where it stands", async () => {
     await runToFirstStep()
+    await endTurn()
     await harness.send({ type: "reviewFile", path: "created.txt", action: "rejected" })
     expect(onDisk("created.txt")).toBeNull()
     await harness.send({ type: "reviewFile", path: "doomed.txt", action: "rejected" })
@@ -2109,6 +2118,93 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     expect(onDisk("notes.md")).toBe(turn.after["notes.md"]!.text)
     await until(() => rows()!.files.length === 2)
     expect(rows()!.files.map((file) => file.path)).toEqual(["shell.txt", "src/sample.ts"])
+  })
+
+  // The agent works from the files as it wrote them (#814).
+  it("holds Undo back until the turn ends, and lets Keep through", async () => {
+    await runToFirstStep()
+    expect(rows()!.undoWaits).toBe(true)
+    await harness.send({ type: "reviewFile", path: "created.txt", action: "rejected" })
+    expect(onDisk("created.txt")).toBe(turn.after["created.txt"]!.text)
+    await harness.send({ type: "reviewFile", path: "notes.md", action: "accepted" })
+    await until(() => rows()!.files.length === 4)
+    expect(rows()!.files.map((file) => file.path)).toContain("created.txt")
+
+    await endTurn()
+    await harness.send({ type: "reviewFile", path: "created.txt", action: "rejected" })
+    expect(onDisk("created.txt")).toBeNull()
+  })
+
+  // With no diff from the server (no git repository), the card lists the file
+  // from the edit tool's result, and its Undo takes the older path.
+  it("holds Undo back for a file listed from tool results too", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "make the edits" })
+    server.push({ type: "message.updated", info: { id: "usr_1", role: "user", sessionID: SESSION_ID } })
+    await until(() => harness.posted.some((m) => m.type === "userMessageBackendID"))
+    server.push({ type: "message.updated", info: { id: recordedTurn.parts.edit.messageID, role: "assistant", sessionID: SESSION_ID } })
+    server.push({ type: "message.part.updated", part: recordedTurn.parts.edit })
+    await until(() => harness.posted.some((m) => m.type === "tool"))
+    vi.mocked(vscode.window.showWarningMessage).mockClear()
+    const undo = { type: "reviewAllInChange", source: recordedTurn.parts.edit.messageID, path: "/ws/src/sample.ts", action: "rejected" } as const
+    const answered = () => harness.posted.some((m) => m.type === "reviewHunkState" && m.state === "rejected") || vi.mocked(vscode.window.showWarningMessage).mock.calls.length > 0
+    await harness.send(undo)
+    expect(answered()).toBe(false)
+
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => harness.posted.some((m) => m.type === "sessionIdle"))
+    // That path writes through a document.
+    const document = { uri: vscode.Uri.file("/ws/src/sample.ts"), getText: () => turn.after["src/sample.ts"]!.text, positionAt: (offset: number) => new vscode.Position(0, offset) }
+    vi.mocked(vscode.workspace.openTextDocument).mockResolvedValueOnce(document as unknown as vscode.TextDocument)
+    await harness.send(undo)
+    expect(answered()).toBe(true)
+  })
+
+  // The rows themselves are tested in review-editor-rows.test.ts, and one
+  // change at a time in review-baselines.test.ts; this is a row's click
+  // reaching the review, and the card following.
+  it("acts on one change from its row in the editor", async () => {
+    const workspace = vscode.workspace as unknown as { textDocuments: unknown[] }
+    const sample = vscode.Uri.file("/ws/src/sample.ts")
+    const created = vscode.Uri.file("/ws/created.txt")
+    const text = { sample: turn.after["src/sample.ts"]!.text, created: turn.after["created.txt"]!.text }
+    workspace.textDocuments = [
+      { uri: sample, version: 4, getText: () => text.sample },
+      { uri: created, version: 2, getText: () => text.created },
+    ]
+    try {
+      await runToFirstStep()
+      const row = () => rows()!.files.find((file) => file.path === "src/sample.ts")
+      const lenses = vi.mocked(vscode.languages.registerCodeLensProvider).mock.calls.at(-1)![1]
+      const undoCommands = () => (lenses.provideCodeLenses(workspace.textDocuments[0] as vscode.TextDocument, {} as vscode.CancellationToken) as vscode.CodeLens[]).map((lens) => lens.command!.command).filter((command) => command !== KEEP_CHANGE)
+      const redrawn = vi.fn()
+      lenses.onDidChangeCodeLenses!(redrawn)
+      // The agent is working: the rows offer no Undo.
+      expect(undoCommands()).toEqual(["", ""])
+
+      const [rewrite] = editorChanges(turn.before["src/sample.ts"]!.text, text.sample)
+      // A row drawn on an older text of the document answers for nothing.
+      await harness.chatView.reviewChange(sample.toString(), 3, rewrite!, "accepted")
+      await new Promise((r) => setTimeout(r, 150))
+      expect(row()).toMatchObject({ additions: 2, deletions: 3 })
+      expect(redrawn).not.toHaveBeenCalled()
+      await harness.chatView.reviewChange(sample.toString(), 4, rewrite!, "accepted")
+      await until(() => row()?.additions === 0)
+      expect(row()).toMatchObject({ additions: 0, deletions: 2 })
+      expect(redrawn).toHaveBeenCalledTimes(1)
+
+      const [whole] = editorChanges(null, text.created)
+      await harness.chatView.reviewChange(created.toString(), 2, whole!, "rejected")
+      expect(onDisk("created.txt")).toBe(text.created)
+      await endTurn()
+      // The turn's end redraws the rows, now with Undo.
+      expect(redrawn).toHaveBeenCalledTimes(2)
+      expect(undoCommands()).toEqual([UNDO_CHANGE])
+      await harness.chatView.reviewChange(created.toString(), 2, whole!, "rejected")
+      expect(onDisk("created.txt")).toBeNull()
+    } finally {
+      workspace.textDocuments = []
+    }
   })
 
   // The marks themselves are tested in review-editor-marks.test.ts; this is
@@ -2136,6 +2232,7 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
 
   it("refuses to undo a file that changed behind it, and says so", async () => {
     await runToFirstStep()
+    await endTurn()
     files.set("file:///ws/created.txt", new TextEncoder().encode("edited in another program\n"))
     vi.mocked(vscode.window.showWarningMessage).mockClear()
     await harness.send({ type: "reviewFile", path: "created.txt", action: "rejected" })

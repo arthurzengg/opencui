@@ -489,6 +489,7 @@ export default function App() {
           reviewedHunks={state.reviewHunks}
           files={state.reviewFiles}
           tracked={state.reviewTracked}
+          undoWaits={state.reviewUndoWaits}
           onReviewFile={reviewFile}
           onSelectPath={openReviewFile}
           onOpenReviewChange={openReviewChangeDebounced}
