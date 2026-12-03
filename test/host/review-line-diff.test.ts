@@ -79,6 +79,16 @@ describe("where an added or removed block sits (#811)", () => {
   })
 })
 
+// The count the status bar shows (#816).
+describe("how many separate changes two texts differ by", () => {
+  it("counts each run of changed lines once, and a created or deleted file as one", () => {
+    expect(countChanges(sample.before, sample.after)).toEqual({ additions: 2, deletions: 3, changes: 2 })
+    expect(countChanges(null, "one\ntwo\n")).toEqual({ additions: 2, deletions: 0, changes: 1 })
+    expect(countChanges("one\n", null)).toEqual({ additions: 0, deletions: 1, changes: 1 })
+    expect(countChanges(sample.after, sample.after).changes).toBe(0)
+  })
+})
+
 describe("carrying a user's edit into the before-copy (#809)", () => {
   const edit = (find: string, text: string, length = 0) => ({ offset: sample.after.indexOf(find), length, text })
   const settle = (change: { offset: number; length: number; text: string }) => ({

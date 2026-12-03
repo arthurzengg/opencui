@@ -29,7 +29,7 @@ describe("a turn's patch as the file before and after (#809)", () => {
       it(`counts the lines the server counts in the ${name} turn (${version})`, () => {
         for (const file of turn.diff.filter((entry) => entry.patch !== "")) {
           const sides = patchSides(file)!
-          expect(countChanges(sides.before, sides.after), file.file).toEqual({ additions: file.additions, deletions: file.deletions })
+          expect(countChanges(sides.before, sides.after), file.file).toMatchObject({ additions: file.additions, deletions: file.deletions })
         }
       })
     }
