@@ -158,18 +158,27 @@ function commonRuns(before: string[], after: string[], head: number, n: number, 
   return undefined
 }
 
-/** Lines added and removed, as the servers count them. `null` is a file that does not exist. */
-export function countChanges(before: string | null, after: string | null): { additions: number; deletions: number } {
+/**
+ * Lines added and removed, as the servers count them, and how many separate
+ * changes they make up. `null` is a file that does not exist; creating or
+ * deleting a file is one change.
+ */
+export function countChanges(before: string | null, after: string | null): { additions: number; deletions: number; changes: number } {
   if (before === null || after === null) {
-    return { additions: after === null ? 0 : splitLines(after).length, deletions: before === null ? 0 : splitLines(before).length }
+    return {
+      additions: after === null ? 0 : splitLines(after).length,
+      deletions: before === null ? 0 : splitLines(before).length,
+      changes: before === after ? 0 : 1,
+    }
   }
+  const hunks = diffLines(splitLines(before), splitLines(after))
   let additions = 0
   let deletions = 0
-  for (const hunk of diffLines(splitLines(before), splitLines(after))) {
+  for (const hunk of hunks) {
     additions += hunk.afterCount
     deletions += hunk.beforeCount
   }
-  return { additions, deletions }
+  return { additions, deletions, changes: hunks.length }
 }
 
 /** Where each line starts, plus the end of the text. */

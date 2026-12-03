@@ -69,7 +69,7 @@ function replaceLines(lines: string[], start: number, count: number, replacement
  */
 export class ReviewBaselines {
   private entries = new Map<string, ReviewEntry>()
-  private counts = new WeakMap<ReviewEntry, { before: string | null; after: string | null; additions: number; deletions: number }>()
+  private counts = new WeakMap<ReviewEntry, { before: string | null; after: string | null; additions: number; deletions: number; changes: number }>()
   /** The text the review is itself writing to a file, while it does. */
   private writing = new Map<string, string>()
 
@@ -96,28 +96,46 @@ export class ReviewBaselines {
     return this.entries.has(uri)
   }
 
+  /** The before-copy of a file the review holds, pending or settled. `null`: the agent created the file. */
+  beforeOf(uri: string): string | null | undefined {
+    return this.entries.get(uri)?.before
+  }
+
   /** The file's entry while it has changes to review. */
   pending(uri: string): ReviewEntry | undefined {
     const entry = this.entries.get(uri)
     return entry && entry.before !== entry.after ? entry : undefined
   }
 
+  /** The files with changes to review, in the order the review took them on. */
+  pendingEntries(): ReviewEntry[] {
+    return this.list().filter((entry) => entry.before !== entry.after)
+  }
+
   rows(): ReviewFileRow[] {
-    return this.list()
-      .filter((entry) => entry.before !== entry.after)
-      .map((entry) => {
-        let count = this.counts.get(entry)
-        if (!count || count.before !== entry.before || count.after !== entry.after) {
-          count = { before: entry.before, after: entry.after, ...countChanges(entry.before, entry.after) }
-          this.counts.set(entry, count)
-        }
-        return {
-          path: entry.path,
-          kind: entry.before === null ? "created" : entry.after === null ? "deleted" : "updated",
-          additions: count.additions,
-          deletions: count.deletions,
-        }
-      })
+    return this.pendingEntries().map((entry) => {
+      const count = this.count(entry)
+      return {
+        path: entry.path,
+        kind: entry.before === null ? "created" : entry.after === null ? "deleted" : "updated",
+        additions: count.additions,
+        deletions: count.deletions,
+      }
+    })
+  }
+
+  /** How many separate changes await review. A file created or deleted is one. */
+  changeCount(): number {
+    return this.pendingEntries().reduce((sum, entry) => sum + this.count(entry).changes, 0)
+  }
+
+  private count(entry: ReviewEntry) {
+    let count = this.counts.get(entry)
+    if (!count || count.before !== entry.before || count.after !== entry.after) {
+      count = { before: entry.before, after: entry.after, ...countChanges(entry.before, entry.after) }
+      this.counts.set(entry, count)
+    }
+    return count
   }
 
   /**

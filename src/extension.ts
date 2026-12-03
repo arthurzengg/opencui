@@ -3,6 +3,8 @@ import { ServerManager, UnsupportedOpencodeError } from "./server"
 import { StatusBar } from "./status"
 import { ChatView } from "./chat/view"
 import type { EditorChange } from "./review/editor-changes"
+import { OPEN_DIFF } from "./review/before-documents"
+import { KEEP_FILE, NEXT_CHANGE, PREVIOUS_CHANGE, UNDO_FILE } from "./review/editor-navigation"
 import { KEEP_CHANGE, UNDO_CHANGE } from "./review/editor-rows"
 import { InlineEdit } from "./inline/edit"
 import { Preferences } from "./preferences"
@@ -73,6 +75,12 @@ export async function activate(context: vscode.ExtensionContext) {
     // The rows in the editor (#814). Not contributed: they need the change they stand above.
     vscode.commands.registerCommand(KEEP_CHANGE, (uri: string, version: number, change: EditorChange) => chat.reviewChange(uri, version, change, "accepted")),
     vscode.commands.registerCommand(UNDO_CHANGE, (uri: string, version: number, change: EditorChange) => chat.reviewChange(uri, version, change, "rejected")),
+    // The review from the editor's title (#816), which hands its file over.
+    vscode.commands.registerCommand(OPEN_DIFF, (target?: vscode.Uri | string, line?: unknown) => chat.reviewOpenDiff(target, line)),
+    vscode.commands.registerCommand(NEXT_CHANGE, () => chat.reviewNavigate(1)),
+    vscode.commands.registerCommand(PREVIOUS_CHANGE, () => chat.reviewNavigate(-1)),
+    vscode.commands.registerCommand(KEEP_FILE, (target?: vscode.Uri) => chat.reviewEditorFile(target, "accepted")),
+    vscode.commands.registerCommand(UNDO_FILE, (target?: vscode.Uri) => chat.reviewEditorFile(target, "rejected")),
     vscode.commands.registerCommand("opencui.selectAgent", () => picker.pickAgent()),
     vscode.commands.registerCommand("opencui.selectModel", () => picker.pickModel()),
     vscode.commands.registerCommand("opencui.selectVariant", () => picker.pickVariantForCurrent()),

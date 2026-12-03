@@ -35,17 +35,35 @@ vi.mock("vscode", () => {
     }
   }
   class Uri {
-    private constructor(public scheme: string, public fsPath: string) {}
+    // Left undefined when there is none, so a URI still equals one built
+    // without it.
+    private queryText?: string
+    private constructor(public scheme: string, public fsPath: string, query?: string) {
+      if (query) this.queryText = query
+    }
+    get path() { return this.fsPath }
+    get query() { return this.queryText ?? "" }
     static file(p: string) { return new Uri("file", p) }
+    static from(parts: { scheme: string; path?: string; query?: string }) {
+      return new Uri(parts.scheme, parts.path ?? "", parts.query)
+    }
     static joinPath(uri: Uri, ...parts: string[]) {
       return new Uri(uri.scheme, [uri.fsPath, ...parts].join("/"))
     }
-    // The inverse of toString for a value this stub produced.
+    // The inverse of toString for a value this stub produced. Nothing is
+    // encoded here, so only a URI that is not a file is read as having a
+    // query: a file's path may hold a question mark.
     static parse(value: string) {
       const match = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i.exec(value)
-      return match ? new Uri(match[1]!, match[2]!) : new Uri("untitled", value)
+      if (!match) return new Uri("untitled", value)
+      const cut = match[1] === "file" ? -1 : match[2]!.indexOf("?")
+      return cut < 0 ? new Uri(match[1]!, match[2]!) : new Uri(match[1]!, match[2]!.slice(0, cut), match[2]!.slice(cut + 1))
     }
-    toString() { return `${this.scheme}://${this.fsPath}` }
+    toString() { return `${this.scheme}://${this.fsPath}${this.queryText ? `?${this.queryText}` : ""}` }
+  }
+  class Selection extends Range {
+    constructor(public anchor: Position, public active: Position) { super(anchor, active) }
+    get isEmpty() { return this.start.line === this.end.line && this.start.character === this.end.character }
   }
   class FileSystemError extends Error {
     constructor(public code: string) { super(code) }
@@ -87,6 +105,7 @@ vi.mock("vscode", () => {
   const stub = {
     Position,
     Range,
+    Selection,
     Uri,
     WorkspaceEdit,
     MarkdownString,
@@ -137,6 +156,8 @@ vi.mock("vscode", () => {
         }),
       },
       onDidChangeTextDocument: vi.fn(() => ({ dispose: vi.fn() })),
+      onDidCloseTextDocument: vi.fn(() => ({ dispose: vi.fn() })),
+      registerTextDocumentContentProvider: vi.fn(() => ({ dispose: vi.fn() })),
       onDidSaveTextDocument: vi.fn(() => ({ dispose: vi.fn() })),
       onDidCreateFiles: vi.fn(() => ({ dispose: vi.fn() })),
       onDidDeleteFiles: vi.fn(() => ({ dispose: vi.fn() })),

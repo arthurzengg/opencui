@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { changeAtLine, editorChanges, hunkOf, removedPreview } from "../../src/review/editor-changes"
+import { changeAtLine, editorChanges, hunkOf, neighbourChange, removedPreview } from "../../src/review/editor-changes"
 import { splitLines } from "../../src/review/line-diff"
 import { patchSides } from "../../src/review/patch-sides"
 import type { TurnFileDiff } from "../../src/backend/types"
@@ -31,6 +31,18 @@ describe("a file's pending changes as an editor shows them (#811)", () => {
     expect(changeAtLine(changes, 11)).toBeUndefined()
     expect(changeAtLine(changes, 18)).toBe(changes[1])
     expect(changeAtLine(changes, 17)).toBeUndefined()
+  })
+
+  // Next and previous change (#816). The changes sit at lines 9 to 10 and above line 18.
+  it("steps to the change after or before the one a line is in, or the nearest that way", () => {
+    expect(neighbourChange(changes, 0, 1)).toBe(changes[0])
+    // From inside a change the step is to the next one, not to its own start.
+    expect(neighbourChange(changes, 10, 1)).toBe(changes[1])
+    expect(neighbourChange(changes, 10, -1)).toBeUndefined()
+    expect(neighbourChange(changes, 14, -1)).toBe(changes[0])
+    expect(neighbourChange(changes, 18, -1)).toBe(changes[0])
+    expect(neighbourChange(changes, 18, 1)).toBeUndefined()
+    expect(neighbourChange(changes, 23, -1)).toBe(changes[1])
   })
 
   it("cuts a long removal and counts what it left out", () => {

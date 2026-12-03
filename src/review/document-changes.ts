@@ -8,6 +8,11 @@ const SETTING = "review.showInEditor"
 /** The setting as a configuration change names it. */
 export const SHOW_IN_EDITOR = `opencui.${SETTING}`
 
+/** Whether the review shows in editors at all. */
+export function shownInEditor(): boolean {
+  return vscode.workspace.getConfiguration("opencui").get<boolean>(SETTING) !== false
+}
+
 /**
  * The changes awaiting review in open documents, for everything that shows
  * them in an editor. They are worked out from the document as it reads now,
@@ -21,8 +26,7 @@ export class DocumentChanges {
 
   of(document: vscode.TextDocument): EditorChange[] {
     const uri = document.uri.toString()
-    const shown = vscode.workspace.getConfiguration("opencui").get<boolean>(SETTING) !== false
-    const entry = shown ? this.pending(uri) : undefined
+    const entry = shownInEditor() ? this.pending(uri) : undefined
     if (!entry) {
       this.computed.delete(uri)
       return []

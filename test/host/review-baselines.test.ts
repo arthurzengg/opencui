@@ -87,6 +87,27 @@ describe("files under review against their before-copy (#809)", () => {
   // While the agent is still writing, the diff can describe a file one step
   // behind the disk. A before-copy taken then would not be the file's.
   // What the editor's marks are drawn from (#811).
+  // What the status bar counts and the diff editor shows (#816).
+  it("counts the changes awaiting review and hands out a held file's before-copy, kept or not", async () => {
+    const turn = servers["2.4.1"].edits!
+    const { review } = reviewOf(turn)
+    await review.seed(targets(turn))
+    // Two in notes.md, two in src/sample.ts, one for each of the other three files.
+    expect(review.changeCount()).toBe(7)
+    expect(review.pendingEntries().map((entry) => entry.path)).toEqual(turn.diff.map((file) => file.file))
+    expect(review.beforeOf(uriOf("notes.md"))).toBe(turn.before["notes.md"]!.text)
+    expect(review.beforeOf(uriOf("created.txt"))).toBeNull()
+    expect(review.beforeOf(uriOf("elsewhere.txt"))).toBeUndefined()
+
+    await review.keep("notes.md")
+    expect(review.changeCount()).toBe(5)
+    expect(review.pendingEntries().map((entry) => entry.path)).not.toContain("notes.md")
+    // Still held, so a diff left open shows the file as kept: no change.
+    expect(review.beforeOf(uriOf("notes.md"))).toBe(turn.after["notes.md"]!.text)
+    expect(await review.undo("created.txt")).toBe("done")
+    expect(review.changeCount()).toBe(4)
+  })
+
   it("answers a file's before-copy only while the file has changes to review", async () => {
     const { review } = reviewOf(edits)
     await review.seed(targets(edits))

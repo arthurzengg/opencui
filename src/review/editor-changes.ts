@@ -25,6 +25,17 @@ export function changeAtLine(changes: readonly EditorChange[], line: number): Ed
 }
 
 /**
+ * Where to go from a line: the change after (or before) the one the line
+ * belongs to, or the nearest one that way when it belongs to none. Undefined
+ * past the last (or first) change.
+ */
+export function neighbourChange(changes: readonly EditorChange[], line: number, direction: 1 | -1): EditorChange | undefined {
+  const here = changeAtLine(changes, line)
+  if (here) return changes[changes.indexOf(here) + direction]
+  return direction > 0 ? changes.find((change) => change.line > line) : changes.findLast((change) => change.line < line)
+}
+
+/**
  * The hunk a drawn change stands for, when the two texts still hold it where
  * it was drawn. A change is acted on a moment after it was drawn, and one
  * that has moved or changed since is not taken for another.

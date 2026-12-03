@@ -42,7 +42,7 @@
 
 - **`@file` and `@chat` mentions** — fuzzy file picker with chip-styled tokens and recently-opened files boosted; `@chat` pulls a past conversation into the prompt as context.
 - **Image, PDF, and text attachments** — paperclip or clipboard paste; images render as preview thumbnails, and about fifty code and plain-text extensions are accepted alongside images and PDFs.
-- **Review Changes** card per file with `Keep` / `Undo` per row and for all, SCM-style status badges, and attribution when a subagent made the edit. Undo locates each hunk by its line anchor before touching the file. In a git repository the changes awaiting review also show in the editor: the lines opencode added or rewrote are highlighted, hovering a change shows the lines it removed, and a `Keep` / `Undo` row above each change settles that change alone. `Undo` waits until opencode has finished its turn; `Keep` does not.
+- **Review Changes** card per file with `Keep` / `Undo` per row and for all, SCM-style status badges, and attribution when a subagent made the edit. Undo locates each hunk by its line anchor before touching the file. In a git repository the changes awaiting review also show in the editor: the lines opencode added or rewrote are highlighted, hovering a change shows the lines it removed, and a `Keep` / `Undo` row above each change settles that change alone. The editor's title bar keeps or undoes the whole file and steps between changes (`Alt+F5` / `Shift+Alt+F5`, on to the next file after a file's last change), the status bar counts the changes left, and a change that removed lines links to the file's diff against the text it had before the turn. `Undo` waits until opencode has finished its turn; `Keep` does not.
 - **Edit + regenerate** — click any past user message; the conversation rewinds via opencode's `session.revert`. A stopped reply offers Retry.
 - **Model · Agent · Effort picker** — one in-panel popover: search models grouped by provider, fold providers you do not use, pick from recent models, set the effort / reasoning budget for models that expose variants (gpt-5.5, claude-opus, etc.), and switch opencode agents.
 - **Slash commands** — `/compact`, `/init`, `/undo`, `/redo`, `/fork`, `/new`, and your workspace's custom opencode commands, from a picker that opens on `/`.
@@ -85,7 +85,7 @@ If `opencode` isn't on `PATH`, set `opencui.binaryPath` in settings to its absol
 | `opencui.binaryPath` | `opencode` | Path to the opencode binary. |
 | `opencui.serverPort` | `0` | Local opencode HTTP port (`0` = auto). |
 | `opencui.model` | `""` | Default model (`providerID/modelID`). Change at runtime via the chat header. |
-| `opencui.review.showInEditor` | `true` | Show the changes awaiting review in the editor, with a Keep / Undo row above each. |
+| `opencui.review.showInEditor` | `true` | Show the changes awaiting review in the editor: a Keep / Undo row above each, buttons in the editor title, and a count in the status bar. |
 
 ## Develop
 

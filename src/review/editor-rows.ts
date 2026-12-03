@@ -1,12 +1,15 @@
 import * as vscode from "vscode"
+import { OPEN_DIFF } from "./before-documents"
 import { SHOW_IN_EDITOR, type DocumentChanges } from "./document-changes"
+import { removedPreview } from "./editor-changes"
 
 export const KEEP_CHANGE = "opencui.review.keepChange"
 export const UNDO_CHANGE = "opencui.review.undoChange"
 
 /**
  * The Keep / Undo row above each change awaiting review in an open file
- * (#814), as CodeLenses.
+ * (#814), as CodeLenses. A change that removed lines says how many, and that
+ * opens the file's diff at the change (#816).
  *
  * Each command gets the document, the version of its text the row was drawn
  * on, and the change. A row stays on screen for a moment after the text moves
@@ -39,7 +42,7 @@ export class EditorRows implements vscode.Disposable {
                   command: UNDO_CHANGE,
                   arguments: [...drawnOn, change],
                 }
-            return [
+            const row = [
               new vscode.CodeLens(range, {
                 title: "$(check) Keep",
                 tooltip: change.created ? "Keep this file" : "Keep this change",
@@ -48,6 +51,18 @@ export class EditorRows implements vscode.Disposable {
               }),
               new vscode.CodeLens(range, undo),
             ]
+            if (change.removed) {
+              const { lines } = removedPreview(change.removed, 0)
+              row.push(
+                new vscode.CodeLens(range, {
+                  title: `$(diff) ${lines === 1 ? "1 line" : `${lines} lines`} removed`,
+                  tooltip: "Show what this change removed, in a diff",
+                  command: OPEN_DIFF,
+                  arguments: [drawnOn[0], change.line],
+                }),
+              )
+            }
+            return row
           })
         },
       }),
