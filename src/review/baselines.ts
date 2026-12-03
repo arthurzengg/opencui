@@ -203,15 +203,20 @@ export class ReviewBaselines {
    */
   documentChanged(uri: string, text: string, changes: readonly TextChange[], byAgent: boolean) {
     const entry = this.entries.get(uri)
-    if (!entry || entry.after === text) return
-    // An editor reports the review's own Undo like any edit. Carried over as
-    // the user's, lines put back where the agent had only removed some would
-    // end up in the before-copy twice (#813).
-    const own = this.writing.get(uri) === text
-    if (!own && !byAgent && entry.before !== null && entry.after !== null && applyChanges(entry.after, changes) === text) {
-      entry.before = mirrorChanges(entry.before, entry.after, changes)
+    if (!entry) return
+    if (entry.after !== text) {
+      // An editor reports the review's own Undo like any edit. Carried over as
+      // the user's, lines put back where the agent had only removed some would
+      // end up in the before-copy twice (#813).
+      const own = this.writing.get(uri) === text
+      if (!own && !byAgent && entry.before !== null && entry.after !== null && applyChanges(entry.after, changes) === text) {
+        entry.before = mirrorChanges(entry.before, entry.after, changes)
+      }
+      entry.after = text
     }
-    entry.after = text
+    // Told even when the text is the one already held: a saved file is read
+    // from the disk, ahead of its editor, and what is drawn on the document
+    // has to follow once the editor has caught up.
     this.changed()
   }
 

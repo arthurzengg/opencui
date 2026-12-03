@@ -262,6 +262,16 @@ describe("files under review against their before-copy (#809)", () => {
       review.documentChanged(uriOf(sample), "anything", [typed], false)
       expect(changed).not.toHaveBeenCalled()
     })
+
+    // A saved file is read from the disk, ahead of its editor. What is drawn
+    // on the document is drawn again when the editor has the text too.
+    it("says so when an editor catches up with a text it already holds", async () => {
+      const { review, changed } = reviewOf(edits)
+      await review.seed(only(sample))
+      changed.mockClear()
+      review.documentChanged(uriOf(sample), after, [], true)
+      expect(changed).toHaveBeenCalledTimes(1)
+    })
   })
 
   // The recorded file has two changes: a line rewritten as two, and two

@@ -41,6 +41,25 @@ suite("Review file access in a real editor", () => {
     assert.strictEqual(await files.read(uriOf("open.txt")), "unsaved\n")
   })
 
+  // The agent and a revert write the disk, and an editor shows the old text
+  // for a moment after (#819); one outside the workspace for much longer.
+  test("reads a saved document from the disk, ahead of its editor", async () => {
+    fs.writeFileSync(at("saved.txt"), "as the editor has it\n")
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(at("saved.txt")))
+    await vscode.window.showTextDocument(doc)
+    fs.writeFileSync(at("saved.txt"), "written behind the editor\n")
+    assert.strictEqual(await files.read(uriOf("saved.txt")), "written behind the editor\n")
+  })
+
+  test("reads a deleted file as absent although its tab still holds the text", async () => {
+    fs.writeFileSync(at("doomed.txt"), "still in the tab\n")
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(at("doomed.txt")))
+    await vscode.window.showTextDocument(doc)
+    fs.rmSync(at("doomed.txt"))
+    assert.strictEqual(await files.read(uriOf("doomed.txt")), null)
+    assert.strictEqual(doc.getText(), "still in the tab\n")
+  })
+
   const rewrites: Array<[string, string, string]> = [
     ["CRLF line endings", "one\r\ntwo\r\nthree\r\n", "one\r\ntwo changed\r\nthree\r\nfour\r\n"],
     ["a missing final newline", "alpha\nbeta", "alpha\nbeta changed\n"],

@@ -2027,6 +2027,7 @@ describe("ChatView harness: the row that waits is the asker's (#786)", () => {
 const recordedTurn = JSON.parse(readFileSync(new URL("./recorded/v1-turn-diff.json", import.meta.url), "utf8")) as {
   turns: { edits: { before: Record<string, { text: string } | null>; after: Record<string, { text: string } | null>; diff: unknown[] } }
   parts: { edit: { messageID: string }; patch: Record<string, unknown> }
+  announced: { sent: { id: string }; first: { id: string } }
 }
 
 describe("ChatView harness: review against the file before the turn (#809)", () => {
@@ -2416,5 +2417,21 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     await until(() => rows()!.files.length === 0)
     await new Promise((r) => setTimeout(r, 600))
     expect(rows()!.files).toEqual([])
+  })
+
+  // A 1.x server says when it has worked out what a step changed. Nothing
+  // else here asks for the diff: no step has ended and the turn goes on.
+  it("reads the turn's diff when the server announces it (#819)", async () => {
+    const announced = recordedTurn.announced
+    await harness.send({ type: "mounted" })
+    server.setTurnDiff(announced.sent.id, (turn.diff as Array<{ file: string }>).filter((file) => file.file === "created.txt"))
+    await harness.send({ type: "send", text: "make the edits" })
+    server.push({ type: "message.updated", info: announced.sent })
+    await until(() => harness.posted.some((m) => m.type === "userMessageBackendID"))
+    await new Promise((r) => setTimeout(r, 250))
+    expect(server.turnDiffQueries).toEqual([])
+    server.push({ type: "message.updated", info: announced.first })
+    await until(() => rows()?.files.length === 1)
+    expect(server.turnDiffQueries.at(-1)).toMatchObject({ messageID: announced.sent.id })
   })
 })

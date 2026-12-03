@@ -700,6 +700,9 @@ export async function startMockOpencode(): Promise<MockOpencodeServer> {
     },
     async close() {
       for (const c of sseClients) c.end()
+      // A client that dropped its event stream leaves a connection the server
+      // waits seconds for before it counts as closed.
+      server.closeAllConnections()
       await new Promise<void>((resolve) => server.close(() => resolve()))
     },
   }

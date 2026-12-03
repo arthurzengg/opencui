@@ -340,7 +340,8 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.turnActive = false
     this.post({ type: "sessionIdle" })
     this.queueTurnDiff()
-    // A 1.x server works out the last step's diff after it reports idle.
+    // A 1.x server works out the last step's diff after it reports idle, and
+    // says when it has. This read is for a server that does not say.
     if (this.turnDiffSettleTimer) clearTimeout(this.turnDiffSettleTimer)
     this.turnDiffSettleTimer = setTimeout(() => this.queueTurnDiff(), ChatView.TURN_DIFF_SETTLE_MS)
   }
@@ -2368,6 +2369,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         this.pendingUserBackendID = undefined
         this.post({ type: "userMessageBackendID", id: targetID, backendID: mid })
       },
+      onTurnDiff: () => this.queueTurnDiff(ChatView.TURN_DIFF_ANNOUNCED_MS),
       onAssistantStart: (mid) => {
         this.turnActive = true
         // A new assistant turn means any deferred idle is moot — clear it
@@ -2975,14 +2977,19 @@ export class ChatView implements vscode.WebviewViewProvider {
   private turnDiffRunning = false
   private turnDiffWanted = false
   private static readonly TURN_DIFF_DEBOUNCE_MS = 150
+  private static readonly TURN_DIFF_ANNOUNCED_MS = 20
   private static readonly TURN_DIFF_SETTLE_MS = 900
 
-  /** Reads the running turn's diff soon; steps that end close together share one read. */
-  private queueTurnDiff() {
+  /**
+   * Reads the running turn's diff soon; steps that end close together share
+   * one read. A server that announces the diff is read at once, one that
+   * does not after the time it was seen to need.
+   */
+  private queueTurnDiff(delay = ChatView.TURN_DIFF_DEBOUNCE_MS) {
     this.turnDiffTimer ??= setTimeout(() => {
       this.turnDiffTimer = undefined
       void this.readTurnDiff()
-    }, ChatView.TURN_DIFF_DEBOUNCE_MS)
+    }, delay)
   }
 
   /**
