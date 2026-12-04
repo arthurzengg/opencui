@@ -33,8 +33,12 @@ export type ReviewFileRow = {
 export type ReviewFiles = {
   /** `null`: no such file. `undefined`: it is there but cannot be read as that text. */
   read(uri: string): Promise<string | null | undefined>
-  /** Turns the file from `from` into `to`. False, with nothing written, when the file is not `from`. */
-  rewrite(uri: string, from: string, to: string): Promise<boolean>
+  /**
+   * Turns the file from `from` into `to`. False, with nothing written, when
+   * the file is not `from`. `quiet`: the file is one of many, and one that no
+   * document holds is written where it lies instead of being opened.
+   */
+  rewrite(uri: string, from: string, to: string, quiet?: boolean): Promise<boolean>
   /** Writes a file that does not exist. False when it does. */
   create(uri: string, text: string): Promise<boolean>
   remove(uri: string): Promise<boolean>
@@ -79,6 +83,8 @@ export class ReviewBaselines {
   private counts = new WeakMap<ReviewEntry, { before: string | null; after: string | null; additions: number; deletions: number; changes: number }>()
   /** The text the review is itself writing to a file, while it does. */
   private writing = new Map<string, string>()
+  /** The Keep or Undo asked for last; the next one waits for it. */
+  private acting: Promise<unknown> = Promise.resolve()
 
   constructor(
     private readonly files: ReviewFiles,
@@ -277,14 +283,32 @@ export class ReviewBaselines {
     entry.after = now
   }
 
-  async keep(path: string): Promise<void> {
-    const entry = this.byPath(path)
-    if (entry) await this.keepFile(entry)
+  /**
+   * Keep and Undo run one at a time, in the order they were asked for. Undo
+   * edits a file through its document, and VS Code holds only so many
+   * documents open on an extension's behalf (50): hundreds of files undone at
+   * once lost theirs before the edit was applied, and stayed as they were
+   * (#822).
+   */
+  private oneAtATime<T>(act: () => Promise<T>): Promise<T> {
+    const run = this.acting.then(act, act)
+    this.acting = run
+    return run
   }
 
-  async undo(path: string): Promise<UndoOutcome> {
-    const entry = this.byPath(path)
-    return entry ? this.undoFile(entry) : "unknown"
+  keep(path: string): Promise<void> {
+    return this.oneAtATime(async () => {
+      const entry = this.byPath(path)
+      if (entry) await this.keepFile(entry)
+    })
+  }
+
+  /** `quiet`: the file is one of many being undone, see `ReviewFiles.rewrite`. */
+  undo(path: string, quiet = false): Promise<UndoOutcome> {
+    return this.oneAtATime(async () => {
+      const entry = this.byPath(path)
+      return entry ? this.undoFile(entry, quiet) : "unknown"
+    })
   }
 
   /**
@@ -292,37 +316,41 @@ export class ReviewBaselines {
    * the lines that change wrote, and the file's other changes stay pending.
    * A file the agent created is one change.
    */
-  async keepChange(uri: string, drawn: EditorChange): Promise<void> {
-    const entry = this.entries.get(uri)
-    if (!entry) return
-    if (entry.before === null) return this.keepFile(entry)
-    const now = await this.files.read(uri)
-    if (typeof now !== "string") return
-    const before = splitLines(entry.before)
-    const after = splitLines(now)
-    const hunk = hunkOf(before, after, drawn)
-    if (!hunk) return
-    entry.after = now
-    entry.before = replaceLines(before, hunk.beforeStart, hunk.beforeCount, after.slice(hunk.afterStart, hunk.afterStart + hunk.afterCount))
-    this.changed()
+  keepChange(uri: string, drawn: EditorChange): Promise<void> {
+    return this.oneAtATime(async () => {
+      const entry = this.entries.get(uri)
+      if (!entry) return
+      if (entry.before === null) return this.keepFile(entry)
+      const now = await this.files.read(uri)
+      if (typeof now !== "string") return
+      const before = splitLines(entry.before)
+      const after = splitLines(now)
+      const hunk = hunkOf(before, after, drawn)
+      if (!hunk) return
+      entry.after = now
+      entry.before = replaceLines(before, hunk.beforeStart, hunk.beforeCount, after.slice(hunk.afterStart, hunk.afterStart + hunk.afterCount))
+      this.changed()
+    })
   }
 
   /** Undoes one change of a file: the file gets back the lines that change replaced. */
-  async undoChange(uri: string, drawn: EditorChange): Promise<UndoOutcome> {
-    const entry = this.entries.get(uri)
-    if (!entry) return "unknown"
-    if (entry.before === null) return this.undoFile(entry)
-    const now = await this.files.read(uri)
-    if (typeof now !== "string" || now !== entry.after) return "moved"
-    const before = splitLines(entry.before)
-    const after = splitLines(now)
-    const hunk = hunkOf(before, after, drawn)
-    if (!hunk) return "unknown"
-    const restored = replaceLines(after, hunk.afterStart, hunk.afterCount, before.slice(hunk.beforeStart, hunk.beforeStart + hunk.beforeCount))
-    if (!(await this.write(uri, now, restored))) return "moved"
-    entry.after = restored
-    this.changed()
-    return "done"
+  undoChange(uri: string, drawn: EditorChange): Promise<UndoOutcome> {
+    return this.oneAtATime(async () => {
+      const entry = this.entries.get(uri)
+      if (!entry) return "unknown"
+      if (entry.before === null) return this.undoFile(entry)
+      const now = await this.files.read(uri)
+      if (typeof now !== "string" || now !== entry.after) return "moved"
+      const before = splitLines(entry.before)
+      const after = splitLines(now)
+      const hunk = hunkOf(before, after, drawn)
+      if (!hunk) return "unknown"
+      const restored = replaceLines(after, hunk.afterStart, hunk.afterCount, before.slice(hunk.beforeStart, hunk.beforeStart + hunk.beforeCount))
+      if (!(await this.write(uri, now, restored))) return "moved"
+      entry.after = restored
+      this.changed()
+      return "done"
+    })
   }
 
   private async keepFile(entry: ReviewEntry): Promise<void> {
@@ -332,7 +360,7 @@ export class ReviewBaselines {
     this.changed()
   }
 
-  private async undoFile(entry: ReviewEntry): Promise<UndoOutcome> {
+  private async undoFile(entry: ReviewEntry, quiet = false): Promise<UndoOutcome> {
     const now = await this.files.read(entry.uri)
     if (now === undefined || now !== entry.after) return "moved"
     const done =
@@ -340,17 +368,17 @@ export class ReviewBaselines {
         ? await this.files.remove(entry.uri)
         : entry.after === null
           ? await this.files.create(entry.uri, entry.before)
-          : await this.write(entry.uri, entry.after, entry.before)
+          : await this.write(entry.uri, entry.after, entry.before, quiet)
     if (!done) return "moved"
     entry.after = entry.before
     this.changed()
     return "done"
   }
 
-  private async write(uri: string, from: string, to: string): Promise<boolean> {
+  private async write(uri: string, from: string, to: string, quiet = false): Promise<boolean> {
     this.writing.set(uri, to)
     try {
-      return await this.files.rewrite(uri, from, to)
+      return await this.files.rewrite(uri, from, to, quiet)
     } finally {
       this.writing.delete(uri)
     }

@@ -3,6 +3,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import * as vscode from "vscode"
+import { ReviewBaselines } from "../../src/review/baselines"
 import { workspaceFiles } from "../../src/review/workspace-files"
 
 // The review writes users' files through this adapter (#809), and only a real
@@ -90,6 +91,42 @@ suite("Review file access in a real editor", () => {
     fs.writeFileSync(at("created.txt"), "new\n")
     assert.strictEqual(await files.remove(uriOf("created.txt")), true)
     assert.strictEqual(fs.existsSync(at("created.txt")), false)
+  })
+
+  // VS Code holds 50 documents open on an extension's behalf and lets the
+  // oldest go; an edit to a document it let go is refused. A card's Undo all
+  // once asked for every file at the same moment (#822).
+  test("undoes more files at once than VS Code keeps documents open for an extension", async function () {
+    this.timeout(120_000)
+    const names = Array.from({ length: 80 }, (_, i) => `many-${i}.txt`)
+    const before = (name: string) => `${name}\nfirst\nsecond\nthird\n`
+    const after = (name: string) => `${name}\nfirst\nrewritten\nthird\nadded\n`
+    for (const name of names) fs.writeFileSync(at(name), after(name))
+    const review = new ReviewBaselines(files, () => {})
+    review.load(names.map((name) => ({ uri: uriOf(name), path: name, before: before(name), after: after(name) })))
+    const outcomes = await Promise.all(names.map((name) => review.undo(name)))
+    assert.deepStrictEqual(outcomes.filter((outcome) => outcome !== "done"), [])
+    for (const name of names) assert.strictEqual(fs.readFileSync(at(name), "utf8"), before(name), name)
+  })
+
+  // A document opened for a file is unsaved between the edit and its save,
+  // and VS Code puts a file it finds unsaved outside any editor into a tab
+  // (its TextFileEditorTracker, after 800 ms). So one of many is written on
+  // disk when no editor holds it, and through its document when one does.
+  test("as one of many, writes a file in no editor on disk and an open one through its document", async () => {
+    fs.writeFileSync(at("closed.txt"), "after\n")
+    fs.writeFileSync(at("open.txt"), "after\n")
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(at("open.txt")))
+    await vscode.window.showTextDocument(doc)
+    assert.strictEqual(await files.rewrite(uriOf("closed.txt"), "after\n", "before\n", true), true)
+    assert.strictEqual(await files.rewrite(uriOf("open.txt"), "after\n", "before\n", true), true)
+    assert.strictEqual(fs.readFileSync(at("closed.txt"), "utf8"), "before\n")
+    assert.strictEqual(fs.readFileSync(at("open.txt"), "utf8"), "before\n")
+    assert.strictEqual(vscode.workspace.textDocuments.some((open) => open.uri.toString() === uriOf("closed.txt")), false)
+    assert.deepStrictEqual({ text: doc.getText(), dirty: doc.isDirty }, { text: "before\n", dirty: false })
+    // Not what it was told: nothing is written.
+    assert.strictEqual(await files.rewrite(uriOf("closed.txt"), "after\n", "again\n", true), false)
+    assert.strictEqual(fs.readFileSync(at("closed.txt"), "utf8"), "before\n")
   })
 
   // How the chat view tells the agent's writes from the user's typing while

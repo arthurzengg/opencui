@@ -2369,6 +2369,59 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     }
   })
 
+  describe("every file at once, from the card's head (#822)", () => {
+    const encode = (text: string) => new TextEncoder().encode(text)
+    beforeEach(() => {
+      vi.mocked(vscode.window.showWarningMessage).mockClear()
+      vi.mocked(vscode.window.showTextDocument).mockClear()
+      vi.mocked(vscode.workspace.openTextDocument).mockClear()
+    })
+
+    // No file is in an editor here, so each is written where it lies: no
+    // document is opened for it, and none is shown.
+    it("undoes every file in one request once the turn has ended, opening none", async () => {
+      await runToFirstStep()
+      await harness.send({ type: "reviewAllFiles", action: "rejected" })
+      for (const path of Object.keys(turn.after)) expect(onDisk(path), path).toBe(turn.after[path]?.text ?? null)
+
+      await endTurn()
+      await harness.send({ type: "reviewAllFiles", action: "rejected" })
+      for (const path of Object.keys(turn.after)) expect(onDisk(path), path).toBe(turn.before[path]?.text ?? null)
+      await until(() => rows()!.files.length === 0)
+      expect(vscode.workspace.openTextDocument).not.toHaveBeenCalled()
+      expect(vscode.window.showTextDocument).not.toHaveBeenCalled()
+      expect(vscode.window.showWarningMessage).not.toHaveBeenCalled()
+    })
+
+    // Three files changed behind the review, and one that cannot be written.
+    // None of them keeps the others from being tried.
+    it("names in one warning the files it could not undo, and undoes the rest", async () => {
+      await runToFirstStep()
+      await endTurn()
+      for (const path of ["created.txt", "shell.txt", "src/sample.ts"]) files.set(`file:///ws/${path}`, encode("changed in another program\n"))
+      const write = vi.mocked(vscode.workspace.fs.writeFile).getMockImplementation()!
+      vi.mocked(vscode.workspace.fs.writeFile).mockImplementation(async (uri, content) => {
+        if (uri.path.endsWith("notes.md")) throw new Error("EACCES: permission denied")
+        return write(uri, content)
+      })
+      try {
+        await harness.send({ type: "reviewAllFiles", action: "rejected" })
+      } finally {
+        vi.mocked(vscode.workspace.fs.writeFile).mockImplementation(write)
+      }
+      expect(onDisk("doomed.txt")).toBe(turn.before["doomed.txt"]!.text)
+      expect(vi.mocked(vscode.window.showWarningMessage).mock.calls).toEqual([[expect.stringContaining("created.txt, notes.md, shell.txt and 1 more.")]])
+      await until(() => rows()!.files.length === 4)
+    })
+
+    it("keeps every file in one request, while the turn is still running too", async () => {
+      await runToFirstStep()
+      await harness.send({ type: "reviewAllFiles", action: "accepted" })
+      await until(() => rows()!.files.length === 0)
+      for (const path of Object.keys(turn.after)) expect(onDisk(path), path).toBe(turn.after[path]?.text ?? null)
+    })
+  })
+
   it("refuses to undo a file that changed behind it, and says so", async () => {
     await runToFirstStep()
     await endTurn()
@@ -2670,5 +2723,19 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     server.push({ type: "message.updated", info: announced.first })
     await until(() => rows()?.files.length === 1)
     expect(server.turnDiffQueries.at(-1)).toMatchObject({ messageID: announced.sent.id })
+  })
+
+  it("makes the gutter marks in the colours the webview read from the theme (#821)", async () => {
+    const icons = () =>
+      vi.mocked(vscode.window.createTextEditorDecorationType).mock.calls.flatMap(([options]) => (options.gutterIconPath ? [Buffer.from(String(options.gutterIconPath).split("base64,")[1]!, "base64").toString()] : []))
+    await harness.send({ type: "mounted" })
+    const made = icons().length
+    await harness.send({ type: "gutterColors", added: "#2ea043", removed: "#f85149" })
+    expect(icons().slice(made).join("")).toContain('fill="#2ea043"')
+    expect(icons().slice(made).join("")).toContain('fill="#f85149"')
+    // What is no colour never reaches an icon.
+    const then = icons().length
+    await harness.send({ type: "gutterColors", added: '#2ea043"/><script>', removed: "#f85149" })
+    expect(icons().length).toBe(then)
   })
 })

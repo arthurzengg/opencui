@@ -343,17 +343,23 @@ describe("ReviewPanel", () => {
       expect(document.querySelector(".review-stat.add")).toHaveTextContent("+2")
     })
 
-    it("Keep all reaches both the host's files and the ones built from tool results", async () => {
+    // The host's files go in one request however many there are (#822); a
+    // request a file had the host undo hundreds at once, and most failed.
+    it("Keep all and Undo all ask once for the host's files, and for each one built from tool results", async () => {
       const user = userEvent.setup()
       const onReviewFile = vi.fn()
+      const onReviewAllFiles = vi.fn()
       const onReviewAllInChange = vi.fn()
       const messages = [editMessage("m1", { filePath: "ignored.log", patch: "@@\n+a", additions: 1, deletions: 0 })]
       render(
-        <ReviewPanel reviewRevision={0} messages={messages} reviewedHunks={{}} files={[hostFiles[0]!]} tracked={["src/notes.md"]} onReviewFile={onReviewFile} onReviewAllInChange={onReviewAllInChange} />,
+        <ReviewPanel reviewRevision={0} messages={messages} reviewedHunks={{}} files={hostFiles} tracked={["src/notes.md", "src/gone.ts"]} onReviewFile={onReviewFile} onReviewAllFiles={onReviewAllFiles} onReviewAllInChange={onReviewAllInChange} />,
       )
       await user.click(screen.getByRole("button", { name: /Keep all/i }))
-      expect(onReviewFile).toHaveBeenCalledWith("src/notes.md", "accepted")
-      expect(onReviewAllInChange).toHaveBeenCalledWith(expect.any(String), "ignored.log", "accepted")
+      expect(onReviewAllFiles.mock.calls).toEqual([["accepted"]])
+      expect(onReviewAllInChange.mock.calls).toEqual([[expect.any(String), "ignored.log", "accepted"]])
+      await user.click(screen.getByRole("button", { name: /Undo all/i }))
+      expect(onReviewAllFiles.mock.calls).toEqual([["accepted"], ["rejected"]])
+      expect(onReviewFile).not.toHaveBeenCalled()
     })
 
     // The host refuses Undo while a turn runs (#814); the card shows why
@@ -361,10 +367,11 @@ describe("ReviewPanel", () => {
     it("holds every Undo back while a turn runs, and leaves Keep alone", async () => {
       const user = userEvent.setup()
       const onReviewFile = vi.fn()
+      const onReviewAllFiles = vi.fn()
       const onReviewAllInChange = vi.fn()
       const messages = [editMessage("m1", { filePath: "ignored.log", patch: "@@\n+a", additions: 1, deletions: 0 })]
       const card = (undoWaits: boolean) => (
-        <ReviewPanel reviewRevision={0} messages={messages} reviewedHunks={{}} files={[hostFiles[0]!]} tracked={["src/notes.md"]} undoWaits={undoWaits} onReviewFile={onReviewFile} onReviewAllInChange={onReviewAllInChange} />
+        <ReviewPanel reviewRevision={0} messages={messages} reviewedHunks={{}} files={[hostFiles[0]!]} tracked={["src/notes.md"]} undoWaits={undoWaits} onReviewFile={onReviewFile} onReviewAllFiles={onReviewAllFiles} onReviewAllInChange={onReviewAllInChange} />
       )
       const { rerender } = render(card(true))
       const undos = screen.getAllByRole("button", { name: /^Undo/ })
@@ -375,6 +382,7 @@ describe("ReviewPanel", () => {
         await user.click(undo)
       }
       expect(onReviewFile).not.toHaveBeenCalled()
+      expect(onReviewAllFiles).not.toHaveBeenCalled()
       expect(onReviewAllInChange).not.toHaveBeenCalled()
       await user.click(screen.getByRole("button", { name: /Keep changes in notes.md/ }))
       expect(onReviewFile).toHaveBeenCalledWith("src/notes.md", "accepted")

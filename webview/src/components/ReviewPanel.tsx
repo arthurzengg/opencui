@@ -43,6 +43,7 @@ export function ReviewPanel({
   onOpenReviewChange,
   onReviewAllInChange,
   onReviewFile,
+  onReviewAllFiles,
 }: {
   messages: Message[]
   reviewRevision: number
@@ -59,6 +60,8 @@ export function ReviewPanel({
   onOpenReviewChange?: (change: ReviewChange) => void
   onReviewAllInChange?: (source: string, path: string, action: ReviewHunkState) => void
   onReviewFile?: (path: string, action: ReviewHunkState) => void
+  /** Every file the host reviews at once: it settles them in order, which a request a file cannot ask for (#822). */
+  onReviewAllFiles?: (action: ReviewHunkState) => void
 }) {
   // `messages` is a new array on every streamed delta, and extraction walks
   // every block of every message and splits every patch. Only the reducer
@@ -110,7 +113,9 @@ export function ReviewPanel({
     else onReviewAllInChange?.(change.source, change.path, action)
   }
   const bulkAct = (action: ReviewHunkState) => {
-    for (const { change } of pendingChanges) review(change, action)
+    if (action === "rejected" && undoWaits) return
+    onReviewAllFiles?.(action)
+    for (const { change } of pendingChanges) if (change.source !== HOST_REVIEWED) review(change, action)
   }
   const stopHead = (event: MouseEvent | KeyboardEvent) => event.stopPropagation()
   // aria-disabled, not disabled: the button stays reachable and says why.
