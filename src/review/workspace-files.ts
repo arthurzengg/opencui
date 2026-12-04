@@ -7,16 +7,19 @@ import type { ReviewFiles } from "./baselines"
 const decoder = new TextDecoder("utf-8", { fatal: true })
 
 /**
- * The review's file access through VS Code. An open document's text stands
- * for the file, so unsaved edits count and every write lands in the editor's
- * undo history.
+ * The review's file access through VS Code. A document with unsaved edits
+ * stands for its file, so they count, and every write goes through the
+ * document and lands in the editor's undo history.
  */
 export function workspaceFiles(): ReviewFiles {
   const openDocument = (uri: string) => vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === uri)
   return {
     async read(uri) {
       const doc = openDocument(uri)
-      if (doc) return doc.getText()
+      if (doc?.isDirty) return doc.getText()
+      // A saved document is read from the disk: after the agent or a revert
+      // wrote the file its editor shows the old text for a moment longer, and
+      // a deleted file's tab keeps its text.
       try {
         return decoder.decode(await vscode.workspace.fs.readFile(vscode.Uri.parse(uri, true)))
       } catch (e) {

@@ -286,5 +286,61 @@
     "/ws/src/sample.ts"
    ]
   }
+ },
+ "announced": {
+  "note": "The turn's user message as the server announced it over the edits turn, in order: when the turn began, once the server had looked for changes and found none yet, and after the step that wrote created.txt. Every later step that changed files was followed by another, with the diff grown, and so was the turn's end. Session id rewritten to the test session.",
+  "sent": {
+   "id": "msg_2287c4d73001AHBpcpCimJdFVQ",
+   "role": "user",
+   "sessionID": "ses_test",
+   "time": {
+    "created": 1795975564659
+   },
+   "agent": "build",
+   "model": {
+    "providerID": "stub",
+    "modelID": "stub-1"
+   }
+  },
+  "empty": {
+   "role": "user",
+   "time": {
+    "created": 1795975564659
+   },
+   "agent": "build",
+   "model": {
+    "providerID": "stub",
+    "modelID": "stub-1"
+   },
+   "id": "msg_2287c4d73001AHBpcpCimJdFVQ",
+   "sessionID": "ses_test",
+   "summary": {
+    "diffs": []
+   }
+  },
+  "first": {
+   "role": "user",
+   "time": {
+    "created": 1795975564659
+   },
+   "agent": "build",
+   "model": {
+    "providerID": "stub",
+    "modelID": "stub-1"
+   },
+   "summary": {
+    "diffs": [
+     {
+      "file": "created.txt",
+      "patch": "Index: created.txt\n===================================================================\n--- created.txt\t\n+++ created.txt\t\n@@ -0,0 +1,3 @@\n+first line\n+second line\n+third line\n",
+      "additions": 3,
+      "deletions": 0,
+      "status": "added"
+     }
+    ]
+   },
+   "id": "msg_2287c4d73001AHBpcpCimJdFVQ",
+   "sessionID": "ses_test"
+  }
  }
 }

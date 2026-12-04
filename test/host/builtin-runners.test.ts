@@ -77,6 +77,7 @@ function makeHarness(opts: HarnessOpts = {}) {
     clearReviewHunks: vi.fn(() => {
       state.reviewHunks = {}
     }),
+    reviewBeforeUndo: vi.fn(),
     filesReverted: vi.fn(),
     forkReview: vi.fn(async () => {}),
     saveActive: vi.fn(),
@@ -259,7 +260,11 @@ describe("BuiltinRunners: /undo", () => {
     expect(state.redoStack[0]!.map((m) => m.id)).toEqual(["u2", "a2"])
     expect(deps.clearReviewHunks).toHaveBeenCalled()
     // The server put the files back; the before-copy review reads them anew (#809).
-    expect(deps.filesReverted).toHaveBeenCalled()
+    expect(deps.filesReverted).toHaveBeenCalledWith()
+    // The review is kept with the very tail /redo will hand back, and taken
+    // before the server has touched a file (#818).
+    expect(deps.reviewBeforeUndo).toHaveBeenCalledWith(state.redoStack[0])
+    expect(vi.mocked(deps.reviewBeforeUndo).mock.invocationCallOrder[0]).toBeLessThan(revert.mock.invocationCallOrder[0]!)
     expect(deps.saveActive).toHaveBeenCalled()
     expect(deps.sendConversationState).toHaveBeenCalled()
     expect(state.posted).toContainEqual({ type: "setComposerText", text: "second" })
@@ -298,7 +303,8 @@ describe("BuiltinRunners: /redo", () => {
     await runners.run("redo", makeBackend({ unrevert, revert }))
     expect(unrevert).toHaveBeenCalled()
     expect(revert).not.toHaveBeenCalled()
-    expect(deps.filesReverted).toHaveBeenCalled()
+    // Told which tail is back, so the review kept at its /undo comes back with it (#818).
+    expect(deps.filesReverted).toHaveBeenCalledWith(tail)
     expect(state.messages.map((m) => m.id)).toEqual(["u1", "u2", "a2"])
     expect(state.redoStack).toHaveLength(0)
     expect(state.posted).toContainEqual({ type: "setComposerText", text: "" })

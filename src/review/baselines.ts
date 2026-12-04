@@ -1,6 +1,6 @@
 import type { TurnFileDiff } from "../backend/turn-diff"
 import { hunkOf, type EditorChange } from "./editor-changes"
-import { countChanges, mirrorChanges, applyChanges, splitLines, type TextChange } from "./line-diff"
+import { carryOver, countChanges, mirrorChanges, applyChanges, splitLines, type TextChange } from "./line-diff"
 import { patchSides } from "./patch-sides"
 
 /**
@@ -52,6 +52,13 @@ const MAX_PATCH_LENGTH = 2_000_000
  */
 export type UndoOutcome = "done" | "moved" | "unknown"
 
+/**
+ * Who changed an open document: the agent, by a write the editor then showed;
+ * the user, in the editor; or the disk under a saved document outside any
+ * turn, which a revert does, and a checkout.
+ */
+export type ChangeOrigin = "agent" | "typed" | "disk"
+
 /** `lines` with `count` of them from `start` replaced, as a text. */
 function replaceLines(lines: string[], start: number, count: number, replacement: string[]): string {
   return [...lines.slice(0, start), ...replacement, ...lines.slice(start + count)].join("")
@@ -85,6 +92,11 @@ export class ReviewBaselines {
 
   list(): ReviewEntry[] {
     return [...this.entries.values()]
+  }
+
+  /** The review as it stands, for `restore` to bring back. */
+  snapshot(): ReviewEntry[] {
+    return this.list().map((entry) => ({ ...entry }))
   }
 
   /** Every file the review holds, pending or settled, under each name it goes by. */
@@ -166,7 +178,7 @@ export class ReviewBaselines {
       const held = this.entries.get(uri)
       if (held) {
         if (held.after !== now) {
-          held.after = now
+          this.move(held, now, "agent")
           moved = true
         }
         continue
@@ -183,14 +195,49 @@ export class ReviewBaselines {
   }
 
   /** The agent changed files the review holds, outside any open document: read them again. */
-  async follow() {
+  follow(): Promise<void> {
+    return this.reread("agent")
+  }
+
+  /**
+   * Files the review holds may have changed by other hands than the agent's:
+   * a revert took a turn back, or the review was not looking (another chat
+   * was shown, the window was closed). Read them again; what changed outside
+   * the agent's changes is no change to review.
+   */
+  resync(): Promise<void> {
+    return this.reread("other")
+  }
+
+  /**
+   * A revert was taken back (`/redo`). A file that reads again as it did at
+   * `snapshot`, taken before the revert, is reviewed as it was then: what was
+   * kept stays kept, what was pending is pending again. Any other file is
+   * read as after a revert.
+   */
+  async restore(snapshot: readonly ReviewEntry[]): Promise<void> {
+    let moved = false
+    for (const was of snapshot) {
+      const entry = this.entries.get(was.uri)
+      if (!entry || (entry.before === was.before && entry.after === was.after)) continue
+      const now = await this.files.read(was.uri)
+      if (now !== was.after || this.entries.get(was.uri) !== entry) continue
+      entry.before = was.before
+      entry.after = now
+      moved = true
+    }
+    if (moved) this.changed()
+    await this.resync()
+  }
+
+  private async reread(by: "agent" | "other") {
     let moved = false
     for (const entry of this.list()) {
       const now = await this.files.read(entry.uri)
       if (now === undefined || now === entry.after) continue
       // The entry may have been dropped while the file was being read.
       if (this.entries.get(entry.uri) !== entry) continue
-      entry.after = now
+      this.move(entry, now, by)
       moved = true
     }
     if (moved) this.changed()
@@ -198,21 +245,36 @@ export class ReviewBaselines {
 
   /**
    * An open document the review holds changed. The agent's writes move the
-   * file forward; the user's own edits are carried into the before-copy where
+   * file forward; anyone else's edits are carried into the before-copy where
    * they fall outside the agent's changes.
    */
-  documentChanged(uri: string, text: string, changes: readonly TextChange[], byAgent: boolean) {
+  documentChanged(uri: string, text: string, changes: readonly TextChange[], origin: ChangeOrigin) {
     const entry = this.entries.get(uri)
-    if (!entry || entry.after === text) return
-    // An editor reports the review's own Undo like any edit. Carried over as
-    // the user's, lines put back where the agent had only removed some would
-    // end up in the before-copy twice (#813).
-    const own = this.writing.get(uri) === text
-    if (!own && !byAgent && entry.before !== null && entry.after !== null && applyChanges(entry.after, changes) === text) {
-      entry.before = mirrorChanges(entry.before, entry.after, changes)
+    if (!entry) return
+    if (entry.after !== text) {
+      // An editor reports the review's own Undo like any edit. Carried over as
+      // the user's, lines put back where the agent had only removed some would
+      // end up in the before-copy twice (#813).
+      const own = this.writing.get(uri) === text
+      this.move(entry, text, own || origin === "agent" ? "agent" : "other", origin === "typed" ? changes : undefined)
     }
-    entry.after = text
+    // Told even when the text is the one already held: a saved file is read
+    // from the disk, ahead of its editor, and what is drawn on the document
+    // has to follow once the editor has caught up.
     this.changed()
+  }
+
+  /**
+   * A file reads differently. By the agent's hand the file only moves
+   * forward. By another's, the before-copy follows where the difference lies
+   * outside the agent's changes: `typed` are the edits as an editor reported
+   * them, and without them the two texts are compared.
+   */
+  private move(entry: ReviewEntry, now: string | null, by: "agent" | "other", typed?: readonly TextChange[]) {
+    if (by === "other" && entry.before !== null && entry.after !== null && now !== null) {
+      entry.before = typed && applyChanges(entry.after, typed) === now ? mirrorChanges(entry.before, entry.after, typed) : carryOver(entry.before, entry.after, now)
+    }
+    entry.after = now
   }
 
   async keep(path: string): Promise<void> {

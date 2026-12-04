@@ -57,7 +57,7 @@ import {
   turnChanges,
 } from "../../webview/src/review-extract"
 import { reviewAllForPath } from "./review-actions"
-import { ReviewBaselines } from "../review/baselines"
+import { ReviewBaselines, type ReviewEntry } from "../review/baselines"
 import { BeforeDocuments, reviewedFile } from "../review/before-documents"
 import { DocumentChanges } from "../review/document-changes"
 import type { EditorChange } from "../review/editor-changes"
@@ -92,6 +92,8 @@ import {
 function alwaysPatterns(perm: PermissionRequest): string[] {
   return perm.always.length > 0 ? perm.always : perm.patterns
 }
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
  * Ids were "u_" + Date.now(). Two bubbles minted in the same millisecond
@@ -164,6 +166,16 @@ export class ChatView implements vscode.WebviewViewProvider {
   /** The conversation whose before-copies `baselines` holds. */
   private baselineConversation?: string
   private baselineLoads = 0
+  /**
+   * The user message whose turn the review has not finished reading, by its
+   * id in the panel: set when a turn starts, cleared by the read that follows
+   * its end, and kept with the before-copies. A turn cut short for the panel,
+   * by a window reload or by another chat being shown, is read again when
+   * its conversation is next shown.
+   */
+  private unreadTurn?: string
+  /** What the review held when `/undo` took a tail of the conversation back, for `/redo` to bring back with it. */
+  private undoneReview = new WeakMap<ChatMessage[], ReviewEntry[]>()
   /** The pending changes of `baselines`, drawn in the open editors (#811). */
   private editorMarks?: EditorMarks
   /** The Keep / Undo row above each of them (#814). */
@@ -209,10 +221,25 @@ export class ChatView implements vscode.WebviewViewProvider {
   private set turnActive(active: boolean) {
     if (active === this.turnRunning) return
     this.turnRunning = active
+    // A turn the panel follows is no longer one it only knows of.
+    if (active) this.turnOutOfSight = false
+    this.agentWorkingChanged()
+  }
+  private turnRunning = false
+  /**
+   * The agent works on this conversation where the panel does not follow it:
+   * the conversation was left while a turn ran, and shown again before the
+   * turn ended. The review reads such a turn until it ends.
+   */
+  private turnOutOfSight = false
+  /** While the agent works, its writes are its own and Undo waits. */
+  private get agentWorking(): boolean {
+    return this.turnRunning || this.turnOutOfSight
+  }
+  private agentWorkingChanged() {
     this.postReviewFiles()
     this.editorRows?.refresh()
   }
-  private turnRunning = false
   private taskStoreUnsub?: vscode.Disposable
   /**
    * Owns the per-turn main-task lifecycle in the AgentTaskStore and
@@ -294,8 +321,13 @@ export class ChatView implements vscode.WebviewViewProvider {
       clearReviewHunks: () => {
         this.reviewHunks = {}
       },
-      filesReverted: () => void this.baselines.follow(),
-      forkReview: (conversationID) => this.baselineFile.save(conversationID, this.baselines.list()),
+      reviewBeforeUndo: (tail) => {
+        // A read of the turn's diff still owed would take the revert for the agent's work.
+        this.stopTurnDiffReads()
+        this.undoneReview.set(tail, this.baselines.snapshot())
+      },
+      filesReverted: (returned) => void (returned ? this.baselines.restore(this.undoneReview.get(returned) ?? []) : this.baselines.resync()),
+      forkReview: (conversationID) => this.baselineFile.save(conversationID, { entries: this.baselines.list() }),
       saveActive: () => this.saveActive(),
       sendConversationState: () => this.sendConversationState(),
       resetSessionState: () => this.resetSessionState(),
@@ -340,9 +372,15 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.turnActive = false
     this.post({ type: "sessionIdle" })
     this.queueTurnDiff()
-    // A 1.x server works out the last step's diff after it reports idle.
+    // A 1.x server works out the last step's diff after it reports idle, and
+    // says when it has. This read is for a server that does not say, and it
+    // is the one after which the turn counts as read.
     if (this.turnDiffSettleTimer) clearTimeout(this.turnDiffSettleTimer)
-    this.turnDiffSettleTimer = setTimeout(() => this.queueTurnDiff(), ChatView.TURN_DIFF_SETTLE_MS)
+    this.turnDiffSettleTimer = setTimeout(() => {
+      this.turnDiffSettleTimer = undefined
+      this.turnDiffClosing = this.unreadTurn
+      this.queueTurnDiff()
+    }, ChatView.TURN_DIFF_SETTLE_MS)
   }
 
   private postAgentsStatus(tasks: AgentTask[]) {
@@ -456,11 +494,11 @@ export class ChatView implements vscode.WebviewViewProvider {
     const pendingChanges = new DocumentChanges((uri) => this.baselines.pending(uri))
     this.editorMarks = new EditorMarks(pendingChanges)
     this.editorMarks.refresh()
-    this.editorRows = new EditorRows(pendingChanges, () => this.turnActive)
+    this.editorRows = new EditorRows(pendingChanges, () => this.agentWorking)
     this.beforeDocuments = new BeforeDocuments((uri) => this.baselines.beforeOf(uri))
     this.editorNavigation = new EditorNavigation(
       pendingChanges,
-      { files: () => this.baselines.pendingEntries(), changeCount: () => this.baselines.changeCount(), undoWaits: () => this.turnActive },
+      { files: () => this.baselines.pendingEntries(), changeCount: () => this.baselines.changeCount(), undoWaits: () => this.agentWorking },
       this.beforeDocuments,
     )
     vscode.workspace.onDidChangeTextDocument((event) => {
@@ -469,14 +507,16 @@ export class ChatView implements vscode.WebviewViewProvider {
       if (!this.baselines.tracks(uri)) return
       const text = event.document.getText()
       const changes = event.contentChanges.map((change) => ({ offset: change.rangeOffset, length: change.rangeLength, text: change.text }))
-      // While a turn runs, a document rewritten from disk is the agent's
-      // doing. Such a document stays clean; one the user typed in is marked
-      // dirty, but only a step after the change is announced, and an undo
-      // back to the saved text is clean too yet names its reason (all
+      // A document rewritten from disk stays clean; one the user typed in is
+      // marked dirty, but only a step after the change is announced, and an
+      // undo back to the saved text is clean too yet names its reason (all
       // measured in a real editor, see review-files.test.ts). So every change
-      // waits that one step, which also keeps them in order.
-      const fromDisk = this.turnActive && event.reason === undefined && !event.document.isDirty
-      setTimeout(() => this.baselines.documentChanged(uri, text, changes, fromDisk && !event.document.isDirty), 0)
+      // waits that one step, which also keeps them in order. While the agent
+      // works a rewrite from disk is its doing; at any other time it is a
+      // revert's, or the user's own from outside the editor.
+      const quiet = event.reason === undefined && !event.document.isDirty
+      const writer = this.agentWorking ? "agent" : "disk"
+      setTimeout(() => this.baselines.documentChanged(uri, text, changes, quiet && !event.document.isDirty ? writer : "typed"), 0)
     }, null, this.context.subscriptions)
     vscode.window.onDidChangeTextEditorSelection(
       () => this.pushContext(),
@@ -614,8 +654,12 @@ export class ChatView implements vscode.WebviewViewProvider {
    * extension's `deactivate()` so a graceful shutdown mid-stream loses
    * nothing beyond the in-flight token.
    */
-  flushPersist(): Promise<void> {
-    return this.manager.flushPersist()
+  async flushPersist(): Promise<void> {
+    // The before-copies taken in the last moments too: a turn the shutdown
+    // cuts short is read again from them.
+    this.flushReviewFiles()
+    this.saveBaselines()
+    await Promise.all([this.manager.flushPersist(), this.baselineSaving])
   }
 
   private post(msg: Outbound) {
@@ -858,6 +902,13 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.subscription = undefined
     this.aborting = false
     this.turnActive = false
+    // A read still owed to the conversation being left stays owed: the turn
+    // is marked unread, and read again when the conversation is shown.
+    this.stopTurnDiffReads()
+    if (this.turnOutOfSight) {
+      this.turnOutOfSight = false
+      this.agentWorkingChanged()
+    }
     this.sessionID = undefined
     this.clearPendingDeltas()
     this.messageMap.clear()
@@ -973,7 +1024,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.manager.remove(id)
     // Its before-copies go with it, including any still waiting to be written.
     if (this.baselineConversation === id) this.baselineConversation = undefined
-    void this.baselineFile.save(id, [])
+    void this.baselineFile.save(id, { entries: [] })
     // Drop the deleted conversation's task history so the popover
     // doesn't carry forward rows the user can no longer trace back to
     // anything. Best-effort; failures here aren't fatal.
@@ -1176,6 +1227,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       case "clear":
         this.messages = []
         this.reviewHunks = {}
+        this.unreadTurn = undefined
         this.baselines.load([])
         this.saveActive()
         return
@@ -1867,7 +1919,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     const ctx = getEditorContext()
     const label = formatContextHeader(ctx)
     const userMessageID = mintUserMessageID()
-    this.baselines.startTurn()
+    this.startReviewTurn(userMessageID)
     // The message persists every chip pair as written — the edit flow rebuilds
     // label→id bindings from them. Self-mentions and duplicate chips are
     // filtered out of what the PROMPT attaches, never out of the message.
@@ -2155,7 +2207,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     const ctx = getEditorContext()
     const label = formatContextHeader(ctx)
     const userMessageID = mintUserMessageID()
-    this.baselines.startTurn()
+    this.startReviewTurn(userMessageID)
     // Show the typed invocation, never the expanded template — the SSE
     // onUserMessage only associates the backend id, it never rewrites the text.
     const display = "/" + command + (args ? " " + args : "")
@@ -2266,7 +2318,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.redoStack = [] // a /compact or /init turn diverges the history
     const ctx = getEditorContext()
     const userMessageID = mintUserMessageID()
-    this.baselines.startTurn()
+    this.startReviewTurn(userMessageID)
     this.pendingUserBackendID = userMessageID
     this.post({
       type: "userMessage",
@@ -2294,12 +2346,14 @@ export class ChatView implements vscode.WebviewViewProvider {
       let revertFailed = false
       try {
         const backend = await this.servers.ensure()
+        this.stopTurnDiffReads()
         const res = await backend.api.session.revert(this.sessionID, { messageID: target.backendID })
         if (res.error) {
           log("session.revert failed", res.error)
           revertFailed = true
         } else {
-          void this.baselines.follow()
+          // Before the new turn begins, so the revert is not taken for its work.
+          await this.baselines.resync()
         }
       } catch (e) {
         log("session.revert threw", e)
@@ -2368,6 +2422,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         this.pendingUserBackendID = undefined
         this.post({ type: "userMessageBackendID", id: targetID, backendID: mid })
       },
+      onTurnDiff: () => this.queueTurnDiff(ChatView.TURN_DIFF_ANNOUNCED_MS),
       onAssistantStart: (mid) => {
         this.turnActive = true
         // A new assistant turn means any deferred idle is moot — clear it
@@ -2817,7 +2872,7 @@ export class ChatView implements vscode.WebviewViewProvider {
    * this turns away a click that got through.
    */
   private undoHeld(): boolean {
-    if (!this.turnActive) return false
+    if (!this.agentWorking) return false
     vscode.window.setStatusBarMessage("OpenCode Panel: Undo is available when opencode finishes.", 4000)
     return true
   }
@@ -2915,24 +2970,44 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.reviewFilesTimer = undefined
     this.postReviewFiles()
     // The before-copies are whole files; they go to disk once typing pauses.
-    this.baselineSaveTimer ??= setTimeout(() => this.saveBaselines(), ChatView.BASELINE_SAVE_DEBOUNCE_MS)
+    this.queueBaselineSave()
   }
 
   private postReviewFiles() {
-    this.post({ type: "reviewFiles", files: this.baselines.rows(), tracked: this.baselines.paths(), undoWaits: this.turnActive })
+    this.post({ type: "reviewFiles", files: this.baselines.rows(), tracked: this.baselines.paths(), undoWaits: this.agentWorking })
     // Here, and not on every change to the review: the count costs what the
     // card's rows cost, and is worked out with them.
     this.editorNavigation?.refresh()
   }
 
   private baselineSaveTimer?: ReturnType<typeof setTimeout>
+  /** The writes of before-copies so far, one after another so an older one cannot land last. */
+  private baselineSaving: Promise<void> = Promise.resolve()
   private static readonly BASELINE_SAVE_DEBOUNCE_MS = 400
+
+  private queueBaselineSave() {
+    this.baselineSaveTimer ??= setTimeout(() => this.saveBaselines(), ChatView.BASELINE_SAVE_DEBOUNCE_MS)
+  }
 
   private saveBaselines() {
     if (!this.baselineSaveTimer) return
     clearTimeout(this.baselineSaveTimer)
     this.baselineSaveTimer = undefined
-    if (this.baselineConversation) void this.baselineFile.save(this.baselineConversation, this.baselines.list())
+    const conversation = this.baselineConversation
+    if (!conversation) return
+    const review = { entries: this.baselines.list(), ...(this.unreadTurn ? { turn: this.unreadTurn } : {}) }
+    this.baselineSaving = this.baselineSaving.then(() => this.baselineFile.save(conversation, review))
+  }
+
+  /** A turn begins with this user message: until its end has been read, the review owes it a read. */
+  private startReviewTurn(userMessageID: string) {
+    this.baselines.startTurn()
+    this.unreadTurn = userMessageID
+    this.queueBaselineSave()
+  }
+
+  private lastUserMessageID(): string | undefined {
+    return this.messages.findLast((message) => message.role === "user")?.id
   }
 
   /** Brings the active conversation's before-copies in, after writing out the ones held. */
@@ -2947,10 +3022,60 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.flushReviewFiles()
     this.saveBaselines()
     const load = ++this.baselineLoads
-    const entries = id ? await this.baselineFile.load(id) : []
+    const stored = id ? await this.baselineFile.load(id) : { entries: [] }
     if (load !== this.baselineLoads) return
     this.baselineConversation = id
-    this.baselines.load(entries)
+    this.unreadTurn = stored.turn !== undefined && stored.turn === this.lastUserMessageID() ? stored.turn : undefined
+    this.baselines.load(stored.entries)
+    if (this.unreadTurn) {
+      void this.catchUpTurn(this.unreadTurn)
+      return
+    }
+    // Between turns nothing but the user changes the files, and the review
+    // was not looking while another conversation, or no window, was shown.
+    await this.baselines.resync()
+  }
+
+  /**
+   * Reads again a turn the review stopped following: the window was reloaded,
+   * or another chat shown, while the agent worked. What the files hold beyond
+   * the review's last look is then the agent's. The agent may be working
+   * still, out of the panel's sight; the turn is read until it ends, and
+   * Undo waits as it does during any turn.
+   */
+  private async catchUpTurn(turn: string) {
+    const run = ++this.turnDiffEpoch
+    const conversation = this.manager.getActiveID()
+    const owed = () => run === this.turnDiffEpoch && this.unreadTurn === turn && this.manager.getActiveID() === conversation && !this.turnActive
+    try {
+      const backend = await this.servers.ensure()
+      let wasWorking = false
+      while (owed()) {
+        const sessionID = this.sessionID
+        const statuses = sessionID ? ((await backend.api.session.status()).data as Record<string, { type?: string } | undefined> | undefined) : undefined
+        if (!owed()) return
+        const status = sessionID ? statuses?.[sessionID] : undefined
+        const working = status !== undefined && status.type !== "idle"
+        if (working !== this.turnOutOfSight) {
+          this.turnOutOfSight = working
+          this.agentWorkingChanged()
+        }
+        // A 1.x server works out the last step's diff after it reports idle.
+        if (wasWorking && !working) await delay(ChatView.TURN_DIFF_SETTLE_MS)
+        if (!owed()) return
+        if (!working) this.turnDiffClosing = turn
+        await this.readTurnDiff()
+        if (!working) return
+        wasWorking = true
+        await delay(ChatView.TURN_CATCH_UP_POLL_MS)
+      }
+    } catch (e) {
+      log("review: reading an interrupted turn again failed", e)
+      if (owed() && this.turnOutOfSight) {
+        this.turnOutOfSight = false
+        this.agentWorkingChanged()
+      }
+    }
   }
 
   /**
@@ -2974,15 +3099,37 @@ export class ChatView implements vscode.WebviewViewProvider {
   private turnDiffSettleTimer?: ReturnType<typeof setTimeout>
   private turnDiffRunning = false
   private turnDiffWanted = false
+  /** The turn the next read of the diff finishes: one made once the turn has ended and the server has had its time. */
+  private turnDiffClosing?: string
+  /**
+   * Raised when the reads owed so far are called off (a revert, another chat)
+   * and when an interrupted turn is taken up again: a read under way then
+   * lets its answer go, and an older taking-up stops.
+   */
+  private turnDiffEpoch = 0
   private static readonly TURN_DIFF_DEBOUNCE_MS = 150
+  private static readonly TURN_DIFF_ANNOUNCED_MS = 20
   private static readonly TURN_DIFF_SETTLE_MS = 900
+  private static readonly TURN_CATCH_UP_POLL_MS = 2000
 
-  /** Reads the running turn's diff soon; steps that end close together share one read. */
-  private queueTurnDiff() {
+  /**
+   * Reads the running turn's diff soon; steps that end close together share
+   * one read. A server that announces the diff is read at once, one that
+   * does not after the time it was seen to need.
+   */
+  private queueTurnDiff(delay = ChatView.TURN_DIFF_DEBOUNCE_MS) {
     this.turnDiffTimer ??= setTimeout(() => {
       this.turnDiffTimer = undefined
       void this.readTurnDiff()
-    }, ChatView.TURN_DIFF_DEBOUNCE_MS)
+    }, delay)
+  }
+
+  private stopTurnDiffReads() {
+    for (const timer of [this.turnDiffTimer, this.turnDiffSettleTimer]) if (timer) clearTimeout(timer)
+    this.turnDiffTimer = undefined
+    this.turnDiffSettleTimer = undefined
+    this.turnDiffClosing = undefined
+    this.turnDiffEpoch++
   }
 
   /**
@@ -2995,6 +3142,10 @@ export class ChatView implements vscode.WebviewViewProvider {
       return
     }
     this.turnDiffRunning = true
+    const closing = this.turnDiffClosing
+    this.turnDiffClosing = undefined
+    const epoch = this.turnDiffEpoch
+    let read = false
     try {
       const backend = this.servers.currentBackend()
       const sessionID = this.sessionID
@@ -3002,7 +3153,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       const turn = this.messages.findLast((message) => message.role === "user")?.backendID
       if (!backend || !sessionID || !turn) return
       const res = await backend.api.session.diff(sessionID, turn)
-      if (this.sessionID !== sessionID || this.manager.getActiveID() !== conversation) return
+      if (epoch !== this.turnDiffEpoch || this.sessionID !== sessionID || this.manager.getActiveID() !== conversation) return
       if (!res.data) {
         log("review: the turn's diff could not be read", res.error)
         return
@@ -3024,10 +3175,15 @@ export class ChatView implements vscode.WebviewViewProvider {
       // A file the agent changed back to what it was leaves the diff.
       await this.baselines.follow()
       if ((await this.baselines.seed(targets)).length) this.settleTrackedToolResults()
+      read = this.manager.getActiveID() === conversation
     } catch (e) {
       log("review: reading the turn's diff failed", e)
     } finally {
       this.turnDiffRunning = false
+      if (read && closing !== undefined && closing === this.unreadTurn && !this.agentWorking) {
+        this.unreadTurn = undefined
+        this.queueBaselineSave()
+      }
       if (this.turnDiffWanted) {
         this.turnDiffWanted = false
         this.queueTurnDiff()

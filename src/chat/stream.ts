@@ -76,6 +76,13 @@ export type StreamHandlers = {
   onReady?: () => void
   /** Fired when a new user message is observed for this session. */
   onUserMessage?: (messageID: string) => void
+  /**
+   * Fired each time the server says it has worked out what a turn changed in
+   * the working tree. A 1.x server keeps that diff on the turn's user message
+   * and announces it after every step that changed files, and once more after
+   * the turn has ended.
+   */
+  onTurnDiff?: () => void
   /** Fired when a new assistant message appears for this session. */
   onAssistantStart?: (messageID: string) => void
   /** Fired once when an assistant message is flagged as opencode's compaction summary. */
@@ -751,6 +758,7 @@ export function subscribeSession(
         seenUserMessages.add(uid)
         handlers.onUserMessage?.(uid)
       }
+      if (Array.isArray(info.summary?.diffs)) handlers.onTurnDiff?.()
       return
     }
     if (info.role !== "assistant") return

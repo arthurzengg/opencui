@@ -36,7 +36,10 @@ export type BuiltinRunnerDeps = {
   getReviewHunks: () => Record<string, ReviewHunkState>
   clearReviewHunks: () => void
   /** The server put files back (or forward again); the before-copy review reads them anew. */
-  filesReverted: () => void
+  /** `/undo` is about to take `tail` back: the review as it stands is kept with it, for `/redo`. */
+  reviewBeforeUndo: (tail: ChatMessage[]) => void
+  /** The server has rewritten files: a revert took turns back, or `/redo` brought `returned` back. */
+  filesReverted: (returned?: ChatMessage[]) => void
   /** Carries the files under review into a forked conversation. */
   forkReview: (conversationID: string) => Promise<void>
   saveActive: () => void
@@ -157,6 +160,8 @@ export class BuiltinRunners {
       return
     }
     const target = messages[idx]!
+    const tail = messages.slice(idx)
+    this.deps.reviewBeforeUndo(tail)
     try {
       const res = await backend.api.session.revert(sessionID, { messageID: target.backendID! })
       if (res.error) {
@@ -169,7 +174,7 @@ export class BuiltinRunners {
       return
     }
     this.deps.filesReverted()
-    this.deps.getRedoStack().push(messages.slice(idx))
+    this.deps.getRedoStack().push(tail)
     this.deps.setMessages(messages.slice(0, idx))
     this.deps.clearReviewHunks()
     this.deps.saveActive()
@@ -210,7 +215,7 @@ export class BuiltinRunners {
       redoStack.push(tail)
       return
     }
-    this.deps.filesReverted()
+    this.deps.filesReverted(tail)
     this.deps.setMessages([...this.deps.getMessages(), ...tail])
     this.deps.saveActive()
     this.deps.sendConversationState()
