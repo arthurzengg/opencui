@@ -627,6 +627,12 @@ export type Inbound =
   /** Keep or Undo a file the host reviews against its before-copy. */
   | { type: "reviewFile"; path: string; action: ReviewHunkState }
   /**
+   * Keep or Undo every file the host reviews, from the card's head. One
+   * request, so the host can work through them in order and answer for all
+   * of them at once (#822).
+   */
+  | { type: "reviewAllFiles"; action: ReviewHunkState }
+  /**
    * The colours the theme gives added and deleted lines in the gutter, read
    * from the webview's theme variables: the host draws the review's gutter
    * marks in them and has no way to read a theme itself (#821).

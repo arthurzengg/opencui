@@ -1643,6 +1643,9 @@ export class ChatView implements vscode.WebviewViewProvider {
       case "reviewFile":
         await this.handleReviewFile(msg.path, msg.action)
         return
+      case "reviewAllFiles":
+        await this.handleReviewAllFiles(msg.action)
+        return
       case "gutterColors": {
         const colors = gutterColors(msg)
         if (colors) this.editorMarks?.setGutterColors(colors)
@@ -2955,6 +2958,34 @@ export class ChatView implements vscode.WebviewViewProvider {
     } catch (e) {
       log(`review: could not show ${path} after undoing it`, e)
     }
+  }
+
+  /**
+   * Keep or Undo of every file under review, from the card's head (#822).
+   * The files are settled one after another and none is shown: a turn can
+   * change hundreds. A file in no editor is not opened for it either. One
+   * that cannot be undone does not stop the rest, and all of those are named
+   * in one warning.
+   */
+  private async handleReviewAllFiles(action: ReviewHunkState) {
+    if (action === "rejected" && this.undoHeld()) return
+    const left: string[] = []
+    for (const entry of this.baselines.pendingEntries()) {
+      if (action === "accepted") {
+        await this.baselines.keep(entry.path)
+        continue
+      }
+      const outcome = await this.baselines.undo(entry.path, true).catch((e) => {
+        log(`review: undoing ${entry.path} failed`, e)
+        return "moved" as const
+      })
+      if (outcome === "moved") left.push(entry.path)
+    }
+    if (!left.length) return
+    const more = left.length > 3 ? ` and ${left.length - 3} more` : ""
+    vscode.window.showWarningMessage(
+      `OpenCode Panel: couldn't undo the changes in ${left.slice(0, 3).join(", ")}${more}. They were left as they are, in the review list; a file that changed since the panel last read it is not written to.`,
+    )
   }
 
   private reviewFilesTimer?: ReturnType<typeof setTimeout>

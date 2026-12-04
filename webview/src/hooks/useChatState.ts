@@ -679,6 +679,9 @@ export function useChatState() {
     reviewFile(path: string, action: ReviewHunkState) {
       vscode.post({ type: "reviewFile", path, action })
     },
+    reviewAllFiles(action: ReviewHunkState) {
+      vscode.post({ type: "reviewAllFiles", action })
+    },
     setAgent(name?: string) {
       vscode.post({ type: "setAgent", name })
     },
