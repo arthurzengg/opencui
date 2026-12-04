@@ -61,7 +61,7 @@ import { ReviewBaselines, type ReviewEntry } from "../review/baselines"
 import { BeforeDocuments, reviewedFile } from "../review/before-documents"
 import { DocumentChanges } from "../review/document-changes"
 import type { EditorChange } from "../review/editor-changes"
-import { EditorMarks } from "../review/editor-marks"
+import { EditorMarks, gutterColors } from "../review/editor-marks"
 import { EditorNavigation, nothingToReview } from "../review/editor-navigation"
 import { EditorRows } from "../review/editor-rows"
 import { BaselineFile } from "../review/baseline-file"
@@ -1643,6 +1643,11 @@ export class ChatView implements vscode.WebviewViewProvider {
       case "reviewFile":
         await this.handleReviewFile(msg.path, msg.action)
         return
+      case "gutterColors": {
+        const colors = gutterColors(msg)
+        if (colors) this.editorMarks?.setGutterColors(colors)
+        return
+      }
       case "setAgent":
         // prefs.onChange re-posts selection + catalog, which is the echo the
         // picker's optimistic chip waits on.

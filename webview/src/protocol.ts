@@ -627,6 +627,12 @@ export type Inbound =
   /** Keep or Undo a file the host reviews against its before-copy. */
   | { type: "reviewFile"; path: string; action: ReviewHunkState }
   /**
+   * The colours the theme gives added and deleted lines in the gutter, read
+   * from the webview's theme variables: the host draws the review's gutter
+   * marks in them and has no way to read a theme itself (#821).
+   */
+  | { type: "gutterColors"; added: string; removed: string }
+  /**
    * Direct agent selection from the picker's Agent chips. Undefined name
    * means "reset to the opencode default agent".
    */

@@ -2671,4 +2671,18 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     await until(() => rows()?.files.length === 1)
     expect(server.turnDiffQueries.at(-1)).toMatchObject({ messageID: announced.sent.id })
   })
+
+  it("makes the gutter marks in the colours the webview read from the theme (#821)", async () => {
+    const icons = () =>
+      vi.mocked(vscode.window.createTextEditorDecorationType).mock.calls.flatMap(([options]) => (options.gutterIconPath ? [Buffer.from(String(options.gutterIconPath).split("base64,")[1]!, "base64").toString()] : []))
+    await harness.send({ type: "mounted" })
+    const made = icons().length
+    await harness.send({ type: "gutterColors", added: "#2ea043", removed: "#f85149" })
+    expect(icons().slice(made).join("")).toContain('fill="#2ea043"')
+    expect(icons().slice(made).join("")).toContain('fill="#f85149"')
+    // What is no colour never reaches an icon.
+    const then = icons().length
+    await harness.send({ type: "gutterColors", added: '#2ea043"/><script>', removed: "#f85149" })
+    expect(icons().length).toBe(then)
+  })
 })
