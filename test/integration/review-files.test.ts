@@ -4,6 +4,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import * as vscode from "vscode"
 import { ReviewBaselines } from "../../src/review/baselines"
+import { TypedChanges } from "../../src/review/typed-changes"
 import { workspaceFiles } from "../../src/review/workspace-files"
 
 // The review writes users' files through this adapter (#809), and only a real
@@ -129,13 +130,13 @@ suite("Review file access in a real editor", () => {
     assert.strictEqual(fs.readFileSync(at("closed.txt"), "utf8"), "before\n")
   })
 
-  // How the chat view tells the agent's writes from the user's typing while
-  // a turn runs. Neither fact is documented, so both are pinned here.
+  // How the chat view tells an edit made in an editor from a write that
+  // reached the document from the disk (the agent's, while a turn runs). The
+  // editor's events are heard by the TypedChanges the view itself uses.
   suite("what a change says about who made it", () => {
     // A document outside the workspace is not reloaded promptly, so these
     // files live inside it.
     const inside = path.join(vscode.workspace.workspaceFolders![0]!.uri.fsPath, ".review-tmp")
-    const nextStep = () => new Promise((resolve) => setTimeout(resolve, 0))
 
     suiteSetup(() => fs.mkdirSync(inside, { recursive: true }))
     suiteTeardown(async () => {
@@ -143,32 +144,42 @@ suite("Review file access in a real editor", () => {
       fs.rmSync(inside, { recursive: true, force: true })
     })
 
+    /** The first change `act` makes to a fresh file's document, as the view takes it. */
     async function changed(name: string, act: (doc: vscode.TextDocument) => unknown) {
       fs.writeFileSync(path.join(inside, name), "before\n")
       const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(inside, name)))
       await vscode.window.showTextDocument(doc)
-      const seen = new Promise<{ announced: boolean; aStepLater: boolean; reason: vscode.TextDocumentChangeReason | undefined }>((resolve) => {
-        const listener = vscode.workspace.onDidChangeTextDocument(async (event) => {
-          if (event.document !== doc || !event.contentChanges.length) return
-          listener.dispose()
-          const announced = event.document.isDirty
-          await nextStep()
-          resolve({ announced, aStepLater: event.document.isDirty, reason: event.reason })
+      const uri = doc.uri.toString()
+      const typedChanges = new TypedChanges()
+      const seen = new Promise<{ typed: boolean; reason: vscode.TextDocumentChangeReason | undefined }>((resolve) => {
+        const listener = vscode.workspace.onDidChangeTextDocument((event) => {
+          if (event.document !== doc) return
+          if (!event.contentChanges.length) {
+            if (event.document.isDirty) typedChanges.turnedUnsaved(uri)
+            return
+          }
+          typedChanges.changed(uri, event.reason !== undefined || event.document.isDirty, (typed) => {
+            listener.dispose()
+            resolve({ typed, reason: event.reason })
+          })
         })
       })
       await act(doc)
       return seen
     }
 
-    test("a document rewritten from disk stays clean", async function () {
+    test("a document rewritten from disk is not taken for an edit", async function () {
       this.timeout(30_000)
       const seen = await changed("agent.txt", (doc) => fs.writeFileSync(doc.uri.fsPath, "after, written by another program\n"))
-      assert.deepStrictEqual(seen, { announced: false, aStepLater: false, reason: undefined })
+      assert.deepStrictEqual(seen, { typed: false, reason: undefined })
     })
 
-    test("a typed edit is dirty one step after it is announced, not before", async () => {
+    // Its document is still saved when the edit is announced. The editor says
+    // it turned unsaved in an event of its own, and not always within one
+    // step of the event loop, which this test once counted on (#826).
+    test("a typed edit is taken for one", async () => {
       const seen = await changed("user.txt", () => vscode.commands.executeCommand("type", { text: "typed " }))
-      assert.deepStrictEqual(seen, { announced: false, aStepLater: true, reason: undefined })
+      assert.deepStrictEqual(seen, { typed: true, reason: undefined })
     })
 
     test("an undo names its reason", async () => {
@@ -184,7 +195,7 @@ suite("Review file access in a real editor", () => {
         await vscode.commands.executeCommand("undo")
         assert.strictEqual(await undone, vscode.TextDocumentChangeReason.Undo)
       })
-      assert.strictEqual(seen.aStepLater, true)
+      assert.strictEqual(seen.typed, true)
     })
   })
 })

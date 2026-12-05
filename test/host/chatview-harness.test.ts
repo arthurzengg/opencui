@@ -12,6 +12,7 @@ import {
 import { getOutputChannel } from "../../src/output"
 import { editorChanges } from "../../src/review/editor-changes"
 import { UNDO_CHANGE } from "../../src/review/editor-rows"
+import { UNSAVED_WAIT_MS } from "../../src/review/typed-changes"
 import { PERMISSION_RULES_KEY } from "../../src/chat/permission-rules"
 import type { PermissionRuleInfo } from "../../src/protocol"
 import { AgentTaskStore } from "../../src/agents/task-store"
@@ -2442,25 +2443,49 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining("created.txt"))
   })
 
-  // What a change says about who made it is measured in a real editor
-  // (test/integration/review-files.test.ts): typing marks the document dirty
-  // one step after the change is announced, a rewrite from disk never does.
+  // What a change says about who made it is seen in a real editor
+  // (test/integration/review-files.test.ts): a document typed in turns
+  // unsaved, which the editor says in an event of its own after the one that
+  // announces the change; a document rewritten from disk stays saved; an undo
+  // names its reason.
   it("takes typing during a turn for the user's and a rewrite from disk for the agent's", async () => {
     await runToFirstStep()
     const announce = vi.mocked(vscode.workspace.onDidChangeTextDocument).mock.calls.at(-1)![0] as (event: unknown) => void
     const after = turn.after["src/sample.ts"]!.text
     const sample = () => rows()!.files.find((file) => file.path === "src/sample.ts")
-    const change = (text: string, inserted: string, dirtyAStepLater: boolean) => {
-      const document = { uri: vscode.Uri.file("/ws/src/sample.ts"), isDirty: false, getText: () => text }
+    // The file reads as its document does throughout, as a saved one's does:
+    // a read of the turn's diff looks at the file.
+    const onDiskToo = (text: string) => files.set("file:///ws/src/sample.ts", new TextEncoder().encode(text))
+    const UNDO = 1 satisfies vscode.TextDocumentChangeReason
+    type Told = "typed in a saved document" | "typed in an unsaved one" | "undone" | "from the disk"
+    const change = async (text: string, edit: { rangeOffset: number; rangeLength: number; text: string }, told: Told) => {
+      const document = { uri: vscode.Uri.file("/ws/src/sample.ts"), isDirty: told === "typed in an unsaved one", getText: () => text }
       const posts = harness.posted.length
-      announce({ document, reason: undefined, contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: inserted }] })
-      document.isDirty = dirtyAStepLater
-      return until(() => harness.posted.slice(posts).some((m) => m.type === "reviewFiles"))
+      onDiskToo(text)
+      announce({ document, reason: told === "undone" ? UNDO : undefined, contentChanges: [edit] })
+      if (told === "typed in a saved document" || told === "from the disk") {
+        // What the editor says next, later than the one step of the event
+        // loop the view once waited (#826): the document turned unsaved, or,
+        // as at the end of a revert, that it is saved.
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        announce({ document: { ...document, isDirty: told !== "from the disk" }, reason: undefined, contentChanges: [] })
+      }
+      await until(() => harness.posted.slice(posts).some((m) => m.type === "reviewFiles"))
     }
+    const mine = { rangeOffset: 0, rangeLength: 0, text: "// mine\n" }
+    const more = { rangeOffset: 0, rangeLength: 0, text: "// more\n" }
 
-    await change(`// mine\n${after}`, "// mine\n", true)
+    await change(`// mine\n${after}`, mine, "typed in a saved document")
     expect(sample()).toMatchObject({ additions: 2, deletions: 3 })
-    await change(`// agent\n// mine\n${after}`, "// agent\n", false)
+    await change(`// more\n// mine\n${after}`, more, "typed in an unsaved one")
+    expect(sample()).toMatchObject({ additions: 2, deletions: 3 })
+    // Undone back to the saved text, the document is saved again; the lines
+    // gone are still the user's doing and no removal of the agent's.
+    await change(after, { rangeOffset: 0, rangeLength: more.text.length + mine.text.length, text: "" }, "undone")
+    expect(sample()).toMatchObject({ additions: 2, deletions: 3 })
+    await change(`// mine\n${after}`, mine, "typed in a saved document")
+    expect(sample()).toMatchObject({ additions: 2, deletions: 3 })
+    await change(`// agent\n// mine\n${after}`, { rangeOffset: 0, rangeLength: 0, text: "// agent\n" }, "from the disk")
     expect(sample()).toMatchObject({ additions: 3, deletions: 3 })
     // Between turns a rewrite from disk is a revert's, or the user's from
     // outside the editor (#818). This one put the two removed lines back and
@@ -2468,11 +2493,19 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     // change of the agent's. Typed, the lines put back would leave the removal
     // standing; written by the agent, the new line would count.
     await endTurn()
+    // The turn's last read of its diff is over; that read takes a file that
+    // reads differently for the agent's doing.
+    const stored = () => {
+      const key = [...files.keys()].find((name) => name.startsWith("file:///storage/review/"))
+      return key ? (JSON.parse(new TextDecoder().decode(files.get(key)!)) as { turn?: string }) : undefined
+    }
+    await until(() => stored() !== undefined && stored()!.turn === undefined, 6000)
     const held = `// agent\n// mine\n${after}`
     const seam = held.indexOf("\n}\n\nexport function log") + 1
     const removed = "  // trailing helper\n  noop()\n"
-    const document = { uri: vscode.Uri.file("/ws/src/sample.ts"), isDirty: false, getText: () => `${held.slice(0, seam)}${removed}${held.slice(seam)}// pulled\n` }
-    const posts = harness.posted.length
+    const pulled = `${held.slice(0, seam)}${removed}${held.slice(seam)}// pulled\n`
+    const document = { uri: vscode.Uri.file("/ws/src/sample.ts"), isDirty: false, getText: () => pulled }
+    onDiskToo(pulled)
     announce({
       document,
       reason: undefined,
@@ -2481,8 +2514,32 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
         { rangeOffset: held.length, rangeLength: 0, text: "// pulled\n" },
       ],
     })
-    await until(() => harness.posted.slice(posts).some((m) => m.type === "reviewFiles"))
+    await until(() => sample()?.deletions === 1)
     expect(sample()).toMatchObject({ additions: 3, deletions: 1 })
+  })
+
+  // Who made a change is known a moment after it; what is drawn on the
+  // document is worked out again at once.
+  it("draws the marks and the rows again as soon as a document under review changes (#826)", async () => {
+    await runToFirstStep()
+    const announce = vi.mocked(vscode.workspace.onDidChangeTextDocument).mock.calls.at(-1)![0] as (event: unknown) => void
+    const rows = vi.fn()
+    vi.mocked(vscode.languages.registerCodeLensProvider).mock.calls.at(-1)![1].onDidChangeCodeLenses!(rows)
+    const text = `// agent\n${turn.after["src/sample.ts"]!.text}`
+    const document = { uri: vscode.Uri.file("/ws/src/sample.ts"), languageId: "typescript", version: 2, isDirty: false, lineCount: text.split("\n").length, getText: () => text }
+    const editor = { document, setDecorations: vi.fn() }
+    const window = vscode.window as unknown as { visibleTextEditors: unknown[] }
+    window.visibleTextEditors = [editor]
+    try {
+      announce({ document, reason: undefined, contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "// agent\n" }] })
+      expect(rows).toHaveBeenCalled()
+      // The marks are drawn a moment after they are asked for, and before the
+      // change is taken for anyone's.
+      await new Promise((resolve) => setTimeout(resolve, UNSAVED_WAIT_MS / 2))
+      expect(editor.setDecorations).toHaveBeenCalled()
+    } finally {
+      window.visibleTextEditors = []
+    }
   })
 
   it("keeps each conversation's before-copies on disk and brings them back with it", async () => {
