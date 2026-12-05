@@ -2121,6 +2121,16 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     expect(settled.every((m) => m.state === "accepted" && m.key.includes("src/sample.ts"))).toBe(true)
   })
 
+  // The other way round the card had no row for the file between the two
+  // messages, and the row was gone for a moment.
+  it("lists a file from its before-copy before it settles the tool results for it (#825)", async () => {
+    await runToFirstStep()
+    await until(() => harness.posted.some((m) => m.type === "reviewHunkState"))
+    const listed = harness.posted.findIndex((m) => m.type === "reviewFiles" && m.tracked.includes("src/sample.ts"))
+    expect(listed).toBeGreaterThanOrEqual(0)
+    expect(listed).toBeLessThan(harness.posted.findIndex((m) => m.type === "reviewHunkState"))
+  })
+
   it("Undo removes a created file and restores a deleted one; Keep settles a file where it stands", async () => {
     await runToFirstStep()
     await endTurn()

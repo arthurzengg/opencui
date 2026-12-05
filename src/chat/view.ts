@@ -3122,6 +3122,10 @@ export class ChatView implements vscode.WebviewViewProvider {
   private settleTrackedToolResults() {
     const tracked = this.baselines.paths()
     if (!tracked.length) return
+    // The files' own rows first: told only that the tool results are settled,
+    // the card has no row for a file until the list of files arrives, and the
+    // row is gone for a moment (#825).
+    this.flushReviewFiles()
     for (const change of turnChanges(this.messages)) {
       if (!tracked.some((held) => samePath(held, change.path))) continue
       for (const hunk of splitReviewDiff(change.patch).hunks) {
