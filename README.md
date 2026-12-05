@@ -7,12 +7,6 @@
 
 <table>
 <tr>
-<td colspan="2" align="center">
-  <img src="media/screenshots/editor-review.gif" alt="Reviewing opencode's changes in the editor" width="720"><br>
-  <sub><b>Review changes in the editor</b></sub>
-</td>
-</tr>
-<tr>
 <td width="50%" align="center">
   <img src="media/screenshots/panel-overview.gif" alt="Panel overview" width="340"><br>
   <sub><b>Chat panel</b></sub>
@@ -24,8 +18,8 @@
 </tr>
 <tr>
 <td align="center">
-  <img src="media/screenshots/chat-history.gif" alt="Chat history" width="340"><br>
-  <sub><b>Per-workspace chat history</b></sub>
+  <img src="media/screenshots/editor-review.gif" alt="Reviewing opencode's changes in the editor" width="340"><br>
+  <sub><b>Review changes in the editor</b></sub>
 </td>
 <td align="center">
   <img src="media/screenshots/slash-commands.gif" alt="Slash-command picker" width="340"><br>
