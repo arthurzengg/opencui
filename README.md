@@ -18,8 +18,8 @@
 </tr>
 <tr>
 <td align="center">
-  <img src="media/screenshots/chat-history.gif" alt="Chat history" width="340"><br>
-  <sub><b>Per-workspace chat history</b></sub>
+  <img src="media/screenshots/editor-review.gif" alt="Reviewing opencode's changes in the editor" width="340"><br>
+  <sub><b>Review changes in the editor</b></sub>
 </td>
 <td align="center">
   <img src="media/screenshots/slash-commands.gif" alt="Slash-command picker" width="340"><br>

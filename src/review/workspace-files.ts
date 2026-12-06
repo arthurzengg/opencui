@@ -8,25 +8,35 @@ const decoder = new TextDecoder("utf-8", { fatal: true })
 
 /**
  * The review's file access through VS Code. A document with unsaved edits
- * stands for its file, so they count, and every write goes through the
- * document and lands in the editor's undo history.
+ * stands for its file, so they count. A file is rewritten through its
+ * document, so the write lands in the editor's undo history; only a file in
+ * no editor, undone as one of many, is written on disk.
  */
 export function workspaceFiles(): ReviewFiles {
   const openDocument = (uri: string) => vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === uri)
+  const read: ReviewFiles["read"] = async (uri) => {
+    const doc = openDocument(uri)
+    if (doc?.isDirty) return doc.getText()
+    // A saved document is read from the disk: after the agent or a revert
+    // wrote the file its editor shows the old text for a moment longer, and
+    // a deleted file's tab keeps its text.
+    try {
+      return decoder.decode(await vscode.workspace.fs.readFile(vscode.Uri.parse(uri, true)))
+    } catch (e) {
+      return e instanceof vscode.FileSystemError && e.code === "FileNotFound" ? null : undefined
+    }
+  }
   return {
-    async read(uri) {
-      const doc = openDocument(uri)
-      if (doc?.isDirty) return doc.getText()
-      // A saved document is read from the disk: after the agent or a revert
-      // wrote the file its editor shows the old text for a moment longer, and
-      // a deleted file's tab keeps its text.
-      try {
-        return decoder.decode(await vscode.workspace.fs.readFile(vscode.Uri.parse(uri, true)))
-      } catch (e) {
-        return e instanceof vscode.FileSystemError && e.code === "FileNotFound" ? null : undefined
+    read,
+    async rewrite(uri, from, to, quiet) {
+      // One of many, and in no editor: written where it lies. A document
+      // opened for it would be unsaved for a moment, and VS Code puts a file
+      // it finds unsaved outside any editor into a tab (#822).
+      if (quiet && !openDocument(uri)) {
+        if ((await read(uri)) !== from) return false
+        await vscode.workspace.fs.writeFile(vscode.Uri.parse(uri, true), new TextEncoder().encode(to))
+        return true
       }
-    },
-    async rewrite(uri, from, to) {
       const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(uri, true))
       if (doc.getText() !== from) return false
       const edit = new vscode.WorkspaceEdit()

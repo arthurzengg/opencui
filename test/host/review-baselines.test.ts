@@ -354,6 +354,59 @@ describe("files under review against their before-copy (#809)", () => {
     })
   })
 
+  // Undo edits a file through its document, and VS Code holds 50 documents
+  // open for an extension: with 303 files undone at once some fifty were
+  // written and the rest refused (seen in a real window on 1.143.1).
+  it("writes one file at a time however many are undone at once (#822)", async () => {
+    const { review, access, files } = reviewOf(edits)
+    await review.seed(targets(edits))
+    let writing = 0
+    let most = 0
+    const counted = <Args extends unknown[], Result>(write: (...args: Args) => Promise<Result>) => async (...args: Args) => {
+      most = Math.max(most, ++writing)
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      writing--
+      return write(...args)
+    }
+    Object.assign(access, { rewrite: counted(access.rewrite), create: counted(access.create), remove: counted(access.remove) })
+    const pending = review.rows().map((row) => row.path)
+    // A Keep asked for while its file is being undone waits too: it would
+    // settle the file at the text the Undo is taking away.
+    const asked = [...pending.map((path) => review.undo(path)), review.keep(sample)]
+    expect(await Promise.all(asked)).toEqual([...pending.map(() => "done"), undefined])
+    expect(most).toBe(1)
+    for (const path of pending) expect(files.get(uriOf(path)) ?? null, path).toBe(edits.before[path]?.text ?? null)
+    expect(review.beforeOf(uriOf(sample))).toBe(edits.before[sample]!.text)
+  })
+
+  it("has a file written quietly only when it is undone as one of many (#822)", async () => {
+    const { review, access } = reviewOf(edits)
+    await review.seed(targets(edits))
+    const quiet: Array<boolean | undefined> = []
+    const rewrite = access.rewrite
+    access.rewrite = (uri, from, to, flag) => {
+      quiet.push(flag)
+      return rewrite(uri, from, to)
+    }
+    await review.undo(sample, true)
+    await review.undo("notes.md")
+    expect(quiet).toEqual([true, false])
+  })
+
+  it("goes on to the next Undo after one that failed outright (#822)", async () => {
+    const { review, access, files } = reviewOf(edits)
+    await review.seed(targets(edits))
+    const rewrite = access.rewrite
+    access.rewrite = async (uri, from, to) => {
+      if (uri === uriOf(sample)) throw new Error("Document has been closed")
+      return rewrite(uri, from, to)
+    }
+    const [failed, next] = await Promise.allSettled([review.undo(sample), review.undo("notes.md")])
+    expect(failed.status).toBe("rejected")
+    expect(next).toEqual({ status: "fulfilled", value: "done" })
+    expect(files.get(uriOf("notes.md"))).toBe(edits.before["notes.md"]!.text)
+  })
+
   // The recorded file has two changes: a line rewritten as two, and two
   // lines removed further down. Each is named the way an editor drew it.
   describe("one change at a time (#814)", () => {
@@ -383,6 +436,17 @@ describe("files under review against their before-copy (#809)", () => {
       expect(await review.undoChange(uri, rewrite)).toBe("done")
       expect(files.get(uri)).toBe(before)
       expect(review.rows()).toEqual([])
+    })
+
+    // Two rows clicked one after the other, and a third click on a row that
+    // the first two have since settled.
+    it("settles changes asked for at once in the order they were asked for (#822)", async () => {
+      const { review, files } = reviewOf(edits)
+      await review.seed(only(sample))
+      const asked = [review.undoChange(uri, removal), review.undoChange(uri, rewrite), review.keepChange(uri, rewrite)]
+      expect(await Promise.all(asked)).toEqual(["done", "done", undefined])
+      expect(files.get(uri)).toBe(before)
+      expect(review.beforeOf(uri)).toBe(before)
     })
 
     it("writes nothing for a change that is no longer there", async () => {

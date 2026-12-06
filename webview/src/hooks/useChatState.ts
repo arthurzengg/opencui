@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef } from "react"
+import { reportGutterColors } from "../gutter-colors"
 import { vscode } from "../vscode"
 import { createDeltaCoalescer } from "../delta-coalescer"
 import type {
@@ -572,7 +573,11 @@ export function useChatState() {
       coalescer.enqueue(msg as Action)
     })
     vscode.post({ type: "mounted" })
-    return off
+    const stopColors = reportGutterColors((colors) => vscode.post({ type: "gutterColors", ...colors }))
+    return () => {
+      off()
+      stopColors()
+    }
   }, [])
 
   // Identity-stable API: everything captured below is render-stable (the
@@ -673,6 +678,9 @@ export function useChatState() {
     },
     reviewFile(path: string, action: ReviewHunkState) {
       vscode.post({ type: "reviewFile", path, action })
+    },
+    reviewAllFiles(action: ReviewHunkState) {
+      vscode.post({ type: "reviewAllFiles", action })
     },
     setAgent(name?: string) {
       vscode.post({ type: "setAgent", name })

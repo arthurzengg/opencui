@@ -48,6 +48,7 @@ export default function App() {
     editMessage,
     reviewAllInChange,
     reviewFile,
+    reviewAllFiles,
     searchFiles,
     listDir,
     attachFile,
@@ -491,6 +492,7 @@ export default function App() {
           tracked={state.reviewTracked}
           undoWaits={state.reviewUndoWaits}
           onReviewFile={reviewFile}
+          onReviewAllFiles={reviewAllFiles}
           onSelectPath={openReviewFile}
           onOpenReviewChange={openReviewChangeDebounced}
           onReviewAllInChange={reviewAllInChange}

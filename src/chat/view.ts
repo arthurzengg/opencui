@@ -61,10 +61,11 @@ import { ReviewBaselines, type ReviewEntry } from "../review/baselines"
 import { BeforeDocuments, reviewedFile } from "../review/before-documents"
 import { DocumentChanges } from "../review/document-changes"
 import type { EditorChange } from "../review/editor-changes"
-import { EditorMarks } from "../review/editor-marks"
+import { EditorMarks, gutterColors } from "../review/editor-marks"
 import { EditorNavigation, nothingToReview } from "../review/editor-navigation"
 import { EditorRows } from "../review/editor-rows"
 import { BaselineFile } from "../review/baseline-file"
+import { TypedChanges } from "../review/typed-changes"
 import { workspaceFiles } from "../review/workspace-files"
 import { attachableConversationIDs, buildPrompt, readMentions, readConversationMentions, parseMention } from "./prompt-builder"
 import { buildManifest } from "../workspace-context/manifest"
@@ -176,6 +177,8 @@ export class ChatView implements vscode.WebviewViewProvider {
   private unreadTurn?: string
   /** What the review held when `/undo` took a tail of the conversation back, for `/redo` to bring back with it. */
   private undoneReview = new WeakMap<ChatMessage[], ReviewEntry[]>()
+  /** Tells the user's edits to a file under review from the writes that reach its document from the disk (#826). */
+  private readonly typedChanges = new TypedChanges()
   /** The pending changes of `baselines`, drawn in the open editors (#811). */
   private editorMarks?: EditorMarks
   /** The Keep / Undo row above each of them (#814). */
@@ -285,10 +288,12 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.baselineFile = new BaselineFile(context.storageUri ?? context.globalStorageUri)
     this.baselines = new ReviewBaselines(workspaceFiles(), () => {
       this.queueReviewFiles()
-      this.editorMarks?.refresh()
-      this.editorRows?.refresh()
+      this.redrawEditors()
       this.beforeDocuments?.refresh()
     })
+    // Once, with the before-copies it feeds, and not with each webview: a
+    // second listener would have every change settle the one before it.
+    context.subscriptions.push(vscode.workspace.onDidChangeTextDocument((event) => this.documentChanged(event)))
     this.subagentDispatch = new SubagentDispatch({
       taskStore: this.taskStore,
       getSessionID: () => this.sessionID,
@@ -501,23 +506,6 @@ export class ChatView implements vscode.WebviewViewProvider {
       { files: () => this.baselines.pendingEntries(), changeCount: () => this.baselines.changeCount(), undoWaits: () => this.agentWorking },
       this.beforeDocuments,
     )
-    vscode.workspace.onDidChangeTextDocument((event) => {
-      if (!event.contentChanges.length) return
-      const uri = event.document.uri.toString()
-      if (!this.baselines.tracks(uri)) return
-      const text = event.document.getText()
-      const changes = event.contentChanges.map((change) => ({ offset: change.rangeOffset, length: change.rangeLength, text: change.text }))
-      // A document rewritten from disk stays clean; one the user typed in is
-      // marked dirty, but only a step after the change is announced, and an
-      // undo back to the saved text is clean too yet names its reason (all
-      // measured in a real editor, see review-files.test.ts). So every change
-      // waits that one step, which also keeps them in order. While the agent
-      // works a rewrite from disk is its doing; at any other time it is a
-      // revert's, or the user's own from outside the editor.
-      const quiet = event.reason === undefined && !event.document.isDirty
-      const writer = this.agentWorking ? "agent" : "disk"
-      setTimeout(() => this.baselines.documentChanged(uri, text, changes, quiet && !event.document.isDirty ? writer : "typed"), 0)
-    }, null, this.context.subscriptions)
     vscode.window.onDidChangeTextEditorSelection(
       () => this.pushContext(),
       null,
@@ -1643,6 +1631,14 @@ export class ChatView implements vscode.WebviewViewProvider {
       case "reviewFile":
         await this.handleReviewFile(msg.path, msg.action)
         return
+      case "reviewAllFiles":
+        await this.handleReviewAllFiles(msg.action)
+        return
+      case "gutterColors": {
+        const colors = gutterColors(msg)
+        if (colors) this.editorMarks?.setGutterColors(colors)
+        return
+      }
       case "setAgent":
         // prefs.onChange re-posts selection + catalog, which is the echo the
         // picker's optimistic chip waits on.
@@ -2952,6 +2948,66 @@ export class ChatView implements vscode.WebviewViewProvider {
     }
   }
 
+  /**
+   * Keep or Undo of every file under review, from the card's head (#822).
+   * The files are settled one after another and none is shown: a turn can
+   * change hundreds. A file in no editor is not opened for it either. One
+   * that cannot be undone does not stop the rest, and all of those are named
+   * in one warning.
+   */
+  private async handleReviewAllFiles(action: ReviewHunkState) {
+    if (action === "rejected" && this.undoHeld()) return
+    const left: string[] = []
+    for (const entry of this.baselines.pendingEntries()) {
+      if (action === "accepted") {
+        await this.baselines.keep(entry.path)
+        continue
+      }
+      const outcome = await this.baselines.undo(entry.path, true).catch((e) => {
+        log(`review: undoing ${entry.path} failed`, e)
+        return "moved" as const
+      })
+      if (outcome === "moved") left.push(entry.path)
+    }
+    if (!left.length) return
+    const more = left.length > 3 ? ` and ${left.length - 3} more` : ""
+    vscode.window.showWarningMessage(
+      `OpenCode Panel: couldn't undo the changes in ${left.slice(0, 3).join(", ")}${more}. They were left as they are, in the review list; a file that changed since the panel last read it is not written to.`,
+    )
+  }
+
+  /** An open document changed, or turned unsaved, or was saved. */
+  private documentChanged(event: vscode.TextDocumentChangeEvent) {
+    const uri = event.document.uri.toString()
+    if (!event.contentChanges.length) {
+      if (event.document.isDirty) this.typedChanges.turnedUnsaved(uri)
+      return
+    }
+    if (!this.baselines.tracks(uri)) return
+    const text = event.document.getText()
+    const changes = event.contentChanges.map((change) => ({ offset: change.rangeOffset, length: change.rangeLength, text: change.text }))
+    // A document rewritten from disk stays saved; one edited in an editor
+    // turns unsaved, which the editor says in an event of its own a moment
+    // after it announces the change; and an undo back to the saved text is
+    // saved too, yet names its reason (all seen in a real editor, see
+    // review-files.test.ts). While the agent works a rewrite from disk is its
+    // doing; at any other time it is a revert's, or the user's own from
+    // outside the editor.
+    const writer = this.agentWorking ? "agent" : "disk"
+    this.typedChanges.changed(uri, event.reason !== undefined || event.document.isDirty, (typed) =>
+      this.baselines.documentChanged(uri, text, changes, typed ? "typed" : writer),
+    )
+    // Who made the change may not be known yet; what is drawn on the document
+    // follows its text all the same.
+    this.redrawEditors()
+  }
+
+  /** The marks on the changes under review and the rows above them are worked out again. */
+  private redrawEditors() {
+    this.editorMarks?.refresh()
+    this.editorRows?.refresh()
+  }
+
   private reviewFilesTimer?: ReturnType<typeof setTimeout>
   private static readonly REVIEW_FILES_DEBOUNCE_MS = 60
 
@@ -3086,6 +3142,10 @@ export class ChatView implements vscode.WebviewViewProvider {
   private settleTrackedToolResults() {
     const tracked = this.baselines.paths()
     if (!tracked.length) return
+    // The files' own rows first: told only that the tool results are settled,
+    // the card has no row for a file until the list of files arrives, and the
+    // row is gone for a moment (#825).
+    this.flushReviewFiles()
     for (const change of turnChanges(this.messages)) {
       if (!tracked.some((held) => samePath(held, change.path))) continue
       for (const hunk of splitReviewDiff(change.patch).hunks) {
