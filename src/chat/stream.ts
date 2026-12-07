@@ -89,6 +89,12 @@ export type StreamHandlers = {
   onAssistantSummary?: (messageID: string) => void
   /** Fired once when an assistant message is marked finished or errored. */
   onAssistantEnd?: (messageID: string, payload: { usage?: MessageUsage; finish?: string; error?: string }) => void
+  /**
+   * Fired when a step that goes on to run tools says what it used. Every
+   * step of a turn is a message of its own and a request the provider bills,
+   * and such a step never ends for `onAssistantEnd` (#827).
+   */
+  onAssistantUsage?: (messageID: string, usage: MessageUsage) => void
   /** Text-field deltas for a specific assistant message. */
   onTextDelta: (messageID: string, delta: string) => void
   onReasoningDelta?: (messageID: string, delta: string) => void
@@ -272,6 +278,8 @@ export type SessionStreamState = {
   activeToolParts: Map<string, Set<string>>
   /** messageID → payload waiting on tool-part completion before assistantEnd fires. */
   pendingFinish: Map<string, { finish: string; usage?: MessageUsage }>
+  /** messageID → the figures last reported for a step that went on to run tools. */
+  stepUsage: Map<string, string>
   /**
    * Sessions we additionally route lifecycle events for (subagent
    * children). Distinct from the parent `sessionID` because parent routing
@@ -301,6 +309,7 @@ export function createSessionStreamState(sessionID: string): SessionStreamState 
     seenPatches: new Set(),
     activeToolParts: new Map(),
     pendingFinish: new Map(),
+    stepUsage: new Map(),
     childSessions: new Set(),
     childAssistantFinished: new Set(),
     descendants: new Set(),
@@ -359,6 +368,7 @@ export function subscribeSession(
     seenPatches,
     activeToolParts,
     pendingFinish,
+    stepUsage,
     childSessions,
     childAssistantFinished,
     descendants,
@@ -803,8 +813,20 @@ export function subscribeSession(
           finish: info.finish,
           usage: extractUsage(info),
         })
+      } else {
+        reportStepUsage(mid, info)
       }
     }
+  }
+
+  // A 1.x server announces a step's end twice, with the same figures.
+  function reportStepUsage(mid: string, info: unknown) {
+    const usage = extractUsage(info)
+    if (!usage) return
+    const figures = JSON.stringify(usage)
+    if (stepUsage.get(mid) === figures) return
+    stepUsage.set(mid, figures)
+    handlers.onAssistantUsage?.(mid, usage)
   }
 
   function maybeFlushPendingFinish(messageID: string) {

@@ -415,6 +415,11 @@ export function reducer(state: ChatState, action: Action): ChatState {
         busy: false,
         messages: upsertMessage(state.messages, action.id, { pending: false, usage: action.usage }),
       }
+    case "assistantUsage":
+      // A step that went on to run tools: the turn is still running, and so
+      // is the message. Taken while aborting too, like a tool's final state:
+      // the step has ended and been billed.
+      return { ...state, messages: upsertMessage(state.messages, action.id, { usage: action.usage }) }
     case "aborted": {
       // A Stop can race the turn's own completion: if sessionIdle was already
       // processed there is no turn left to stop, and no further sessionIdle

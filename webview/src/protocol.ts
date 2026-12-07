@@ -555,6 +555,12 @@ export type Outbound =
   | { type: "reviewFiles"; files: ReviewFile[]; tracked: string[]; undoWaits: boolean }
   | { type: "assistantError"; id: string; message: string }
   | { type: "assistantDone"; id: string; usage?: UsageDelta }
+  /**
+   * What a step that went on to run tools used. Its message is not done, so
+   * `assistantDone` never carries it, and the provider bills it like any
+   * other step (#827).
+   */
+  | { type: "assistantUsage"; id: string; usage: UsageDelta }
   | { type: "aborted" }
   | { type: "sessionBusy" }
   /** opencode is waiting to retry a failed provider call; no `retry` means it moved on (#611). */
