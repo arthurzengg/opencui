@@ -2806,3 +2806,39 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     expect(icons().length).toBe(then)
   })
 })
+
+// One turn of seven steps that each call a tool, then a reply, as a 1.19.6
+// server sent it; the model was a stub with prices, so every step has a cost.
+const recordedSteps = JSON.parse(readFileSync(new URL("./recorded/turn-steps.json", import.meta.url), "utf8")) as {
+  v1: { events: Array<{ type: string; properties: { info: Record<string, unknown> } }> }
+}
+
+describe("ChatView harness: what a turn's steps used (#827)", () => {
+  it("keeps the usage of every step with the conversation, not of the last alone", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "make the edits" })
+    const replies = () => savedConversations()[0]!.messages.filter((m) => m.role === "assistant")
+    const events = recordedSteps.v1.events
+    const push = (from: number, to: number) => {
+      for (const event of events.slice(from, to)) server.push({ type: event.type, info: { ...event.properties.info, sessionID: SESSION_ID } })
+    }
+    const firstReply = events.find((event) => event.properties.info.role === "assistant")!.properties.info.id
+    const secondStep = events.findIndex((event) => event.properties.info.role === "assistant" && event.properties.info.id !== firstReply)
+
+    // The first step has ended and the turn goes on: the step's usage is
+    // kept, and its message is not taken for finished (a Stop still marks it).
+    push(0, secondStep)
+    await until(() => harness.posted.some((m) => m.type === "assistantUsage"))
+    await harness.chatView.flushPersist()
+    expect(replies()).toMatchObject([{ pending: true, usage: { cost: 0.00512 } }])
+
+    push(secondStep, events.length)
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => harness.posted.some((m) => m.type === "sessionIdle"))
+
+    const steps = [0.00512, 0.00564, 0.00616, 0.00668, 0.0072, 0.00772, 0.00824]
+    expect(harness.posted.flatMap((m) => (m.type === "assistantUsage" ? [m.usage.cost] : []))).toEqual(steps)
+    await harness.chatView.flushPersist()
+    expect(replies().map((m) => m.usage?.cost)).toEqual([...steps, 0.00838])
+  })
+})

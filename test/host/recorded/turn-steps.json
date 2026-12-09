@@ -1,0 +1,1704 @@
+{
+ "note": "One turn of seven steps that each call a tool, then a reply, recorded on 2026-12-07 from scratch servers whose only model was a local stub priced at 2 and 10 dollars per million tokens, so that every step has a cost. v1 holds every message.updated event of the turn as a 1.19.6 server sent it (1.18.30 sent the same finish reasons and figures in the same order). v2 holds a 2.4.1 server's own session.step.started and session.step.ended events. The workspace path is replaced by /ws; nothing else is changed.",
+ "v1": {
+  "server": "1.19.6",
+  "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+  "events": [
+   {
+    "id": "evt_2524fbdf1001lqIVhQGQMHqg4b",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "user",
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "time": {
+       "created": 1796677287406
+      },
+      "agent": "build",
+      "model": {
+       "providerID": "stub",
+       "modelID": "stub-1"
+      }
+     }
+    }
+   },
+   {
+    "id": "evt_2524fbdf7001zTMwOG5ukt2d26",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fbdf7001dQSGPmCDY8gN3G",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0,
+      "tokens": {
+       "input": 0,
+       "output": 0,
+       "reasoning": 0,
+       "cache": {
+        "read": 0,
+        "write": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677287415
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fbe9b0018rigdERtzNJ5j7",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "role": "user",
+      "time": {
+       "created": 1796677287406
+      },
+      "agent": "build",
+      "model": {
+       "providerID": "stub",
+       "modelID": "stub-1"
+      },
+      "id": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "summary": {
+       "diffs": []
+      }
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc172001UtcWD21EjDnkyg",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fbdf7001dQSGPmCDY8gN3G",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00512,
+      "tokens": {
+       "total": 2224,
+       "input": 2140,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677287415
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc195001A8JYTX7jCDeGVw",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fbdf7001dQSGPmCDY8gN3G",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00512,
+      "tokens": {
+       "total": 2224,
+       "input": 2140,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677287415,
+       "completed": 1796677288341
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc196002rfVIvcsecKqP9Q",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc196001UODYAc0cY5g1u6",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0,
+      "tokens": {
+       "input": 0,
+       "output": 0,
+       "reasoning": 0,
+       "cache": {
+        "read": 0,
+        "write": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677288342
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc1d50019MuKIR0yI2bsdp",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "role": "user",
+      "time": {
+       "created": 1796677287406
+      },
+      "agent": "build",
+      "model": {
+       "providerID": "stub",
+       "modelID": "stub-1"
+      },
+      "summary": {
+       "diffs": [
+        {
+         "file": "created.txt",
+         "patch": "Index: created.txt\n===================================================================\n--- created.txt\t\n+++ created.txt\t\n@@ -0,0 +1,3 @@\n+first line\n+second line\n+third line\n",
+         "additions": 3,
+         "deletions": 0,
+         "status": "added"
+        }
+       ]
+      },
+      "id": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc349001ylfNdRtHFh3lYu",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc196001UODYAc0cY5g1u6",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00564,
+      "tokens": {
+       "total": 2484,
+       "input": 2400,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677288342
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc366001N4DZk1FekaHus0",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc196001UODYAc0cY5g1u6",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00564,
+      "tokens": {
+       "total": 2484,
+       "input": 2400,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677288342,
+       "completed": 1796677288806
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc367002XaPUY90KbNzd68",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc367001D59opVknwMIH4y",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0,
+      "tokens": {
+       "input": 0,
+       "output": 0,
+       "reasoning": 0,
+       "cache": {
+        "read": 0,
+        "write": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677288807
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc3ab001IbTlA5tgCvERFN",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "role": "user",
+      "time": {
+       "created": 1796677287406
+      },
+      "agent": "build",
+      "model": {
+       "providerID": "stub",
+       "modelID": "stub-1"
+      },
+      "summary": {
+       "diffs": [
+        {
+         "file": "created.txt",
+         "patch": "Index: created.txt\n===================================================================\n--- created.txt\t\n+++ created.txt\t\n@@ -0,0 +1,3 @@\n+first line\n+second line\n+third line\n",
+         "additions": 3,
+         "deletions": 0,
+         "status": "added"
+        }
+       ]
+      },
+      "id": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc538001lgdYAjBbnAvJit",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc367001D59opVknwMIH4y",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00616,
+      "tokens": {
+       "total": 2744,
+       "input": 2660,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677288807
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc55a001lsK79FVxB4lx41",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc367001D59opVknwMIH4y",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00616,
+      "tokens": {
+       "total": 2744,
+       "input": 2660,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677288807,
+       "completed": 1796677289306
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc55b00143lY4HCY2kKVtb",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc55b001v6dqEVD4uLL0nH",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0,
+      "tokens": {
+       "input": 0,
+       "output": 0,
+       "reasoning": 0,
+       "cache": {
+        "read": 0,
+        "write": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677289307
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc597001asiToqE93v7N2d",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "role": "user",
+      "time": {
+       "created": 1796677287406
+      },
+      "agent": "build",
+      "model": {
+       "providerID": "stub",
+       "modelID": "stub-1"
+      },
+      "summary": {
+       "diffs": [
+        {
+         "file": "created.txt",
+         "patch": "Index: created.txt\n===================================================================\n--- created.txt\t\n+++ created.txt\t\n@@ -0,0 +1,3 @@\n+first line\n+second line\n+third line\n",
+         "additions": 3,
+         "deletions": 0,
+         "status": "added"
+        },
+        {
+         "file": "src/sample.ts",
+         "patch": "Index: src/sample.ts\n===================================================================\n--- src/sample.ts\t\n+++ src/sample.ts\t\n@@ -1,24 +1,25 @@\n export class Counter {\n   private items: unknown[] = []\n \n   add(item: unknown) {\n     this.items.push(item)\n   }\n \n   count() {\n     const items = this.items\n-    const total = items.length\n+    const total = items.filter(Boolean).length\n+    log(total)\n     return total\n   }\n \n   reset() {\n     this.items = []\n   }\n \n   // trailing helper\n   noop()\n }\n \n export function log(value: unknown) {\n   console.log(value)\n }\n",
+         "additions": 2,
+         "deletions": 1,
+         "status": "modified"
+        }
+       ]
+      },
+      "id": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc723001bX95jZViaXXqcd",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc55b001v6dqEVD4uLL0nH",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00668,
+      "tokens": {
+       "total": 3004,
+       "input": 2920,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677289307
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc745001Fz0YCqgWuxe7ME",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc55b001v6dqEVD4uLL0nH",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00668,
+      "tokens": {
+       "total": 3004,
+       "input": 2920,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677289307,
+       "completed": 1796677289797
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc746002Fp0HxhfIThp6Lk",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc746001waQcN52uckLYr4",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0,
+      "tokens": {
+       "input": 0,
+       "output": 0,
+       "reasoning": 0,
+       "cache": {
+        "read": 0,
+        "write": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677289798
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc7870015u7xiYtiMBMmVs",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "role": "user",
+      "time": {
+       "created": 1796677287406
+      },
+      "agent": "build",
+      "model": {
+       "providerID": "stub",
+       "modelID": "stub-1"
+      },
+      "summary": {
+       "diffs": [
+        {
+         "file": "created.txt",
+         "patch": "Index: created.txt\n===================================================================\n--- created.txt\t\n+++ created.txt\t\n@@ -0,0 +1,3 @@\n+first line\n+second line\n+third line\n",
+         "additions": 3,
+         "deletions": 0,
+         "status": "added"
+        },
+        {
+         "file": "src/sample.ts",
+         "patch": "Index: src/sample.ts\n===================================================================\n--- src/sample.ts\t\n+++ src/sample.ts\t\n@@ -1,24 +1,23 @@\n export class Counter {\n   private items: unknown[] = []\n \n   add(item: unknown) {\n     this.items.push(item)\n   }\n \n   count() {\n     const items = this.items\n-    const total = items.length\n+    const total = items.filter(Boolean).length\n+    log(total)\n     return total\n   }\n \n   reset() {\n     this.items = []\n   }\n \n-  // trailing helper\n-  noop()\n }\n \n export function log(value: unknown) {\n   console.log(value)\n }\n",
+         "additions": 2,
+         "deletions": 3,
+         "status": "modified"
+        }
+       ]
+      },
+      "id": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc8f0001jCIcxFvur4e3Id",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc746001waQcN52uckLYr4",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.0072,
+      "tokens": {
+       "total": 3264,
+       "input": 3180,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677289798
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc90e001iFXQAH1JSiDoL3",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc746001waQcN52uckLYr4",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.0072,
+      "tokens": {
+       "total": 3264,
+       "input": 3180,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677289798,
+       "completed": 1796677290254
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc90f0011jHQsNefBKMaLc",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc90f001IIKcgEcQ2Jz4zT",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0,
+      "tokens": {
+       "input": 0,
+       "output": 0,
+       "reasoning": 0,
+       "cache": {
+        "read": 0,
+        "write": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677290255
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fc950001zIhKfnAyE926b2",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "role": "user",
+      "time": {
+       "created": 1796677287406
+      },
+      "agent": "build",
+      "model": {
+       "providerID": "stub",
+       "modelID": "stub-1"
+      },
+      "summary": {
+       "diffs": [
+        {
+         "file": "created.txt",
+         "patch": "Index: created.txt\n===================================================================\n--- created.txt\t\n+++ created.txt\t\n@@ -0,0 +1,3 @@\n+first line\n+second line\n+third line\n",
+         "additions": 3,
+         "deletions": 0,
+         "status": "added"
+        },
+        {
+         "file": "src/sample.ts",
+         "patch": "Index: src/sample.ts\n===================================================================\n--- src/sample.ts\t\n+++ src/sample.ts\t\n@@ -1,24 +1,23 @@\n export class Counter {\n   private items: unknown[] = []\n \n   add(item: unknown) {\n     this.items.push(item)\n   }\n \n   count() {\n     const items = this.items\n-    const total = items.length\n+    const total = items.filter(Boolean).length\n+    log(total)\n     return total\n   }\n \n   reset() {\n     this.items = []\n   }\n \n-  // trailing helper\n-  noop()\n }\n \n export function log(value: unknown) {\n   console.log(value)\n }\n",
+         "additions": 2,
+         "deletions": 3,
+         "status": "modified"
+        }
+       ]
+      },
+      "id": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fcaee001Yl8C3XbpfJ335m",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc90f001IIKcgEcQ2Jz4zT",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00772,
+      "tokens": {
+       "total": 3524,
+       "input": 3440,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677290255
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fcb16001sYA3wd4ByV3WCv",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fc90f001IIKcgEcQ2Jz4zT",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00772,
+      "tokens": {
+       "total": 3524,
+       "input": 3440,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677290255,
+       "completed": 1796677290774
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fcb17001uc7ozhaz18y7Yx",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fcb17001x9LhyMWkGsV5ww",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0,
+      "tokens": {
+       "input": 0,
+       "output": 0,
+       "reasoning": 0,
+       "cache": {
+        "read": 0,
+        "write": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677290775
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fcb690017AD5iHYef0Mq8E",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "role": "user",
+      "time": {
+       "created": 1796677287406
+      },
+      "agent": "build",
+      "model": {
+       "providerID": "stub",
+       "modelID": "stub-1"
+      },
+      "summary": {
+       "diffs": [
+        {
+         "file": "created.txt",
+         "patch": "Index: created.txt\n===================================================================\n--- created.txt\t\n+++ created.txt\t\n@@ -0,0 +1,3 @@\n+first line\n+second line\n+third line\n",
+         "additions": 3,
+         "deletions": 0,
+         "status": "added"
+        },
+        {
+         "file": "notes.md",
+         "patch": "Index: notes.md\n===================================================================\n--- notes.md\t\n+++ notes.md\t\n@@ -1,5 +1,5 @@\n # Notes\n \n-original line one\n+rewritten line one\n kept line\n-original line three\n+rewritten line three\n",
+         "additions": 2,
+         "deletions": 2,
+         "status": "modified"
+        },
+        {
+         "file": "src/sample.ts",
+         "patch": "Index: src/sample.ts\n===================================================================\n--- src/sample.ts\t\n+++ src/sample.ts\t\n@@ -1,24 +1,23 @@\n export class Counter {\n   private items: unknown[] = []\n \n   add(item: unknown) {\n     this.items.push(item)\n   }\n \n   count() {\n     const items = this.items\n-    const total = items.length\n+    const total = items.filter(Boolean).length\n+    log(total)\n     return total\n   }\n \n   reset() {\n     this.items = []\n   }\n \n-  // trailing helper\n-  noop()\n }\n \n export function log(value: unknown) {\n   console.log(value)\n }\n",
+         "additions": 2,
+         "deletions": 3,
+         "status": "modified"
+        }
+       ]
+      },
+      "id": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fcce9001ZR0nASQMFQKuTo",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fcb17001x9LhyMWkGsV5ww",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00824,
+      "tokens": {
+       "total": 3784,
+       "input": 3700,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677290775
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fcd0f001kIrhmzmyqTW4e0",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fcb17001x9LhyMWkGsV5ww",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00824,
+      "tokens": {
+       "total": 3784,
+       "input": 3700,
+       "output": 84,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677290775,
+       "completed": 1796677291279
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "tool-calls"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fcd10002jzFRwonwKvMMMd",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fcd10001Omt1HrIzyHo8Fu",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0,
+      "tokens": {
+       "input": 0,
+       "output": 0,
+       "reasoning": 0,
+       "cache": {
+        "read": 0,
+        "write": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677291280
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fcd5b001iTPyKfsoFZrXXb",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "role": "user",
+      "time": {
+       "created": 1796677287406
+      },
+      "agent": "build",
+      "model": {
+       "providerID": "stub",
+       "modelID": "stub-1"
+      },
+      "summary": {
+       "diffs": [
+        {
+         "file": "created.txt",
+         "patch": "Index: created.txt\n===================================================================\n--- created.txt\t\n+++ created.txt\t\n@@ -0,0 +1,3 @@\n+first line\n+second line\n+third line\n",
+         "additions": 3,
+         "deletions": 0,
+         "status": "added"
+        },
+        {
+         "file": "doomed.txt",
+         "patch": "Index: doomed.txt\n===================================================================\n--- doomed.txt\t\n+++ doomed.txt\t\n@@ -1,1 +0,0 @@\n-this file is removed by the shell\n",
+         "additions": 0,
+         "deletions": 1,
+         "status": "deleted"
+        },
+        {
+         "file": "notes.md",
+         "patch": "Index: notes.md\n===================================================================\n--- notes.md\t\n+++ notes.md\t\n@@ -1,5 +1,5 @@\n # Notes\n \n-original line one\n+rewritten line one\n kept line\n-original line three\n+rewritten line three\n",
+         "additions": 2,
+         "deletions": 2,
+         "status": "modified"
+        },
+        {
+         "file": "shell.txt",
+         "patch": "Index: shell.txt\n===================================================================\n--- shell.txt\t\n+++ shell.txt\t\n@@ -1,1 +1,2 @@\n shell file, first line\n+appended by shell\n",
+         "additions": 1,
+         "deletions": 0,
+         "status": "modified"
+        },
+        {
+         "file": "src/sample.ts",
+         "patch": "Index: src/sample.ts\n===================================================================\n--- src/sample.ts\t\n+++ src/sample.ts\t\n@@ -1,24 +1,23 @@\n export class Counter {\n   private items: unknown[] = []\n \n   add(item: unknown) {\n     this.items.push(item)\n   }\n \n   count() {\n     const items = this.items\n-    const total = items.length\n+    const total = items.filter(Boolean).length\n+    log(total)\n     return total\n   }\n \n   reset() {\n     this.items = []\n   }\n \n-  // trailing helper\n-  noop()\n }\n \n export function log(value: unknown) {\n   console.log(value)\n }\n",
+         "additions": 2,
+         "deletions": 3,
+         "status": "modified"
+        }
+       ]
+      },
+      "id": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fd1cb001V3YFrgZaX2SBij",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fcd10001Omt1HrIzyHo8Fu",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00838,
+      "tokens": {
+       "total": 4006,
+       "input": 3960,
+       "output": 46,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677291280
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "stop"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fd1e3001FbTTsMa5LGkl7G",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "id": "msg_2524fcd10001Omt1HrIzyHo8Fu",
+      "parentID": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+       "cwd": "/ws",
+       "root": "/ws"
+      },
+      "cost": 0.00838,
+      "tokens": {
+       "total": 4006,
+       "input": 3960,
+       "output": 46,
+       "reasoning": 0,
+       "cache": {
+        "write": 0,
+        "read": 0
+       }
+      },
+      "modelID": "stub-1",
+      "providerID": "stub",
+      "time": {
+       "created": 1796677291280,
+       "completed": 1796677292515
+      },
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+      "finish": "stop"
+     }
+    }
+   },
+   {
+    "id": "evt_2524fd20b001GogGutw2SgfG9b",
+    "type": "message.updated",
+    "properties": {
+     "sessionID": "ses_dadb0421effejT3rO3obgtySGM",
+     "info": {
+      "role": "user",
+      "time": {
+       "created": 1796677287406
+      },
+      "agent": "build",
+      "model": {
+       "providerID": "stub",
+       "modelID": "stub-1"
+      },
+      "summary": {
+       "diffs": [
+        {
+         "file": "created.txt",
+         "patch": "Index: created.txt\n===================================================================\n--- created.txt\t\n+++ created.txt\t\n@@ -0,0 +1,3 @@\n+first line\n+second line\n+third line\n",
+         "additions": 3,
+         "deletions": 0,
+         "status": "added"
+        },
+        {
+         "file": "doomed.txt",
+         "patch": "Index: doomed.txt\n===================================================================\n--- doomed.txt\t\n+++ doomed.txt\t\n@@ -1,1 +0,0 @@\n-this file is removed by the shell\n",
+         "additions": 0,
+         "deletions": 1,
+         "status": "deleted"
+        },
+        {
+         "file": "notes.md",
+         "patch": "Index: notes.md\n===================================================================\n--- notes.md\t\n+++ notes.md\t\n@@ -1,5 +1,5 @@\n # Notes\n \n-original line one\n+rewritten line one\n kept line\n-original line three\n+rewritten line three\n",
+         "additions": 2,
+         "deletions": 2,
+         "status": "modified"
+        },
+        {
+         "file": "shell.txt",
+         "patch": "Index: shell.txt\n===================================================================\n--- shell.txt\t\n+++ shell.txt\t\n@@ -1,1 +1,2 @@\n shell file, first line\n+appended by shell\n",
+         "additions": 1,
+         "deletions": 0,
+         "status": "modified"
+        },
+        {
+         "file": "src/sample.ts",
+         "patch": "Index: src/sample.ts\n===================================================================\n--- src/sample.ts\t\n+++ src/sample.ts\t\n@@ -1,24 +1,23 @@\n export class Counter {\n   private items: unknown[] = []\n \n   add(item: unknown) {\n     this.items.push(item)\n   }\n \n   count() {\n     const items = this.items\n-    const total = items.length\n+    const total = items.filter(Boolean).length\n+    log(total)\n     return total\n   }\n \n   reset() {\n     this.items = []\n   }\n \n-  // trailing helper\n-  noop()\n }\n \n export function log(value: unknown) {\n   console.log(value)\n }\n",
+         "additions": 2,
+         "deletions": 3,
+         "status": "modified"
+        }
+       ]
+      },
+      "id": "msg_2524fbdee0017KdFx0HsLCMi9B",
+      "sessionID": "ses_dadb0421effejT3rO3obgtySGM"
+     }
+    }
+   }
+  ]
+ },
+ "v2": {
+  "server": "2.4.1",
+  "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+  "events": [
+   {
+    "id": "evt_2525266a0001rqwvAyNQXhfEjF",
+    "created": 1796677461664,
+    "type": "session.step.started",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "agent": "build",
+     "model": {
+      "id": "stub-1",
+      "providerID": "stub"
+     },
+     "assistantMessageID": "msg_252526553001bDRL5WMHE2J2E3",
+     "snapshot": "6786fb3d0227c46ef05274f054d27c5dda3e11ad",
+     "started": 1796677461335
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 5,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252526728001W4wX0Hb10wdkfv",
+    "created": 1796677461800,
+    "type": "session.step.ended",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "assistantMessageID": "msg_252526553001bDRL5WMHE2J2E3",
+     "finish": "tool-calls",
+     "rawFinish": "tool_calls",
+     "tokens": {
+      "input": 2140,
+      "output": 84,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.00512,
+     "snapshot": "25dda14d1bb4b7a7d9b6fa467122815c4c04f4b3",
+     "files": [
+      "created.txt"
+     ]
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 14,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_2525268710015si2f9T2CMczpN",
+    "created": 1796677462130,
+    "type": "session.step.started",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "agent": "build",
+     "model": {
+      "id": "stub-1",
+      "providerID": "stub"
+     },
+     "assistantMessageID": "msg_25252672e001vDmF3uFBw6ZAOw",
+     "snapshot": "25dda14d1bb4b7a7d9b6fa467122815c4c04f4b3",
+     "started": 1796677461809
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 15,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_2525268c7001KW40L5HAMwc03W",
+    "created": 1796677462215,
+    "type": "session.step.ended",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "assistantMessageID": "msg_25252672e001vDmF3uFBw6ZAOw",
+     "finish": "tool-calls",
+     "rawFinish": "tool_calls",
+     "tokens": {
+      "input": 2400,
+      "output": 84,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.00564,
+     "snapshot": "25dda14d1bb4b7a7d9b6fa467122815c4c04f4b3",
+     "files": []
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 22,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252526a110013O2qGRTLYAHXw3",
+    "created": 1796677462545,
+    "type": "session.step.started",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "agent": "build",
+     "model": {
+      "id": "stub-1",
+      "providerID": "stub"
+     },
+     "assistantMessageID": "msg_2525268ce001VHXRCiSmpDcaOz",
+     "snapshot": "25dda14d1bb4b7a7d9b6fa467122815c4c04f4b3",
+     "started": 1796677462225
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 23,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252526a87001hstSMszYpAUquz",
+    "created": 1796677462663,
+    "type": "session.step.ended",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "assistantMessageID": "msg_2525268ce001VHXRCiSmpDcaOz",
+     "finish": "tool-calls",
+     "rawFinish": "tool_calls",
+     "tokens": {
+      "input": 2660,
+      "output": 84,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.00616,
+     "snapshot": "78a72dae5b340382e41c17e904f75eb54f914e0c",
+     "files": [
+      "src/sample.ts"
+     ]
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 30,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252526bcf0012lN8ZWTwB4f3tF",
+    "created": 1796677462991,
+    "type": "session.step.started",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "agent": "build",
+     "model": {
+      "id": "stub-1",
+      "providerID": "stub"
+     },
+     "assistantMessageID": "msg_252526a8c001N8jNH200ibd2gq",
+     "snapshot": "78a72dae5b340382e41c17e904f75eb54f914e0c",
+     "started": 1796677462670
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 31,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252526c59001QtUrCtOUtgzRS6",
+    "created": 1796677463129,
+    "type": "session.step.ended",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "assistantMessageID": "msg_252526a8c001N8jNH200ibd2gq",
+     "finish": "tool-calls",
+     "rawFinish": "tool_calls",
+     "tokens": {
+      "input": 2920,
+      "output": 84,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.00668,
+     "snapshot": "d6c90b33bda860e6851ff2859c03518a46b76090",
+     "files": [
+      "src/sample.ts"
+     ]
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 38,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252526d9e001d9dN5LD1ETTQjt",
+    "created": 1796677463454,
+    "type": "session.step.started",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "agent": "build",
+     "model": {
+      "id": "stub-1",
+      "providerID": "stub"
+     },
+     "assistantMessageID": "msg_252526c5e001nKW6JIMKNvj0sO",
+     "snapshot": "d6c90b33bda860e6851ff2859c03518a46b76090",
+     "started": 1796677463135
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 39,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252526ded001DHLHGNQ0bCV490",
+    "created": 1796677463533,
+    "type": "session.step.ended",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "assistantMessageID": "msg_252526c5e001nKW6JIMKNvj0sO",
+     "finish": "tool-calls",
+     "rawFinish": "tool_calls",
+     "tokens": {
+      "input": 3180,
+      "output": 84,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.0072,
+     "snapshot": "d6c90b33bda860e6851ff2859c03518a46b76090",
+     "files": []
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 46,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252526f35001FeKX9sUYKPEqNi",
+    "created": 1796677463861,
+    "type": "session.step.started",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "agent": "build",
+     "model": {
+      "id": "stub-1",
+      "providerID": "stub"
+     },
+     "assistantMessageID": "msg_252526df4001GHtNpOv9mPPKQ4",
+     "snapshot": "d6c90b33bda860e6851ff2859c03518a46b76090",
+     "started": 1796677463542
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 47,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252526fb8001pIHtu3dvzIjlwr",
+    "created": 1796677463992,
+    "type": "session.step.ended",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "assistantMessageID": "msg_252526df4001GHtNpOv9mPPKQ4",
+     "finish": "tool-calls",
+     "rawFinish": "tool_calls",
+     "tokens": {
+      "input": 3440,
+      "output": 84,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.00772,
+     "snapshot": "5be44c512fb233d6548ce7a4e1d193b410cf83a6",
+     "files": [
+      "notes.md"
+     ]
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 54,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_2525270fe00123Qlq7e5FqxW9C",
+    "created": 1796677464318,
+    "type": "session.step.started",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "agent": "build",
+     "model": {
+      "id": "stub-1",
+      "providerID": "stub"
+     },
+     "assistantMessageID": "msg_252526fbc0016ngVpkPZFrIwdw",
+     "snapshot": "5be44c512fb233d6548ce7a4e1d193b410cf83a6",
+     "started": 1796677463998
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 55,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252527287001R23WKHtJikErv2",
+    "created": 1796677464711,
+    "type": "session.step.ended",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "assistantMessageID": "msg_252526fbc0016ngVpkPZFrIwdw",
+     "finish": "tool-calls",
+     "rawFinish": "tool_calls",
+     "tokens": {
+      "input": 3700,
+      "output": 84,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.00824,
+     "snapshot": "6621ccabc11ea4ef9a210492e29931ec8db2eecd",
+     "files": [
+      "doomed.txt",
+      "shell.txt"
+     ]
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 62,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_2525273cd0014R56TQ2HH9B2Ii",
+    "created": 1796677465037,
+    "type": "session.step.started",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "agent": "build",
+     "model": {
+      "id": "stub-1",
+      "providerID": "stub"
+     },
+     "assistantMessageID": "msg_25252728c001ryRptIpTG4j3nQ",
+     "snapshot": "6621ccabc11ea4ef9a210492e29931ec8db2eecd",
+     "started": 1796677464718
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 63,
+     "version": 1
+    }
+   },
+   {
+    "id": "evt_252527458001AR5d8XZCFSGxCK",
+    "created": 1796677465176,
+    "type": "session.step.ended",
+    "location": {
+     "directory": "/ws"
+    },
+    "data": {
+     "sessionID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "assistantMessageID": "msg_25252728c001ryRptIpTG4j3nQ",
+     "finish": "stop",
+     "rawFinish": "stop",
+     "tokens": {
+      "input": 3960,
+      "output": 46,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.00838,
+     "snapshot": "6621ccabc11ea4ef9a210492e29931ec8db2eecd",
+     "files": []
+    },
+    "durable": {
+     "aggregateID": "ses_dadad9ad3ffeykKVmGdqcccaW7",
+     "seq": 68,
+     "version": 1
+    }
+   }
+  ]
+ }
+}

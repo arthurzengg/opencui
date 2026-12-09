@@ -1319,6 +1319,10 @@ export class ChatView implements vscode.WebviewViewProvider {
         )
         this.saveActive()
         return
+      case "assistantUsage":
+        this.messages = this.messages.map((m) => (m.id === msg.id ? { ...m, usage: msg.usage } : m))
+        this.saveActive()
+        return
       case "aborted": {
         // Only the LAST pending assistant in the turn carries the Stopped
         // badge; intermediate ones just clear pending. Otherwise multi-step
@@ -2453,6 +2457,12 @@ export class ChatView implements vscode.WebviewViewProvider {
         }
         this.post({ type: "assistantDone", id: webviewID, usage: payload.usage })
         void this.refreshContextUsage(backend)
+      },
+      // Not held back while aborting: the step it speaks of has ended and
+      // been billed, whatever becomes of the turn.
+      onAssistantUsage: (mid, usage) => {
+        const webviewID = this.messageMap.get(mid)
+        if (webviewID) this.post({ type: "assistantUsage", id: webviewID, usage })
       },
       onTextDelta: (mid, delta) => {
         if (this.aborting) return
