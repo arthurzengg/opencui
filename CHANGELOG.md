@@ -6,6 +6,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-08
+
+### Added
+
+- The changes awaiting review show in the editor. In a git repository, a file opencode changed has the lines it added or rewrote highlighted, with a bar in the gutter and a mark in the overview ruler, and a red notch where lines were removed. Hovering a change shows the lines it removed. The marks appear while the turn is still running, hold while you type, and take the active theme's colours; a high-contrast theme outlines the written lines instead (#811, #812, #821, #824).
+- A `Keep` / `Undo` row sits above each change and settles that change alone. Keep stops marking and counting it and leaves the file untouched; Undo puts back the lines it replaced and leaves the file's other changes alone. A file opencode created is one change. The review card follows every click, and a file leaves it with its last change. The row needs `editor.codeLens`, which is on by default (#814, #815).
+- The editor's title bar has buttons to keep or undo every change in the file and to go to the previous or next change (`Shift+Alt+F5` / `Alt+F5`), on to the next file under review after a file's last change. The status bar counts the changes left to review, and a click on it goes to the next one. A change that removed lines says so on its row ("2 lines removed"), and that opens the file's diff against the text it had before the turn; `Open Diff of opencode's Changes` is also in the title's `...` menu and the command palette (#816, #817).
+- `opencui.review.showInEditor`, on by default, turns the marks, the rows, the title buttons and the count off (#811, #812).
+
+### Changed
+
+- In a git repository, the review card is built from the turn's diff against each file as it was before the turn, no longer from what each tool reported. A file overwritten whole and changes made by a shell command are now listed, files appear while the turn runs, and the counts follow the file as it stands. Undo writes back the text from before the turn, removes a created file and restores a deleted one, and declines, with a message, to write to a file that changed since the review last read it. Your own edits are left alone: an edit outside opencode's changes is not listed and Undo does not take it back. The review holds across a window reload, a switch to another chat, `/undo`, `/redo` and an edited prompt. A workspace with no git repository, files git ignores, text that is not UTF-8 and files past 2 MB are reviewed as before (#809, #810, #818, #819, #820, #826).
+- Undo waits until opencode has finished its turn, on the card and in the editor, and says so where it would be clicked. Keep does not wait. opencode works from the files as it wrote them, and a change taken back under it makes its next edit fail or gets written again (#814, #815).
+- Keep all and Undo all on the review card work through the files one at a time, go on past a file that cannot be undone and name those files in one warning. Undo all no longer shows each undone file in an editor; Undo of one file still does (#822, #824).
+- The README shows the review in the editor in place of the chat history clip, and its other GIFs are recorded again with the thinking line (#823, #824).
+
+### Fixed
+
+- The cost under a reply counts every step of the turn in a live chat. 2.0.0 added a turn's steps up, but a step that went on to run tools never passed its cost on, so a reply written in a live chat still showed the cost of its last step alone. A stopped turn now shows what its finished steps cost. Turns saved before this release keep the figure they had (#827, #828).
+- On opencode 2.x, the review card lists the files a turn changed, in a git repository. It was empty there, because the 2.x tools report nothing the card could build a row from (#809, #810).
+- On opencode 2.x, `/undo` and editing a sent prompt rewind the session and put the turn's files back. A message sent from the panel never learned its id on the server, so `/undo` answered "Nothing to undo" and an edited prompt only cut the transcript (#809, #810).
+- A deleted file's row on the review card opens the diff of what the file held. It used to fail with an error that the file could not be opened (#816, #817).
+- Picking an effort for a model no longer makes its row in the model picker taller. In a short list the popover grew by 4px and the Effort chips moved under the pointer (#805, #806).
+- The history list, the saved permission rules, the question card and the review card's file list no longer show a solid scrollbar strip down their glass surface. They scroll with the model picker's thin bar, whose thumb shows on hover. The permission card's command box keeps its thumb visible, since it is the only sign that a long command goes on (#807, #808).
+
 ## [2.0.0] - 2026-11-25
 
 ### Changed
