@@ -1,0 +1,444 @@
+{
+ "note": "Turns that fail before a reply is written, as the router receives them: the session's status, error and idle events and, for `provider`, the turn's `message.updated` events, in order, with the rest left out. `model` is a prompt naming openai/gpt-5.5 on a server whose only provider is another one; `agent` is a prompt naming an agent the server does not have; `provider` is a prompt whose provider answers HTTP 400 (a local stand-in). Recorded from 1.19.6 and, through the adapter, from 2.4.1; 1.18.30 sent the same sequences as 1.19.6, with other chunk names in the stacks. A 1.x server answers the unknown agent with two errors and neither a busy status nor an idle, and closes a failed reply with its error only after the turn's idle; a 2.x server closes the reply first. No model was reached. The workspace path is replaced by /ws.",
+ "greeting": {
+  "v1": {
+   "id": "evt_25dcfd328001hazKNLqNzG7x3W",
+   "type": "server.connected",
+   "properties": {}
+  },
+  "v2": {
+   "id": "evt_25dd265f2001wQEY8ur4gQ1Ivb",
+   "type": "server.connected",
+   "data": {}
+  }
+ },
+ "v1": {
+  "server": "1.19.6",
+  "model": {
+   "sessionID": "ses_da2302ca0ffeC5QPe2m6D6Q0wH",
+   "events": [
+    {
+     "type": "session.status",
+     "properties": {
+      "sessionID": "ses_da2302ca0ffeC5QPe2m6D6Q0wH",
+      "status": {
+       "type": "busy"
+      }
+     }
+    },
+    {
+     "type": "session.error",
+     "properties": {
+      "sessionID": "ses_da2302ca0ffeC5QPe2m6D6Q0wH",
+      "error": {
+       "name": "UnknownError",
+       "data": {
+        "message": "Model not found: openai/gpt-5.5. Did you mean: gpt-5.5, gpt-5.5-pro, gpt-5.5-fast?"
+       }
+      }
+     }
+    },
+    {
+     "type": "session.status",
+     "properties": {
+      "sessionID": "ses_da2302ca0ffeC5QPe2m6D6Q0wH",
+      "status": {
+       "type": "idle"
+      }
+     }
+    },
+    {
+     "type": "session.idle",
+     "properties": {
+      "sessionID": "ses_da2302ca0ffeC5QPe2m6D6Q0wH"
+     }
+    },
+    {
+     "type": "session.error",
+     "properties": {
+      "sessionID": "ses_da2302ca0ffeC5QPe2m6D6Q0wH",
+      "error": {
+       "name": "UnknownError",
+       "data": {
+        "message": "ProviderModelNotFoundError: Model not found: openai/gpt-5.5. Did you mean: gpt-5.5, gpt-5.5-pro, gpt-5.5-fast?\n    at <anonymous> (/$bunfs/root/chunk-ndrpxmtv.js:2:64514)\n    at SessionPrompt.getModel (/$bunfs/root/chunk-m4fg2766.js:50:11031)\n    at SessionPrompt.getModel (definition) (/$bunfs/root/chunk-m4fg2766.js:50:831)\n    at SessionPrompt.run (/$bunfs/root/chunk-m4fg2766.js:50:14576)\n    at SessionPrompt.run (definition) (/$bunfs/root/chunk-m4fg2766.js:50:10099)\n    at SessionRunState.ensureRunning (/$bunfs/root/chunk-m4fg2766.js:50:14545)\n    at SessionRunState.ensureRunning (definition) (/$bunfs/root/chunk-m4fg2766.js:2:6839)\n    at SessionPrompt.loop (/$bunfs/root/chunk-m4fg2766.js:50:9849)\n    at SessionPrompt.loop (definition) (/$bunfs/root/chunk-m4fg2766.js:50:14481)\n    at SessionPrompt.prompt (/$bunfs/root/chunk-45gcmm42.js:6:11963)\n    at SessionPrompt.prompt (definition) (/$bunfs/root/chunk-m4fg2766.js:50:9462)"
+       }
+      }
+     }
+    }
+   ]
+  },
+  "agent": {
+   "sessionID": "ses_da2301c84ffe3gZRaicBhFX1s6",
+   "events": [
+    {
+     "type": "session.error",
+     "properties": {
+      "sessionID": "ses_da2301c84ffe3gZRaicBhFX1s6",
+      "error": {
+       "name": "UnknownError",
+       "data": {
+        "message": "Agent not found: \"Nope\". Available agents: build, explore, general, plan"
+       }
+      }
+     }
+    },
+    {
+     "type": "session.error",
+     "properties": {
+      "sessionID": "ses_da2301c84ffe3gZRaicBhFX1s6",
+      "error": {
+       "name": "UnknownError",
+       "data": {
+        "message": "UnknownError: UnknownError\n    at <anonymous> (/$bunfs/root/chunk-m4fg2766.js:50:1930)\n    at SessionPrompt.createUserMessage (/$bunfs/root/chunk-m4fg2766.js:50:9573)\n    at SessionPrompt.createUserMessage (definition) (/$bunfs/root/chunk-m4fg2766.js:50:1681)\n    at SessionPrompt.prompt (/$bunfs/root/chunk-45gcmm42.js:6:11963)\n    at SessionPrompt.prompt (definition) (/$bunfs/root/chunk-m4fg2766.js:50:9462)\n    at SessionHttpApi.promptAsync (/$bunfs/root/chunk-45gcmm42.js:4:109009)\n    at SessionHttpApi.promptAsync (definition) (/$bunfs/root/chunk-45gcmm42.js:6:11870)\n    at Server.listen (/$bunfs/root/chunk-45gcmm42.js:8:13237)\n    at Server.listen (definition) (/$bunfs/root/chunk-45gcmm42.js:8:13343)"
+       }
+      }
+     }
+    }
+   ]
+  },
+  "provider": {
+   "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+   "events": [
+    {
+     "type": "message.updated",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+      "info": {
+       "id": "msg_25dd78d63001RwR8MeXEBtpoZC",
+       "role": "user",
+       "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+       "time": {
+        "created": 1796870737252
+       },
+       "agent": "build",
+       "model": {
+        "providerID": "stub",
+        "modelID": "stub-1"
+       }
+      }
+     }
+    },
+    {
+     "type": "session.status",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+      "status": {
+       "type": "busy"
+      }
+     }
+    },
+    {
+     "type": "message.updated",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+      "info": {
+       "id": "msg_25dd78d71001BESaVhOLjNg8YS",
+       "parentID": "msg_25dd78d63001RwR8MeXEBtpoZC",
+       "role": "assistant",
+       "mode": "build",
+       "agent": "build",
+       "path": {
+        "cwd": "/ws",
+        "root": "/ws"
+       },
+       "cost": 0,
+       "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+         "read": 0,
+         "write": 0
+        }
+       },
+       "modelID": "stub-1",
+       "providerID": "stub",
+       "time": {
+        "created": 1796870737265
+       },
+       "sessionID": "ses_da22872abffeFbjgDP32Liolm7"
+      }
+     }
+    },
+    {
+     "type": "message.updated",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+      "info": {
+       "role": "user",
+       "time": {
+        "created": 1796870737252
+       },
+       "agent": "build",
+       "model": {
+        "providerID": "stub",
+        "modelID": "stub-1"
+       },
+       "id": "msg_25dd78d63001RwR8MeXEBtpoZC",
+       "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+       "summary": {
+        "diffs": []
+       }
+      }
+     }
+    },
+    {
+     "type": "session.status",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+      "status": {
+       "type": "busy"
+      }
+     }
+    },
+    {
+     "type": "session.error",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+      "error": {
+       "name": "APIError",
+       "data": {
+        "message": "The request was refused by the scratch provider.",
+        "statusCode": 400,
+        "isRetryable": false,
+        "responseHeaders": {
+         "content-length": "128",
+         "content-type": "application/json",
+         "date": "Thu, 10 Dec 2026 02:45:37 GMT"
+        },
+        "responseBody": "{\"error\":{\"message\":\"The request was refused by the scratch provider.\",\"type\":\"invalid_request_error\",\"code\":\"scratch_refusal\"}}",
+        "metadata": {
+         "url": "http://127.0.0.1:48943/v1/chat/completions"
+        }
+       }
+      }
+     }
+    },
+    {
+     "type": "session.status",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+      "status": {
+       "type": "idle"
+      }
+     }
+    },
+    {
+     "type": "session.idle",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7"
+     }
+    },
+    {
+     "type": "message.updated",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+      "info": {
+       "id": "msg_25dd78d71001BESaVhOLjNg8YS",
+       "parentID": "msg_25dd78d63001RwR8MeXEBtpoZC",
+       "role": "assistant",
+       "mode": "build",
+       "agent": "build",
+       "path": {
+        "cwd": "/ws",
+        "root": "/ws"
+       },
+       "cost": 0,
+       "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+         "read": 0,
+         "write": 0
+        }
+       },
+       "modelID": "stub-1",
+       "providerID": "stub",
+       "time": {
+        "created": 1796870737265,
+        "completed": 1796870737821
+       },
+       "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+       "error": {
+        "name": "APIError",
+        "data": {
+         "message": "The request was refused by the scratch provider.",
+         "statusCode": 400,
+         "isRetryable": false,
+         "responseHeaders": {
+          "content-length": "128",
+          "content-type": "application/json",
+          "date": "Thu, 10 Dec 2026 02:45:37 GMT"
+         },
+         "responseBody": "{\"error\":{\"message\":\"The request was refused by the scratch provider.\",\"type\":\"invalid_request_error\",\"code\":\"scratch_refusal\"}}",
+         "metadata": {
+          "url": "http://127.0.0.1:48943/v1/chat/completions"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "type": "session.status",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7",
+      "status": {
+       "type": "idle"
+      }
+     }
+    },
+    {
+     "type": "session.idle",
+     "properties": {
+      "sessionID": "ses_da22872abffeFbjgDP32Liolm7"
+     }
+    }
+   ]
+  }
+ },
+ "v2": {
+  "server": "2.4.1",
+  "model": {
+   "sessionID": "ses_da22d99d7ffeNn0Kba7iwCSh0q",
+   "events": [
+    {
+     "type": "session.status",
+     "properties": {
+      "sessionID": "ses_da22d99d7ffeNn0Kba7iwCSh0q",
+      "status": {
+       "type": "busy"
+      }
+     }
+    },
+    {
+     "type": "session.error",
+     "properties": {
+      "sessionID": "ses_da22d99d7ffeNn0Kba7iwCSh0q",
+      "error": {
+       "name": "provider.no-route",
+       "data": {
+        "message": "Model unavailable: openai/gpt-5.5"
+       }
+      }
+     }
+    },
+    {
+     "type": "session.idle",
+     "properties": {
+      "sessionID": "ses_da22d99d7ffeNn0Kba7iwCSh0q"
+     }
+    }
+   ]
+  },
+  "agent": {
+   "sessionID": "ses_da22d8a1effe0PZN8sWiV1Nthn",
+   "events": [
+    {
+     "type": "session.status",
+     "properties": {
+      "sessionID": "ses_da22d8a1effe0PZN8sWiV1Nthn",
+      "status": {
+       "type": "busy"
+      }
+     }
+    },
+    {
+     "type": "session.error",
+     "properties": {
+      "sessionID": "ses_da22d8a1effe0PZN8sWiV1Nthn",
+      "error": {
+       "name": "unknown",
+       "data": {
+        "message": "Agent not found: \"Nope\""
+       }
+      }
+     }
+    },
+    {
+     "type": "session.idle",
+     "properties": {
+      "sessionID": "ses_da22d8a1effe0PZN8sWiV1Nthn"
+     }
+    }
+   ]
+  },
+  "provider": {
+   "sessionID": "ses_da2273091ffecAOd2BOg4xo2AE",
+   "events": [
+    {
+     "type": "session.status",
+     "properties": {
+      "sessionID": "ses_da2273091ffecAOd2BOg4xo2AE",
+      "status": {
+       "type": "busy"
+      }
+     }
+    },
+    {
+     "type": "message.updated",
+     "properties": {
+      "info": {
+       "id": "msg_25dd8cf75001HzswYTjBl1xWNS",
+       "sessionID": "ses_da2273091ffecAOd2BOg4xo2AE",
+       "role": "user"
+      }
+     }
+    },
+    {
+     "type": "message.updated",
+     "properties": {
+      "info": {
+       "id": "msg_25dd8cf92001BKs373mWScPl6K",
+       "sessionID": "ses_da2273091ffecAOd2BOg4xo2AE",
+       "role": "assistant",
+       "time": {
+        "created": 1796870819733
+       },
+       "modelID": "stub-1",
+       "providerID": "stub",
+       "mode": "build",
+       "parentID": ""
+      }
+     }
+    },
+    {
+     "type": "message.updated",
+     "properties": {
+      "info": {
+       "id": "msg_25dd8cf92001BKs373mWScPl6K",
+       "sessionID": "ses_da2273091ffecAOd2BOg4xo2AE",
+       "role": "assistant",
+       "finish": "error",
+       "error": {
+        "name": "provider.invalid-request",
+        "data": {
+         "message": "The request was refused by the scratch provider."
+        }
+       }
+      }
+     }
+    },
+    {
+     "type": "session.error",
+     "properties": {
+      "sessionID": "ses_da2273091ffecAOd2BOg4xo2AE",
+      "error": {
+       "name": "provider.invalid-request",
+       "data": {
+        "message": "The request was refused by the scratch provider."
+       }
+      }
+     }
+    },
+    {
+     "type": "session.idle",
+     "properties": {
+      "sessionID": "ses_da2273091ffecAOd2BOg4xo2AE"
+     }
+    }
+   ]
+  }
+ }
+}

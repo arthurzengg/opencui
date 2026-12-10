@@ -2842,3 +2842,141 @@ describe("ChatView harness: what a turn's steps used (#827)", () => {
     expect(replies().map((m) => m.usage?.cost)).toEqual([...steps, 0.00838])
   })
 })
+
+// Turns that fail before a reply is written, as a 1.19.6 server sent them
+// and, through the adapter, a 2.4.1 server.
+type FailedTurn = { events: Array<{ type: string; properties: Record<string, any> }> }
+const refused = JSON.parse(readFileSync(new URL("./recorded/refused-prompt.json", import.meta.url), "utf8")) as {
+  v1: Record<"model" | "agent" | "provider", FailedTurn>
+  v2: Record<"provider", FailedTurn>
+}
+
+describe("ChatView harness: a prompt the server refuses (#831)", () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const idles = () => harness.posted.filter((m) => m.type === "sessionIdle").length
+  const shown = () => harness.posted.flatMap((m) => (m.type === "assistantError" ? [m.message] : []))
+  const replies = () => savedConversations()[0]!.messages.filter((m) => m.role === "assistant")
+
+  // The recorded events, as if they were about the harness's session.
+  function play(turn: FailedTurn) {
+    for (const { type, properties } of turn.events) {
+      const about = properties.info ? { info: { ...properties.info, sessionID: SESSION_ID } } : { sessionID: SESSION_ID }
+      server.push({ type, ...properties, ...about } as Parameters<typeof server.push>[0])
+    }
+  }
+
+  it("goes out only once the event stream is open, and the reason ends up under it", async () => {
+    server.setProviders([{ id: "anthropic", name: "Anthropic", models: { "claude-sonnet-5-5": {} } }])
+    harness.prefs.get = () => ({ modelProviderID: "openai", modelID: "gpt-5.5" })
+    await harness.send({ type: "mounted" })
+    await until(() => harness.posted.some((m) => m.type === "modelCatalog"))
+    vi.mocked(vscode.window.showErrorMessage).mockClear()
+
+    // The server answers a refused prompt within milliseconds and repeats
+    // nothing: a prompt sent before the stream is open is never heard of again.
+    server.holdStreams()
+    const sending = harness.send({ type: "send", text: "say hello" })
+    await sleep(150)
+    expect(server.prompts).toEqual([])
+    server.releaseStreams()
+    await sending
+    expect(server.prompts).toHaveLength(1)
+
+    play(refused.v1.model)
+    await until(() => idles() > 0)
+    const note = "openai/gpt-5.5 is not available on this opencode server. Pick another model and send again."
+    expect(shown()).toEqual([note])
+    await harness.chatView.flushPersist()
+    expect(savedConversations()[0]!.messages.map((m) => [m.role, m.error])).toEqual([["user", undefined], ["assistant", note]])
+    // One failure, one notification, without the thrown error's stack.
+    await sleep(50)
+    expect(vi.mocked(vscode.window.showErrorMessage).mock.calls.map(([text]) => text)).toEqual([
+      "OpenCode Panel: Session error — Model not found: openai/gpt-5.5. Did you mean: gpt-5.5, gpt-5.5-pro, gpt-5.5-fast?",
+    ])
+  })
+
+  // A 1.x server refuses an agent it does not know with errors alone.
+  it("ends a turn the server refused without ever starting it", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hello" })
+    play(refused.v1.agent)
+    await until(() => idles() > 0)
+    expect(shown()).toEqual(['Agent not found: "Nope". Available agents: build, explore, general, plan'])
+  })
+
+  it("leaves a turn running when the server says the session still is", async () => {
+    server.setSessionStatus(SESSION_ID, { type: "busy" })
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hello" })
+    play(refused.v1.agent)
+    await until(() => server.statusPollCount() > 0)
+    await sleep(100)
+    expect(idles()).toBe(0)
+    expect(shown()).toEqual([])
+  })
+
+  // The webview takes no new reply while a Stop settles: the turn reads Stopped.
+  it("shows no error for a turn that is stopped, whether it came before the Stop or after", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hello" })
+    vi.mocked(vscode.window.showErrorMessage).mockClear()
+    play(refused.v1.agent)
+    await until(() => vi.mocked(vscode.window.showErrorMessage).mock.calls.length > 0)
+    await harness.send({ type: "abort" })
+    play({ events: refused.v1.agent.events.slice(0, 1) })
+    await sleep(50)
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() === 1)
+    expect(shown()).toEqual([])
+  })
+
+  it("keeps an error that came with no turn running out of the next turn", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "first" })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() === 1)
+    play(refused.v1.agent)
+    await sleep(50)
+
+    await harness.send({ type: "send", text: "second" })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() === 2)
+    expect(shown()).toEqual([])
+  })
+
+  it("keeps a turn's error out of the chat that is opened before the turn ends", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hello" })
+    vi.mocked(vscode.window.showErrorMessage).mockClear()
+    play(refused.v1.agent)
+    await until(() => vi.mocked(vscode.window.showErrorMessage).mock.calls.length > 0)
+    await harness.send({ type: "createConversation" })
+
+    await harness.send({ type: "send", text: "in the new chat" })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() > 0)
+    expect(shown()).toEqual([])
+  })
+
+  // A 1.x server tells of the error, ends the turn, and only then closes
+  // the reply with that error.
+  it("shows the error of a reply the provider refused once, on that reply", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hello" })
+    play(refused.v1.provider)
+    await until(() => harness.posted.some((m) => m.type === "assistantDone"))
+    await harness.chatView.flushPersist()
+    expect(replies().map((m) => m.error)).toEqual(["The request was refused by the scratch provider."])
+  })
+
+  // A 2.x server closes the reply with its error first.
+  it("leaves a reply that already carries its error as it is", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hello" })
+    play(refused.v2.provider)
+    await until(() => idles() > 0)
+    expect(shown()).toEqual(["The request was refused by the scratch provider."])
+    await harness.chatView.flushPersist()
+    expect(replies().map((m) => m.error)).toEqual(["The request was refused by the scratch provider."])
+  })
+})

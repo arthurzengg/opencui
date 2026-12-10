@@ -2,6 +2,7 @@ import type { Backend } from "../server"
 import type { SessionRetryInfo } from "../protocol"
 import { log } from "../output"
 import { callTime } from "./wire-format"
+import { carriesStack, sessionErrorText } from "./turn-error"
 
 export type ToolUpdate = {
   callID: string
@@ -218,6 +219,18 @@ export type Subscription = {
   ready: Promise<void>
   abort: () => void
   /**
+   * A prompt is about to go out, and then was accepted. From there the
+   * session counts as running for the watchdog, though it has not said so:
+   * a server can refuse a prompt with errors alone, or with nothing the
+   * stream carries, and the turn waited for an end that was not coming
+   * (#831). A session that stays silent is asked about like one gone quiet;
+   * one that was heard to refuse the prompt, at once. `expectTurn` does
+   * nothing when the session has shown life or gone idle since
+   * `turnStarting`.
+   */
+  turnStarting: () => void
+  expectTurn: () => void
+  /**
    * Register a child sessionID we want lifecycle events for. Re-adding
    * the same id is a no-op. Use `removeChildSession()` once the
    * tracker is done with it; staying subscribed past completion is
@@ -236,6 +249,12 @@ export type SubscriptionOptions = {
    * Defaults to 30 s; tests pass shorter values.
    */
   watchdogMs?: number
+  /**
+   * How long `ready` waits for the server's first event before it resolves
+   * anyway, so a stream that says nothing cannot hold a send back for good.
+   * Defaults to 3 s; tests pass shorter values.
+   */
+  readyWaitMs?: number
   /**
    * Dedup/offset state for the session, owned by the caller so a re-attach
    * after stream loss resumes where the dead subscription left off. A fresh
@@ -317,6 +336,14 @@ export function createSessionStreamState(sessionID: string): SessionStreamState 
 }
 
 const DEFAULT_WATCHDOG_MS = 30_000
+/** How long a subscription waits for a stream that has not said it is open. */
+const DEFAULT_READY_WAIT_MS = 3_000
+/** How soon after a refusal a session that never showed life is asked about. */
+const REFUSED_CHECK_MS = 300
+/** Said of a turn that ended with nothing heard of it. */
+const UNHEARD_TURN = "opencode reported nothing for this prompt and is not running it. Check the selected model and agent, then send again."
+/** Within this of a session error, the same error thrown again with its stack is that error. */
+const ERROR_ECHO_MS = 2_000
 
 function retryInfo(status: any): SessionRetryInfo {
   const action = status?.action
@@ -392,13 +419,31 @@ export function subscribeSession(
     readyReject = reject
   })
 
+  // Both clients connect only once the stream is read, and a server's first
+  // words on it are `server.connected`. Ready before that, a prompt went out
+  // ahead of the stream, and opencode replays nothing: a prompt the server
+  // refused at once left its turn running forever (#831).
+  let settled = false
+  // Lets go of whoever waits on `ready`. `open` says how the stream is taken
+  // to be open; without it the wait is only given up (the subscription was
+  // dropped).
+  const settleReady = (open?: string) => {
+    if (settled) return
+    settled = true
+    clearTimeout(unanswered)
+    if (open) {
+      log(`[sse] connected for session ${sessionID} (${open})`)
+      handlers.onReady?.()
+    }
+    readyResolve()
+  }
+  const unanswered = setTimeout(() => settleReady("no greeting"), options.readyWaitMs ?? DEFAULT_READY_WAIT_MS)
+
   void (async () => {
     try {
       const stream = await backend.api.events(controller.signal)
-      log(`[sse] connected for session ${sessionID}`)
-      handlers.onReady?.()
-      readyResolve()
       for await (const evt of stream as AsyncIterable<{ payload?: unknown }>) {
+        settleReady("greeted")
         const payload = eventPayload(evt.payload ?? evt)
         if (!payload?.type) continue
         route(payload.type, payload.properties)
@@ -410,6 +455,8 @@ export function subscribeSession(
       if (controller.signal.aborted || stopped) return
       log("event stream error", e)
       handlers.onSessionError?.((e as Error).message)
+      settled = true
+      clearTimeout(unanswered)
       readyReject(e)
       handlers.onStreamClosed?.("error")
     }
@@ -693,11 +740,17 @@ export function subscribeSession(
    */
   let activityGen = 0
   let retryPending = false
+  let lastSessionErrorAt = 0
+  /** True from a prompt's dispatch until the session shows life or goes idle. */
+  let unheard = false
+  /** Whether the server has said why, in a session error, since that dispatch. */
+  let refusalHeard = false
 
   function markActivity(eventSessionID: string | undefined) {
     if (eventSessionID !== sessionID) return
     activityGen++
     busyTracked = true
+    unheard = false
     clearRetry()
     armWatchdog()
   }
@@ -710,6 +763,7 @@ export function subscribeSession(
 
   function markIdle() {
     busyTracked = false
+    unheard = false
     clearWatchdog()
     clearRetry()
     handlers.onSessionIdle?.()
@@ -748,10 +802,12 @@ export function subscribeSession(
       const status = statuses[sessionID]
       if (!status || status.type === "idle") {
         log("[watchdog] server reports idle — emitting onSessionIdle")
+        if (unheard && !refusalHeard) handlers.onSessionError?.(UNHEARD_TURN)
         markIdle()
         return
       }
       log(`[watchdog] server reports ${status.type} — re-arming`)
+      unheard = false
       armWatchdog()
     } catch (err) {
       if (stopped) return
@@ -1002,7 +1058,26 @@ export function subscribeSession(
     // (child-session errors are already routed to onChildSessionEvent).
     if (eventSessionID && eventSessionID !== sessionID) return
     const msg = err?.data?.message ?? err?.name ?? "session error"
-    handlers.onSessionError?.(msg)
+    // A 1.x server reports a prompt it refuses twice: in words, then as the
+    // error it threw, class name and stack included (recorded from 1.18.30
+    // and 1.19.6).
+    const echo = carriesStack(msg) && Date.now() - lastSessionErrorAt < ERROR_ECHO_MS
+    lastSessionErrorAt = Date.now()
+    if (echo) return
+    handlers.onSessionError?.(sessionErrorText(msg))
+    // A prompt the server cannot start (an agent it does not know, on 1.x)
+    // is refused with errors alone: no busy status before them, no idle
+    // after. The error shows the prompt was dealt with, so the server is
+    // asked at once whether anything runs.
+    if (unheard) {
+      refusalHeard = true
+      askSoon()
+    }
+  }
+
+  function askSoon() {
+    clearWatchdog()
+    if (!stopped) watchdogTimer = setTimeout(runWatchdog, REFUSED_CHECK_MS)
   }
 
   return {
@@ -1010,7 +1085,19 @@ export function subscribeSession(
     abort: () => {
       stopped = true
       clearWatchdog()
+      settleReady()
       controller.abort()
+    },
+    turnStarting: () => {
+      unheard = true
+      refusalHeard = false
+    },
+    expectTurn: () => {
+      if (!unheard) return
+      activityGen++
+      busyTracked = true
+      if (refusalHeard) askSoon()
+      else armWatchdog()
     },
     addChildSession: (id: string) => {
       childSessions.add(id)

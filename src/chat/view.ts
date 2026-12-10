@@ -19,6 +19,7 @@ import { AttachmentStore, dataUrlToBytes } from "./attachment-store"
 import { log } from "../output"
 import { getWorkspaceRoots, primaryWorkspaceRoot } from "../workspace-root"
 import { buildModelCatalog, isUserSelectableAgent, listModels, validVariant, type ModelInfo, type ProviderShape } from "../picker"
+import { unlistedModelNote } from "./turn-error"
 import type { AgentCatalogEntry, WorkspaceInfo } from "../protocol"
 import type {
   Attachment,
@@ -134,6 +135,8 @@ export class ChatView implements vscode.WebviewViewProvider {
    */
   private lastToast?: { key: string; at: number }
   private static readonly TOAST_DEDUP_MS = 3000
+  /** What the server said went wrong with the running turn, kept for the turn's end. */
+  private turnError?: string
   /** Background re-sweeps after a Stop, to catch late orchestrator dispatches. */
   private static readonly ABORT_DRAIN_PASSES = 6
   private static readonly ABORT_DRAIN_INTERVAL_MS = 1000
@@ -369,12 +372,33 @@ export class ChatView implements vscode.WebviewViewProvider {
   }
 
   /**
+   * A turn the server refused outright (a model or an agent it does not
+   * know) has no reply to carry the error, and a notification alone left the
+   * prompt with nothing under it (#831). The error goes where the reply
+   * would be: on the turn's last reply, which a 1.x server closes with the
+   * same error only after the turn's idle, or on one made for it. A reply a
+   * 2.x server has already closed with its error is left as it is.
+   */
+  private showTurnError() {
+    const said = this.turnError
+    this.turnError = undefined
+    if (!said) return
+    const last = this.messages.at(-1)
+    const reply = last?.role === "assistant" ? last : undefined
+    if (reply?.error) return
+    const id = reply?.id ?? `a_error_${crypto.randomUUID()}`
+    if (!reply) this.post({ type: "assistantStart", id })
+    this.post({ type: "assistantError", id, message: unlistedModelNote(said, this.prefs.get(), this.modelCatalogModels) ?? said })
+  }
+
+  /**
    * The ONLY way to tell the webview the session is idle. Clearing
    * `turnActive` and posting `sessionIdle` must never diverge — a post
    * without the clear re-opens the #579 late-Stop deadlock.
    */
   private postIdle() {
     this.turnActive = false
+    this.showTurnError()
     this.post({ type: "sessionIdle" })
     this.queueTurnDiff()
     // A 1.x server works out the last step's diff after it reports idle, and
@@ -884,6 +908,7 @@ export class ChatView implements vscode.WebviewViewProvider {
    * resets the subscription + in-flight per-turn state.
    */
   private resetSessionState() {
+    this.turnError = undefined
     this.contextUsageRequest++
     this.resetSessionTracking()
     this.subscription?.abort()
@@ -1828,6 +1853,10 @@ export class ChatView implements vscode.WebviewViewProvider {
     }
     const sessionID = this.sessionID
     this.aborting = true
+    // A stopped turn reads Stopped: the webview takes no new reply while a
+    // Stop settles, so an error kept for the turn's end would be saved and
+    // not shown.
+    this.turnError = undefined
     this.pendingUserBackendID = undefined
     this.post({ type: "aborted" })
     // The webview reducer drops its permission/question dialogs on
@@ -2124,7 +2153,9 @@ export class ChatView implements vscode.WebviewViewProvider {
         : "default"
     log("prompt dispatch", { sessionID: this.sessionID, agent: sel.agent ?? "default", model: modelLog })
     try {
+      this.subscription?.turnStarting()
       const res = await backend.api.session.promptAsync(this.sessionID, body)
+      if (!res.error) this.subscription?.expectTurn()
       if (res.error) {
         log("prompt failed", res.status, res.error)
         // A session deleted from the TUI or another window leaves a bound
@@ -2564,6 +2595,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         const classified = classifyTerminal(message)
         void this.subagentDispatch.recordMainTaskFinish(classified.status, classified.error)
         if (classified.status === "error") {
+          if (this.turnActive && !this.aborting) this.turnError ??= message || "The session reported an error."
           this.surfaceToast({
             variant: "error",
             title: "Session error",
