@@ -4104,7 +4104,8 @@ button:focus-visible {
    do not bend: their blur hides a bend this small.
 
    Nothing is blurred outside a surface. The transcript stays sharp up to
-   each edge, the dock's blur ramp included: it is switched off here.
+   each edge, the dock's blur ramp included: it is switched off here. Under
+   the pinned question it fades out on its way up to the header.
 
    Everything here overrides the opaque rules above and nothing else, so the
    two guards leave today's surfaces in place: the media query for the
@@ -4122,9 +4123,8 @@ button:focus-visible {
   --glass-blur-popover: 8px;
   --glass-sat: 190%;
   --glass-popover-alpha: 44%;
-  --glass-card-alpha: 26%;
+  --glass-card-alpha: 40%;
   --glass-dock-alpha: 48%;
-  --glass-band-alpha: 40%;
   --glass-radius: var(--radius-lg);
   --glass-edge: color-mix(in srgb, var(--vscode-foreground) 15%, transparent);
   --glass-shine: inset 0 1px 0 0 rgba(255, 255, 255, 0.16);
@@ -4133,9 +4133,8 @@ button:focus-visible {
 }
 body.vscode-light {
   --glass-popover-alpha: 50%;
-  --glass-card-alpha: 30%;
+  --glass-card-alpha: 44%;
   --glass-dock-alpha: 54%;
-  --glass-band-alpha: 44%;
   --glass-edge: color-mix(in srgb, var(--vscode-foreground) 11%, transparent);
   --glass-shine: inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
   --glass-shadow: 0 8px 24px rgba(24, 32, 56, 0.14);
@@ -4168,8 +4167,11 @@ body.vscode-light {
        picker's own does not blur them. */
     border-bottom-color: var(--glass-edge);
   }
-  /* Pinned question. The band above it becomes a frosted strip owned by the
-     scroller, so the bubble no longer has to cover it. */
+  /* Pinned question. The strip between the header and the bubble belongs to
+     the scroller here: text that passes it while no question is pinned,
+     between two turns, fades into the panel colour instead of being cut off
+     at the header. It was a frosted strip, which showed that text as a
+     smear (#833). */
   body:not(.vscode-high-contrast):not(.vscode-high-contrast-light) .messages {
     padding-top: 0;
   }
@@ -4181,14 +4183,15 @@ body.vscode-light {
     z-index: var(--z-bubble-sticky);
     height: var(--messages-pad-top);
     margin: 0 -12px;
-    background: color-mix(in srgb, var(--color-bg-panel) var(--glass-band-alpha), transparent);
-    backdrop-filter: blur(8px);
+    background: linear-gradient(to bottom, var(--color-bg-panel), transparent);
     pointer-events: none;
   }
   body:not(.vscode-high-contrast):not(.vscode-high-contrast-light) .msg.role-user {
     /* The blur under the bend. glass-refraction.ts reads it, and builds no
-       filter where this rule does not apply. */
-    --glass-surface-blur: 4px;
+       filter where this rule does not apply. Strong enough that a line of
+       text behind the question is a soft tone and not a row of smudges
+       behind its words (#833). */
+    --glass-surface-blur: 12px;
     top: var(--messages-pad-top);
     background: transparent;
     border-color: transparent;
@@ -4205,6 +4208,23 @@ body.vscode-light {
     background: color-mix(in srgb, var(--color-bg-panel) var(--glass-card-alpha), transparent);
     backdrop-filter: var(--glass-refraction, blur(var(--glass-surface-blur)) saturate(var(--glass-sat)));
     box-shadow: var(--glass-shine), var(--glass-shadow-low);
+  }
+  /* What scrolls under the question fades into the panel colour on its way
+     up: whole at the bubble's lower edge, gone at its upper edge, and the
+     strip above the bubble shows nothing. It lies under the glass, which
+     frosts what is left of the text. At rest nothing is behind the bubble
+     and this paints the panel colour on itself (#833). */
+  body:not(.vscode-high-contrast):not(.vscode-high-contrast-light) .msg.role-user::after {
+    content: "";
+    display: block;
+    position: absolute;
+    top: calc(-1 * (var(--messages-pad-top) + var(--bubble-border-width)));
+    right: calc(-1 * var(--bubble-border-width));
+    bottom: calc(-1 * var(--bubble-border-width));
+    left: calc(-1 * var(--bubble-border-width));
+    z-index: -2;
+    background: linear-gradient(to top, transparent, var(--color-bg-panel) calc(100% - var(--messages-pad-top)));
+    pointer-events: none;
   }
   body:not(.vscode-high-contrast):not(.vscode-high-contrast-light) .msg.role-user.is-editable[data-edit-phase="view"]:hover {
     background: transparent;
