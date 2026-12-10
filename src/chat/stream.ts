@@ -237,6 +237,12 @@ export type SubscriptionOptions = {
    */
   watchdogMs?: number
   /**
+   * How long `ready` waits for the server's first event before it resolves
+   * anyway, so a stream that says nothing cannot hold a send back for good.
+   * Defaults to 3 s; tests pass shorter values.
+   */
+  readyWaitMs?: number
+  /**
    * Dedup/offset state for the session, owned by the caller so a re-attach
    * after stream loss resumes where the dead subscription left off. A fresh
    * subscription with empty state treats the in-flight assistant message as
@@ -317,6 +323,8 @@ export function createSessionStreamState(sessionID: string): SessionStreamState 
 }
 
 const DEFAULT_WATCHDOG_MS = 30_000
+/** How long a subscription waits for a stream that has not said it is open. */
+const DEFAULT_READY_WAIT_MS = 3_000
 
 function retryInfo(status: any): SessionRetryInfo {
   const action = status?.action
@@ -392,13 +400,31 @@ export function subscribeSession(
     readyReject = reject
   })
 
+  // Both clients connect only once the stream is read, and a server's first
+  // words on it are `server.connected`. Ready before that, a prompt went out
+  // ahead of the stream, and opencode replays nothing: a prompt the server
+  // refused at once left its turn running forever (#831).
+  let settled = false
+  // Lets go of whoever waits on `ready`. `open` says how the stream is taken
+  // to be open; without it the wait is only given up (the subscription was
+  // dropped).
+  const settleReady = (open?: string) => {
+    if (settled) return
+    settled = true
+    clearTimeout(unanswered)
+    if (open) {
+      log(`[sse] connected for session ${sessionID} (${open})`)
+      handlers.onReady?.()
+    }
+    readyResolve()
+  }
+  const unanswered = setTimeout(() => settleReady("no greeting"), options.readyWaitMs ?? DEFAULT_READY_WAIT_MS)
+
   void (async () => {
     try {
       const stream = await backend.api.events(controller.signal)
-      log(`[sse] connected for session ${sessionID}`)
-      handlers.onReady?.()
-      readyResolve()
       for await (const evt of stream as AsyncIterable<{ payload?: unknown }>) {
+        settleReady("greeted")
         const payload = eventPayload(evt.payload ?? evt)
         if (!payload?.type) continue
         route(payload.type, payload.properties)
@@ -410,6 +436,8 @@ export function subscribeSession(
       if (controller.signal.aborted || stopped) return
       log("event stream error", e)
       handlers.onSessionError?.((e as Error).message)
+      settled = true
+      clearTimeout(unanswered)
       readyReject(e)
       handlers.onStreamClosed?.("error")
     }
@@ -1010,6 +1038,7 @@ export function subscribeSession(
     abort: () => {
       stopped = true
       clearWatchdog()
+      settleReady()
       controller.abort()
     },
     addChildSession: (id: string) => {

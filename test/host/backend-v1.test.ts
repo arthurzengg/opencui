@@ -60,8 +60,10 @@ describe("opencode 1.x adapter (#689)", () => {
     const iterator = stream[Symbol.asyncIterator]()
     const first = iterator.next()
     await server.awaitClient()
+    // A server's first words on the stream come through like any event.
+    expect((await first).value).toMatchObject({ payload: { type: "server.connected" } })
     server.push({ type: "session.idle", sessionID: "ses_test" })
-    expect((await first).value).toMatchObject({ type: "session.idle", properties: { sessionID: "ses_test" } })
+    expect((await iterator.next()).value).toMatchObject({ type: "session.idle", properties: { sessionID: "ses_test" } })
     controller.abort()
     expect((await iterator.next()).done).toBe(true)
   })

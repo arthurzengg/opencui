@@ -31,6 +31,13 @@ export type MockOpencodeServer = {
   push: (event: ScriptedEvent) => void
   /** Resolves once at least one SSE client connects. */
   awaitClient: () => Promise<void>
+  /**
+   * Leave event stream requests unanswered until `releaseStreams()`: the
+   * moments in which a client has asked for the stream and the server has
+   * not opened it yet.
+   */
+  holdStreams: () => void
+  releaseStreams: () => void
   /** End every open SSE response (a transport drop) while the server stays up. */
   dropClients: () => void
   /** Records of every prompt the SDK pushed to the server. */
@@ -202,6 +209,8 @@ export async function startMockOpencode(): Promise<MockOpencodeServer> {
   const providerAuthRemoveCalls: string[] = []
   let authRemoveSupported = true
   let clientResolver: (() => void) | undefined
+  let streamsHeld = false
+  const heldStreams: Array<() => void> = []
 
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
     void handle(req, res)
@@ -235,16 +244,23 @@ export async function startMockOpencode(): Promise<MockOpencodeServer> {
 
     // SSE event stream (the SDK calls client.global.event which hits /global/event)
     if (path === "/global/event" || path === "/event") {
-      res.statusCode = 200
-      res.setHeader("content-type", "text/event-stream")
-      res.setHeader("cache-control", "no-cache")
-      res.setHeader("connection", "keep-alive")
-      sseClients.push(res)
-      for (const line of pendingEvents.splice(0)) res.write(line)
-      if (clientResolver) {
-        clientResolver()
-        clientResolver = undefined
+      const open = () => {
+        res.statusCode = 200
+        res.setHeader("content-type", "text/event-stream")
+        res.setHeader("cache-control", "no-cache")
+        res.setHeader("connection", "keep-alive")
+        // A server's first words on every stream (recorded from 1.18.30 and
+        // 1.19.6). The panel takes the stream for open once it has them.
+        res.write(`data: ${JSON.stringify({ payload: { id: "evt_25dcfc93f001JWPFKMhNzgzIX5", type: "server.connected", properties: {} } })}\n\n`)
+        sseClients.push(res)
+        for (const line of pendingEvents.splice(0)) res.write(line)
+        if (clientResolver) {
+          clientResolver()
+          clientResolver = undefined
+        }
       }
+      if (streamsHeld) heldStreams.push(open)
+      else open()
       req.on("close", () => {
         const i = sseClients.indexOf(res)
         if (i >= 0) sseClients.splice(i, 1)
@@ -611,6 +627,13 @@ export async function startMockOpencode(): Promise<MockOpencodeServer> {
       return new Promise<void>((resolve) => {
         clientResolver = resolve
       })
+    },
+    holdStreams() {
+      streamsHeld = true
+    },
+    releaseStreams() {
+      streamsHeld = false
+      for (const open of heldStreams.splice(0)) open()
     },
     dropClients() {
       // Splice first so a push racing the client's own close never writes to
