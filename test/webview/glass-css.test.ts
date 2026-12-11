@@ -80,6 +80,27 @@ describe("glass surfaces (#790)", () => {
     }
   })
 
+  // A weak blur leaves a line of text behind the question as a row of smudges
+  // behind its words, and a frosted strip above it smears whatever passes
+  // (#833). Text fades out under the question instead and is frosted like
+  // the text under a card.
+  it("fades the transcript out under the pinned question and blurs nothing above it", () => {
+    const strip = declarations(".messages::before")
+    expect(strip).not.toContain("backdrop-filter")
+    expect(strip).toContain("background: linear-gradient(to bottom, var(--color-bg-panel), transparent)")
+
+    const fade = declarations(".msg.role-user::after")
+    expect(fade).not.toContain("backdrop-filter")
+    expect(fade).toContain("top: calc(-1 * (var(--messages-pad-top) + var(--bubble-border-width)))")
+    expect(fade).toContain("background: linear-gradient(to top, transparent, var(--color-bg-panel) calc(100% - var(--messages-pad-top)))")
+    // Under the glass, which is what frosts the text the fade leaves.
+    expect(fade).toContain("z-index: -2")
+    expect(declarations(".msg.role-user::before")).toContain("z-index: -1")
+
+    const blur = (name: string, from: string) => Number(new RegExp(`${name}: (\\d+)px`).exec(from)![1])
+    expect(blur("--glass-surface-blur", declarations(".msg.role-user"))).toBeGreaterThanOrEqual(blur("--glass-blur", css))
+  })
+
   // The two names glass-refraction.ts shares with the stylesheet: a rename on
   // one side leaves the pinned question without its bend and nothing fails.
   it("names the blur the refraction script reads and takes its filter back", () => {
