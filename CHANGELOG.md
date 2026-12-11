@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-11
+
+### Fixed
+
+- A prompt the opencode server refuses at once now ends with the reason under it in the chat. It used to leave the panel on "Thinking" until Stop, most often on the first prompt after a window opened, or end with nothing in the chat to say why. The usual cause is a saved model the server no longer lists or a saved agent it does not know; for such a model the chat says so ("openai/gpt-5.5 is not available on this opencode server. Pick another model and send again."). A refusal is reported once, in one line: an opencode 1.x server sends it twice, the second time with a stack trace. If the server reports nothing for a prompt and is not running it, the turn ends after 30 seconds and says so (#831, #832).
+- Text that scrolls under the pinned question fades out on its way up, instead of showing as smudges behind the question and a smear above it. The question now blurs what is behind it as strongly as the cards above the composer do. High-contrast themes and the reduced-transparency setting are unchanged (#833, #834).
+
 ## [2.1.0] - 2026-12-08
 
 ### Added
