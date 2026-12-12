@@ -17,9 +17,11 @@ import { promptHistory } from "./prompt-history"
 import { turnUsage } from "./usage-format"
 import { AgentTasksContext, TurnStartContext } from "./trace-context"
 import { startRefraction } from "./glass-refraction"
+import { keepSelectionForCopy } from "./copy-selection"
 
 export default function App() {
   useEffect(() => startRefraction(document.body), [])
+  useEffect(() => keepSelectionForCopy(), [])
   const {
     state,
     send,
