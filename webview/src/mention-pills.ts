@@ -1,6 +1,6 @@
 import type { Attachment, ConversationMention } from "./protocol"
 import { fileTypeCodicon } from "./file-icons"
-import { findMentionRanges, makeAttachmentLabel } from "./mention-tokens"
+import { findMentionRanges, makeAttachmentLabel, makeConversationLabel } from "./mention-tokens"
 
 /**
  * How a mention reads on screen (#841). A composer and a sent message show a
@@ -41,6 +41,9 @@ export type ResolvedPrompt = {
   conversationMentions: ConversationMention[]
   attachments: Attachment[]
 }
+
+/** New text and where the caret goes in it. */
+export type Placed = { text: string; caret: number }
 
 type Range = { start: number; end: number }
 type Entries = ReadonlyMap<string, MentionTarget>
@@ -143,6 +146,12 @@ function pillOf(label: string, target: MentionTarget): Pill {
   const slash = label.lastIndexOf("/")
   const name = label.slice(slash + 1)
   return { kind: "file", icon: fileTypeCodicon(mentionFile(name)), dir: label.slice(0, slash + 1), name, title: target.path }
+}
+
+function sameTarget(a: MentionTarget, b: MentionTarget): boolean {
+  if (a.kind === "file") return b.kind === "file" && a.path === b.path
+  if (a.kind === "chat") return b.kind === "chat" && a.id === b.id
+  return b.kind === "attachment" && a.attachment === b.attachment
 }
 
 /** A path's endings from `from` on, each one folder longer, the whole path last. */
@@ -270,6 +279,14 @@ export class MentionBook {
     this.entries.clear()
   }
 
+  snapshot(): Entries {
+    return new Map(this.entries)
+  }
+
+  restore(entries: Entries) {
+    this.entries = new Map(entries)
+  }
+
   /**
    * Take a saved prompt in place of whatever was held, and answer its text as
    * shown. The short labels are kept only if they read back as the saved text
@@ -291,5 +308,108 @@ export class MentionBook {
   /** The shown text as it is saved and sent, with what it mentions, in the order of the text. */
   resolve(text: string): ResolvedPrompt {
     return resolveWith(text, this.entries)
+  }
+
+  /**
+   * Put a file's pill in place of `text[start, end)`, the `@query` a picker
+   * completes. A file whose name another pill in the text already shows gets
+   * its folder, and so does that pill.
+   */
+  placeFile(path: string, text: string, start: number, end: number): Placed {
+    const ranges = this.rangesOutside(text, start, end)
+    const shown = new Set(ranges.map((r) => text.slice(r.start + 1, r.end)))
+    // A label nothing in the text shows is left over from a pill since deleted.
+    const free = (label: string, target: MentionTarget) => {
+      const holder = this.entries.get(label)
+      return !holder || sameTarget(holder, target) || !shown.has(label)
+    }
+    const files = new Map<string, string>()
+    for (const label of shown) {
+      const target = this.entries.get(label)
+      if (target?.kind === "file") files.set(target.path, label)
+    }
+    const together = shortFileLabels([...new Set([...files.keys(), path])])
+    const naming = new Map<string, string>()
+    for (const [other, old] of files) {
+      const want = together.get(other)!
+      if (other === path || want.length <= old.length) continue
+      const target: MentionTarget = { kind: "file", path: other }
+      const label = endings(other, want).find((l) => free(l, target)) ?? other
+      this.entries.delete(old)
+      this.entries.set(label, target)
+      shown.delete(old)
+      shown.add(label)
+      naming.set(old, label)
+    }
+    const target: MentionTarget = { kind: "file", path }
+    let label = files.get(path) ?? endings(path, together.get(path)!).find((l) => free(l, target))
+    if (label === undefined) {
+      // A file at the root has one name, and something else in the text goes by it.
+      label = path
+      this.rename(label, naming)
+    }
+    this.entries.set(label, target)
+    if (free(path, target)) this.entries.set(path, target)
+    return this.splice(text, start, end, label, ranges, naming)
+  }
+
+  /** Put a chat's pill in place of `text[start, end)`. */
+  placeChat(chat: { id: string; title: string }, text: string, start: number, end: number): Placed {
+    const held = [...this.entries].find(([, t]) => t.kind === "chat" && t.id === chat.id)
+    let label = held?.[0]
+    if (label === undefined) {
+      const savedLabels = new Set<string>()
+      for (const target of this.entries.values()) {
+        if (target.kind === "file") savedLabels.add(target.path)
+        if (target.kind === "chat") savedLabels.add(target.saved)
+      }
+      const saved = makeConversationLabel(chat.title, savedLabels)
+      label = numbered(chatLabel(saved), (l) => this.entries.has(l))
+      this.entries.set(label, { kind: "chat", id: chat.id, saved })
+    }
+    return this.splice(text, start, end, label, this.rangesOutside(text, start, end), new Map())
+  }
+
+  /** Put attached files at the caret, each a pill with a space after it. */
+  attach(attachments: Attachment[], text: string, caret: number): Placed {
+    let insertion = ""
+    for (const attachment of attachments) {
+      const label = makeAttachmentLabel(attachment.filename, this.labels())
+      this.entries.set(label, { kind: "attachment", attachment })
+      insertion += "@" + label + " "
+    }
+    const before = text.slice(0, caret)
+    const after = text.slice(caret)
+    const last = before.slice(-1)
+    const lead = last !== "" && !/\s/.test(last) ? " " : ""
+    const placed = lead + (after.startsWith(" ") ? insertion.trimEnd() : insertion)
+    return { text: before + placed + after, caret: before.length + placed.length }
+  }
+
+  private rangesOutside(text: string, start: number, end: number): Range[] {
+    return findMentionRanges(text, this.labels()).filter((r) => r.end <= start || r.start >= end)
+  }
+
+  /** Give `label` up: whatever holds it goes by another name from now on. */
+  private rename(label: string, naming: Map<string, string>) {
+    const holder = this.entries.get(label)
+    if (!holder) return
+    const taken = (l: string) => this.entries.has(l)
+    const next =
+      holder.kind === "attachment"
+        ? makeAttachmentLabel(holder.attachment.filename, this.labels())
+        : holder.kind === "chat"
+          ? numbered(label, taken)
+          : holder.path
+    this.entries.delete(label)
+    this.entries.set(next, holder)
+    naming.set(label, next)
+  }
+
+  private splice(text: string, start: number, end: number, label: string, ranges: Range[], naming: ReadonlyMap<string, string>): Placed {
+    const head = rewrite(text, ranges, naming, 0, start)
+    const tail = rewrite(text, ranges, naming, end)
+    const insert = "@" + label
+    return { text: head + insert + (tail.startsWith(" ") ? "" : " ") + tail, caret: head.length + insert.length + 1 }
   }
 }

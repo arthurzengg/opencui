@@ -158,6 +158,27 @@ describe("QueuedMessages", () => {
     expect(onRemove).toHaveBeenCalledWith("q1")
   })
 
+  // The queue holds a prompt as it will be sent; one line has no room for its paths.
+  it("names a queued prompt's mentions the way the composer did, the whole prompt a hover away", () => {
+    const text = "fix @webview/src/components/PromptBox.tsx like @chat:Old_chat"
+    render(
+      <QueuedMessages
+        queued={[
+          {
+            id: "q1",
+            text,
+            mentions: ["webview/src/components/PromptBox.tsx"],
+            conversationMentions: [{ label: "chat:Old_chat", id: "old" }],
+          },
+        ]}
+        onRemove={vi.fn()}
+      />,
+    )
+    const row = screen.getByRole("listitem")
+    expect(row.querySelector(".queued-text")!.textContent).toBe("fix @PromptBox.tsx like @Old\u00A0chat")
+    expect(row.getAttribute("title")).toBe(text)
+  })
+
   it("summarizes attachments in the row label", () => {
     const attachment = { id: "att1", mime: "image/png", filename: "shot.png", dataUrl: "data:", bytes: 10 }
     render(

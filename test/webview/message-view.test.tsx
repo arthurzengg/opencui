@@ -163,7 +163,7 @@ describe("MessageView (user role)", () => {
     const bubble = container.querySelector(".msg.role-user") as HTMLElement
     await user.click(bubble)
     await waitFor(() => expect(container.querySelector(".mention-chip")).not.toBeNull())
-    expect(container.querySelector(".mention-chip")?.textContent).toBe("@chat:Old_chat")
+    expect(container.querySelector(".promptbox .mention-chip")?.textContent).toBe("@Old\u00A0chat")
   })
 
   it("freezes the message footprint while the edit overlay expands", async () => {

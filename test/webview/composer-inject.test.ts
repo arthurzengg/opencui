@@ -21,6 +21,14 @@ describe("reducer setComposerText", () => {
     expect(s2.injectedText).toBeUndefined()
   })
 
+  // A prompt handed back by `/undo` comes with what its `@` tokens stand for.
+  it("carries what the restored text mentions", () => {
+    const mentions = ["src/foo.ts"]
+    const conversationMentions = [{ label: "chat:Old_chat", id: "old" }]
+    const s1 = reducer(initialChatState, { type: "setComposerText", text: "@src/foo.ts like @chat:Old_chat", mentions, conversationMentions })
+    expect(s1.injectedText).toEqual({ text: "@src/foo.ts like @chat:Old_chat", nonce: 1, mode: "set", mentions, conversationMentions })
+  })
+
   it("carries an injected mention alongside the text", () => {
     const s1 = reducer(initialChatState, {
       type: "setComposerText",

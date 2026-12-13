@@ -181,9 +181,15 @@ export class BuiltinRunners {
     // sendConversationState posts a `restore`, which queues the review-hunk
     // sync on the ChatView side — no separate trigger needed.
     this.deps.sendConversationState()
-    // Restore the undone prompt so the user can edit and resend. Plain text only:
-    // mentions/attachments are not re-hydrated.
-    this.deps.post({ type: "setComposerText", text: userMessageText(target) })
+    // Restore the undone prompt so the user can edit and resend, with what its
+    // `@` tokens stand for: the composer shows them as pills and a resend
+    // carries the same files and chats (#841). Attachments are not re-hydrated.
+    this.deps.post({
+      type: "setComposerText",
+      text: userMessageText(target),
+      mentions: target.mentions,
+      conversationMentions: target.conversationMentions,
+    })
   }
 
   /** `/redo` — re-apply the most recently undone turn from the in-memory buffer. */

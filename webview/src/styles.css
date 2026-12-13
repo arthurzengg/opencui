@@ -1302,6 +1302,7 @@ button:focus-visible {
    opened for editing wraps as it did, and so does the layer that paints the
    pills behind that textarea. No fill of the pill's own: the wash follows the
    theme's text colour as the selection token does. */
+.promptbox-backdrop .mention-chip,
 .msg.role-user .user-text .mention-chip {
   background: var(--selection-bg);
   border-radius: var(--radius-sm);
@@ -1339,6 +1340,8 @@ button:focus-visible {
 /* The wash is too faint to mark anything under high contrast, where every
    surface is told by its border: the pill is an outline in the theme's, and
    nothing in it is dimmed. */
+body.vscode-high-contrast .promptbox-backdrop .mention-chip,
+body.vscode-high-contrast-light .promptbox-backdrop .mention-chip,
 body.vscode-high-contrast .msg.role-user .user-text .mention-chip,
 body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip {
   background: transparent;
@@ -3172,11 +3175,8 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   user-select: none;
   box-sizing: border-box;
 }
-.promptbox-backdrop .mention-chip {
-  background: var(--selection-bg);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-line) 40%, transparent);
-}
+/* A mention in the composer is the pill a sent message shows, one rule for
+   both (see `.msg.role-user .user-text .mention-chip`). */
 /* A selected chip is a text selection, so it takes the theme's selection
    colour like the rest of the textarea; only its ring is the accent. */
 .promptbox-backdrop .mention-chip-selected {

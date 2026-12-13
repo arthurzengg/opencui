@@ -37,36 +37,6 @@ export function detectMention(text: string, caret: number): MentionState | undef
 }
 
 /**
- * From a textarea text, return the set of `@path` tokens that match a known
- * mention path. The leading boundary is intentionally NOT required to be
- * whitespace — `look@src/foo.ts` is a valid chip, mirroring detectMention's
- * relaxed trigger. The trailing boundary still must be whitespace (or
- * end-of-string), so `@foo.ts` inside `@foo.tsx` does not match.
- */
-export function extractMentions(text: string, known: Set<string>): string[] {
-  const out: string[] = []
-  for (const path of known) {
-    const token = "@" + path
-    // Loop past prefix collisions: when `path` is a prefix of another known
-    // path (`src/foo.ts` vs `src/foo.tsx`), the first occurrence inside the
-    // longer chip fails the trailing-boundary check — but a later occurrence
-    // may still be valid.
-    let from = 0
-    while (true) {
-      const idx = text.indexOf(token, from)
-      if (idx < 0) break
-      const after = text[idx + token.length] ?? ""
-      if (!after || /\s/.test(after)) {
-        out.push(path)
-        break
-      }
-      from = idx + token.length
-    }
-  }
-  return out
-}
-
-/**
  * Find a known @path token whose right edge sits at the caret. Allows the
  * caret to be one position past the end of the chip when the next char is a
  * space — this covers the cursor position right after the auto-inserted
@@ -89,8 +59,10 @@ export function findChipAtCaret(
 
 /**
  * Locate every @path token belonging to `known` within `text`. The leading
- * boundary is NOT required to be whitespace (so `look@src/foo.ts` is matched);
- * the trailing boundary still must be whitespace or end-of-string. A label
+ * boundary is NOT required to be whitespace (so `look@src/foo.ts` is matched,
+ * mirroring detectMention's relaxed trigger); the trailing boundary still
+ * must be whitespace or end-of-string, so `@foo.ts` inside `@foo.tsx` does
+ * not match. A label
  * may hold whitespace itself (a path with a space, a chat's title), so two
  * labels can match at one place, one ending where the other goes on: the
  * longer one is the token.
