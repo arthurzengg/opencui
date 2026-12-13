@@ -45,16 +45,37 @@ jobs:
       - name: Tests (unit + component + mock-opencode E2E)
         run: bun run test
 
-      # Integration tests boot a real VS Code via @vscode/test-electron.
-      # On Linux runners we need xvfb-run to provide a virtual display;
-      # macOS/Windows runners would not need this wrapper.
+      # Integration tests boot a real VS Code via @vscode/test-electron, which
+      # asks for the newest stable build. The cache is keyed by that build:
+      # keyed by the config file it kept the build of the day it was first
+      # saved, and every run after the next release downloaded VS Code again
+      # (#839).
+      - name: Resolve the VS Code build under test
+        id: vscode
+        run: |
+          version=$(curl -fsSL --retry 3 --max-time 20 'https://update.code.visualstudio.com/api/releases/stable?released=true' | jq -r '.[0] // empty')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Cache VS Code test binary
+        id: vscode-cache
+        if: steps.vscode.outputs.version != ''
         uses: actions/cache@v4
         with:
           path: .vscode-test
-          key: vscode-test-${{ runner.os }}-${{ hashFiles('.vscode-test.mjs') }}
-          restore-keys: |
-            vscode-test-${{ runner.os }}-
+          key: vscode-test-${{ runner.os }}-${{ steps.vscode.outputs.version }}
 
+      # The runner's own retry does not survive a connection reset in the
+      # middle of the download, so the download is retried from here.
+      - name: Download VS Code
+        if: steps.vscode-cache.outputs.cache-hit != 'true'
+        run: |
+          for attempt in 1 2 3; do
+            node -e "require('@vscode/test-electron').downloadAndUnzipVSCode()" && exit 0
+            sleep 10
+          done
+          exit 1
+
+      # On Linux runners we need xvfb-run to provide a virtual display;
+      # macOS/Windows runners would not need this wrapper.
       - name: Integration tests (@vscode/test-electron)
         run: xvfb-run --auto-servernum bun run test:integration
