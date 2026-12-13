@@ -224,6 +224,34 @@ describe("ChatView harness: openExternal", () => {
   })
 })
 
+describe("ChatView harness: openFile", () => {
+  const doc = { uri: vscode.Uri.file("/workspace/src/foo.ts") }
+
+  it("selects the whole lines a mention names", async () => {
+    vi.mocked(vscode.workspace.openTextDocument).mockResolvedValueOnce(doc as never)
+    vi.mocked(vscode.window.showTextDocument).mockClear()
+    await harness.send({ type: "openFile", path: "src/foo.ts", lines: [5, 9] })
+    expect(vscode.window.showTextDocument).toHaveBeenCalledWith(doc, { selection: new vscode.Range(4, 0, 9, 0) })
+  })
+
+  it("opens the file with no selection when the lines are not lines", async () => {
+    for (const lines of [[0, 3], [9, 5], [1.5, 2]] as Array<[number, number]>) {
+      vi.mocked(vscode.workspace.openTextDocument).mockResolvedValueOnce(doc as never)
+      vi.mocked(vscode.window.showTextDocument).mockClear()
+      await harness.send({ type: "openFile", path: "src/foo.ts", lines })
+      expect(vscode.window.showTextDocument).toHaveBeenCalledWith(doc)
+    }
+  })
+
+  // An old message can name a file that has moved since.
+  it("says so when the file cannot be opened", async () => {
+    vi.mocked(vscode.workspace.openTextDocument).mockRejectedValueOnce(new Error("no such file"))
+    vi.mocked(vscode.window.showWarningMessage).mockClear()
+    await harness.send({ type: "openFile", path: "src/gone.ts" })
+    expect(vscode.window.showWarningMessage).toHaveBeenCalledWith("OpenCode Panel: could not open src/gone.ts.")
+  })
+})
+
 describe("ChatView harness: addSelectionToChat", () => {
   it("injects the context label into the composer after mounted", async () => {
     const win = vscode.window as unknown as { activeTextEditor: unknown }

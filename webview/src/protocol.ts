@@ -626,7 +626,8 @@ export type Inbound =
   /** Rename an unopened session on the server; its server title is the only one it has (#662). */
   | { type: "renameSession"; sessionID: string; title: string }
   | { type: "apply"; code: string; language?: string }
-  | { type: "openFile"; path: string }
+  /** `lines` selects whole lines, first and last, 1-based: a mention's `#L5-9`. */
+  | { type: "openFile"; path: string; lines?: [number, number] }
   | { type: "openExternal"; url: string }
   | { type: "openReviewChange"; change: ReviewChange }
   | { type: "reviewAllInChange"; source: string; path: string; action: ReviewHunkState }

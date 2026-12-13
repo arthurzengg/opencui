@@ -90,7 +90,10 @@ export function findChipAtCaret(
 /**
  * Locate every @path token belonging to `known` within `text`. The leading
  * boundary is NOT required to be whitespace (so `look@src/foo.ts` is matched);
- * the trailing boundary still must be whitespace or end-of-string.
+ * the trailing boundary still must be whitespace or end-of-string. A label
+ * may hold whitespace itself (a path with a space, a chat's title), so two
+ * labels can match at one place, one ending where the other goes on: the
+ * longer one is the token.
  */
 export function findMentionRanges(text: string, known: Set<string>): Array<{ start: number; end: number }> {
   const ranges: Array<{ start: number; end: number }> = []
@@ -107,7 +110,7 @@ export function findMentionRanges(text: string, known: Set<string>): Array<{ sta
       from = idx + token.length
     }
   }
-  ranges.sort((a, b) => a.start - b.start)
+  ranges.sort((a, b) => a.start - b.start || b.end - a.end)
   const out: Array<{ start: number; end: number }> = []
   let prevEnd = -1
   for (const r of ranges) {

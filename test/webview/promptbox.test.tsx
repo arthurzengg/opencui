@@ -853,6 +853,14 @@ describe("findMentionRanges", () => {
     expect(findMentionRanges("@foo.tsx", new Set(["foo.ts"]))).toEqual([])
   })
 
+  // A label may hold whitespace, so a shorter one can end where a longer one
+  // goes on. Whichever the set listed first used to win.
+  it("takes the longer of two labels that match at one place", () => {
+    for (const known of [["docs/My", "docs/My File.md"], ["docs/My File.md", "docs/My"]]) {
+      expect(findMentionRanges("see @docs/My File.md now", new Set(known))).toEqual([{ start: 4, end: 20 }])
+    }
+  })
+
   it("matches @path at end of string", () => {
     expect(findMentionRanges("see @x.ts", new Set(["x.ts"]))).toEqual([
       { start: 4, end: 9 },

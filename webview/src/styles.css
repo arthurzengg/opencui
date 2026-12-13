@@ -1295,6 +1295,66 @@ button:focus-visible {
 .msg.role-user .user-text .user-link:hover {
   color: var(--vscode-textLink-activeForeground);
 }
+/* A mention: the icon of its kind, then its name (#841). The pill takes
+   exactly the room of its text, `@name`. The margin gives back what the
+   padding adds, and the `@` stays in the text, unseen, with the icon drawn in
+   its box. The composer's textarea holds those same characters, so a message
+   opened for editing wraps as it did, and so does the layer that paints the
+   pills behind that textarea. No fill of the pill's own: the wash follows the
+   theme's text colour as the selection token does. */
+.msg.role-user .user-text .mention-chip {
+  background: var(--selection-bg);
+  border-radius: var(--radius-sm);
+  padding: 0 3px;
+  margin: 0 -3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.mention-at {
+  position: relative;
+  color: transparent;
+}
+.mention-at > .codicon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+/* A folder is there only to tell two files of one name apart. */
+.mention-dir {
+  color: var(--vscode-descriptionForeground);
+}
+.msg.role-user .user-text .mention-chip.is-link {
+  cursor: pointer;
+}
+.msg.role-user .user-text .mention-chip.is-link:hover {
+  background: color-mix(in srgb, var(--vscode-foreground) 20%, transparent);
+}
+.msg.role-user .user-text .mention-chip.is-link:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+/* The wash is too faint to mark anything under high contrast, where every
+   surface is told by its border: the pill is an outline in the theme's, and
+   nothing in it is dimmed. */
+body.vscode-high-contrast .msg.role-user .user-text .mention-chip,
+body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+body.vscode-high-contrast .mention-at > .codicon,
+body.vscode-high-contrast-light .mention-at > .codicon,
+body.vscode-high-contrast .mention-dir,
+body.vscode-high-contrast-light .mention-dir {
+  color: var(--vscode-foreground);
+}
+body.vscode-high-contrast .msg.role-user .user-text .mention-chip.is-link:hover,
+body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:hover {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
 /* Hover / focus rules are scoped to `[data-edit-phase="view"]` so they
    physically cannot fire while the edit overlay is mounted. */
 .msg.role-user.is-editable[data-edit-phase="view"] {
