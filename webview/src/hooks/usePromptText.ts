@@ -1,13 +1,21 @@
-import { useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
-// Hard upper bound on the auto-grow textarea height. Past this, the
-// textarea's own scrollbar takes over so the prompt box doesn't keep eating
-// chat real estate when the user pastes or types a long message. MUST stay
-// in sync with the CSS variable --message-max-height in styles.css — the
-// same cap is shared with .promptbox textarea (the bottom prompt + the
-// in-place edit textarea) and .msg.role-user .user-text (rendered user
-// message), so all three views collapse to the same visual ceiling.
-export const TEXTAREA_MAX_HEIGHT = 160
+/**
+ * Size the textarea to its text and put the layer behind it on the same box.
+ * The backdrop paints what belongs to the textarea's glyphs (mention pills,
+ * link underlines), so it has to wrap and scroll exactly as the textarea
+ * does. CSS caps the textarea (--message-max-height); past the cap it scrolls
+ * and its scrollbar takes width, so the backdrop gives up the same width and
+ * follows the scroll position. A backdrop sized by its own rule drew a
+ * mention's highlight 55px away from its text in a ten-line prompt (#842).
+ */
+export function fitPromptLayers(textarea: HTMLTextAreaElement, backdrop: HTMLElement | null) {
+  textarea.style.height = "auto"
+  textarea.style.height = textarea.scrollHeight + "px"
+  if (!backdrop) return
+  backdrop.style.right = textarea.offsetWidth - textarea.clientWidth + "px"
+  backdrop.scrollTop = textarea.scrollTop
+}
 
 /**
  * Owns the prompt textarea's text state, refs, auto-resize, and the
@@ -29,13 +37,22 @@ export function usePromptText(initialText: string = "") {
   const pendingCursor = useRef<number | null>(null)
 
   useLayoutEffect(() => {
-    if (!ref.current) return
-    ref.current.style.height = "auto"
-    ref.current.style.height = Math.min(ref.current.scrollHeight, TEXTAREA_MAX_HEIGHT) + "px"
-    if (backdropRef.current) {
-      backdropRef.current.style.height = ref.current.style.height
-    }
+    if (ref.current) fitPromptLayers(ref.current, backdropRef.current)
   }, [text])
+
+  // A narrower panel wraps the same text onto more lines.
+  useEffect(() => {
+    const textarea = ref.current
+    if (!textarea || typeof ResizeObserver === "undefined") return
+    let width = textarea.offsetWidth
+    const observer = new ResizeObserver(() => {
+      if (textarea.offsetWidth === width) return
+      width = textarea.offsetWidth
+      fitPromptLayers(textarea, backdropRef.current)
+    })
+    observer.observe(textarea)
+    return () => observer.disconnect()
+  }, [])
 
   useLayoutEffect(() => {
     if (pendingCursor.current !== null && ref.current) {

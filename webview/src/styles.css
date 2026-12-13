@@ -171,10 +171,9 @@
   /* Shared max-height for the bottom prompt textarea AND the rendered
      user message bubble. Keeping the two in lockstep is what makes the
      in-place edit affordance feel like "the same input as the bottom
-     box" rather than "a different sized panel". If you change this,
-     also update TEXTAREA_MAX_HEIGHT in webview/src/components/PromptBox.tsx
-     — the JS clamp on textarea.style.height must match this cap or the
-     CSS scrollbar will fight with the inline style. */
+     box" rather than "a different sized panel". This is the only cap:
+     the script sizes the textarea to its text and never to a limit of
+     its own (#842). */
   --message-max-height:  120px;
 
   /* === Legacy aliases === */
@@ -3136,12 +3135,12 @@ button:focus-visible {
 .promptbox textarea {
   width: 100%;
   min-height: 48px;
-  /* Hard upper bound mirrors the JS TEXTAREA_MAX_HEIGHT in PromptBox.tsx —
-     once the scroll height exceeds the cap, the textarea's own vertical
-     scrollbar takes over rather than letting the input keep eating chat
-     real estate. Shares --message-max-height with the rendered user
-     message bubble so the bottom prompt and an in-place edit (or a sent
-     long message) all collapse to the same visual ceiling. */
+  /* The script sizes the textarea to its text and this is the cap: past it
+     the textarea's own vertical scrollbar takes over rather than letting
+     the input keep eating chat real estate. Shares --message-max-height
+     with the rendered user message bubble so the bottom prompt and an
+     in-place edit (or a sent long message) all collapse to the same
+     visual ceiling. */
   max-height: var(--message-max-height);
   overflow-y: auto;
   /* Stop wheel events from chaining to `.messages` once the textarea
