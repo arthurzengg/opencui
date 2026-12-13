@@ -2,6 +2,8 @@ import type { Pill } from "../mention-pills"
 
 type Props = {
   pill: Pill
+  /** Armed by Backspace in the composer: the next one deletes it. */
+  selected?: boolean
   /** Shown on hover in place of the pill's own: a chat's title as it reads today. */
   title?: string
   /** Opens what the pill stands for. Without it the pill is not a control. */
@@ -15,7 +17,7 @@ type Props = {
  * characters and has to wrap as this does, and a sent message must not
  * re-wrap when it is opened for editing.
  */
-export function MentionPill({ pill, title, onOpen }: Props) {
+export function MentionPill({ pill, selected, title, onOpen }: Props) {
   const body = (
     <>
       <span className="mention-lead">
@@ -30,7 +32,7 @@ export function MentionPill({ pill, title, onOpen }: Props) {
   const hover = title ?? pill.title
   if (!onOpen) {
     return (
-      <span className="mention-chip" data-kind={pill.kind} title={hover}>
+      <span className={selected ? "mention-chip mention-chip-selected" : "mention-chip"} data-kind={pill.kind} title={hover}>
         {body}
       </span>
     )

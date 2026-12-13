@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import type { Attachment, CommandInfo, ContextUsage, ConversationMention, ConversationSummary, DirEntry, FileSearchHit } from "../protocol"
-import { findChipAtCaret, findTokenRanges } from "../mention-tokens"
+import { findChipAtCaret, findTokenRanges, touchedMentions } from "../mention-tokens"
 import { MentionBook, type MentionTarget } from "../mention-pills"
+import { pillTitleAt } from "../pill-windows"
+import { usePillWindows } from "../hooks/usePillWindows"
+import { MentionPill } from "./MentionPill"
 import { spendLabel } from "../usage-format"
 import { parseCommandInput } from "../command-tokens"
 import { clipboardHasImage, readPastedImages } from "../paste-attachments"
@@ -122,6 +125,26 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
   }
   const book = bookRef.current
   const { text, setText, ref, backdropRef, pendingCursor } = usePromptText(firstText.current)
+  const cutPillWindows = usePillWindows(ref, backdropRef)
+  // The pills the selection reaches into, by where they start. A pill's icon
+  // and folder show through a window in the textarea, and the textarea shows
+  // its caret and a selection only where it paints, so such a pill is drawn
+  // as its text, `@name`, for as long as the selection is in it.
+  const [openPills, setOpenPills] = useState("")
+  const readOpenPills = () => {
+    const textarea = ref.current
+    if (!textarea) return
+    const starts =
+      document.activeElement === textarea
+        ? touchedMentions(textarea.value, book.labels(), textarea.selectionStart, textarea.selectionEnd)
+        : []
+    setOpenPills(starts.join(","))
+  }
+  useEffect(() => {
+    document.addEventListener("selectionchange", readOpenPills)
+    return () => document.removeEventListener("selectionchange", readOpenPills)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // The Stop ring joins the shared breathing clock (#621).
   const stopPhase = useLivePhase(busy && !aborting)
   // The Send button renders a disabled "Stopping…" while aborting, but Enter
@@ -798,7 +821,10 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
       <div className="promptbox-input">
         <div ref={popoverHostRef} className="promptbox-textarea-wrap" onMouseMove={onPopoverMouseMove}>
         <div ref={backdropRef} className="promptbox-backdrop" aria-hidden="true">
-          {renderHighlightedText(text, book.labels(), selectedChipStart)}
+          {renderHighlightedText(text, book, {
+            selected: selectedChipStart,
+            open: new Set(openPills ? openPills.split(",").map(Number) : []),
+          })}
         </div>
         <textarea
           ref={ref}
@@ -812,8 +838,22 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
           onSelect={onSelect}
           onScroll={(e) => {
             if (backdropRef.current) backdropRef.current.scrollTop = e.currentTarget.scrollTop
+            cutPillWindows()
           }}
+          // The pills are paint behind the textarea, so a hover over one is
+          // the textarea's: its title names what that pill stands for.
+          onMouseMove={(e) => {
+            const title = pillTitleAt(backdropRef.current, e.clientX, e.clientY)
+            if (e.currentTarget.title !== title) e.currentTarget.title = title
+          }}
+          // A title is also the textarea's name to a screen reader: it is
+          // there only while the pointer is on a pill.
+          onMouseLeave={(e) => {
+            if (e.currentTarget.title) e.currentTarget.title = ""
+          }}
+          onFocus={readOpenPills}
           onBlur={() => {
+            setOpenPills("")
             // Defer so onMouseDown on a hit can fire first.
             clearTimeout(blurTimer.current)
             blurTimer.current = setTimeout(() => {
@@ -1136,19 +1176,20 @@ function ChevronIcon() {
 }
 
 /**
- * Render `text` for the backdrop layer: known @path tokens are wrapped in a
- * `.mention-chip` span so they get a colored background through the
- * transparent textarea above, and http(s) URLs in a `.link-token` span for a
- * link-colored underline. The rendered text width must remain
- * character-for-character identical to the textarea, so both are purely
- * paint — no padding/border that would shift glyph positions.
+ * Render `text` for the backdrop layer: each mention `book` holds as its
+ * pill, and http(s) URLs in a `.link-token` span for a link-colored
+ * underline. The rendered text must remain character-for-character identical
+ * to the textarea's, and take the same room: a pill keeps its `@` in the
+ * text and gives back in margin what it adds in padding. A pill in `open`
+ * (the selection reaches into it) is drawn as its bare text, with no lead
+ * for a window to be cut over.
  */
 export function renderHighlightedText(
   text: string,
-  known: Set<string>,
-  selectedChipStart?: number,
+  book: MentionBook,
+  marks: { selected?: number; open?: ReadonlySet<number> } = {},
 ): ReactNode[] {
-  const ranges = findTokenRanges(text, known)
+  const ranges = findTokenRanges(text, book.labels())
   if (ranges.length === 0) {
     return [text + "\n"]
   }
@@ -1163,14 +1204,15 @@ export function renderHighlightedText(
         </span>,
       )
     } else {
-      const selected = selectedChipStart === r.start
+      const pill = book.pill(text.slice(r.start + 1, r.end))!
       out.push(
-        <span
-          key={r.start}
-          className={"mention-chip" + (selected ? " mention-chip-selected" : "")}
-        >
-          {text.slice(r.start, r.end)}
-        </span>,
+        marks.open?.has(r.start) ? (
+          <span key={r.start} className="mention-chip is-open" title={pill.title}>
+            {text.slice(r.start, r.end)}
+          </span>
+        ) : (
+          <MentionPill key={r.start} pill={pill} selected={marks.selected === r.start} />
+        ),
       )
     }
     cursor = r.end

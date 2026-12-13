@@ -890,6 +890,114 @@ describe("PromptBox mention pills (#841)", () => {
     expect(onSend).toHaveBeenCalledWith("@src/foo.ts#L5-9 why", ["src/foo.ts#L5-9"], undefined, undefined)
   })
 
+  async function pickFoo() {
+    const user = userEvent.setup()
+    const view = render(
+      <PromptBox
+        busy={false}
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        searchFiles={vi.fn().mockResolvedValue([{ path: "src/foo.ts", name: "foo.ts" }])}
+      />,
+    )
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
+    await enterFilesCategory(user, textarea)
+    await waitFor(() => expect(screen.getByText("src/foo.ts")).toBeInTheDocument())
+    await user.keyboard("{Enter}")
+    const chip = () => view.container.querySelector(".promptbox-backdrop .mention-chip") as HTMLElement
+    const select = (start: number, end = start) => {
+      textarea.setSelectionRange(start, end)
+      fireEvent(document, new Event("selectionchange"))
+    }
+    return { ...view, user, textarea, chip, select }
+  }
+
+  it("draws a pill behind the textarea: the icon in the place of the `@`, the folder of a shared name", async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <PromptBox busy={false} onSend={vi.fn()} onAbort={vi.fn()} searchFiles={vi.fn().mockResolvedValue(views)} />,
+    )
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
+    await enterFilesCategory(user, textarea)
+    await waitFor(() => expect(screen.getByText("src/chat/view.ts")).toBeInTheDocument())
+    await user.keyboard("{Enter}")
+    await enterFilesCategory(user, textarea)
+    await waitFor(() => expect(screen.getByText("src/inline/view.ts")).toBeInTheDocument())
+    await user.keyboard("{ArrowDown}{Enter}")
+    const backdrop = container.querySelector(".promptbox-backdrop")!
+    const chips = [...backdrop.querySelectorAll(".mention-chip")]
+    expect(chips.map((c) => c.querySelector(".mention-lead .mention-dir")?.textContent)).toEqual(["chat/", "inline/"])
+    for (const chip of chips) expect(chip.querySelector(".mention-lead .mention-at .codicon-file-code")).not.toBeNull()
+    // Whatever a pill draws, the layer holds the textarea's characters and no
+    // other: the two must wrap alike.
+    expect(backdrop.textContent).toBe(textarea.value + "\n")
+  })
+
+  // The textarea paints nothing where a pill's lead shows through it, a caret
+  // and a selection included.
+  it("draws a pill the selection reaches into as its bare text, and as a pill again once the selection has left", async () => {
+    const { textarea, chip, select } = await pickFoo()
+    expect(textarea.value).toBe("@foo.ts ")
+    expect(chip().querySelector(".mention-lead")).not.toBeNull()
+    select(3)
+    expect(chip()).toHaveClass("is-open")
+    expect(chip().querySelector(".mention-lead")).toBeNull()
+    expect(chip().textContent).toBe("@foo.ts")
+    // Beside the pill, at either end, is not in it.
+    select(7)
+    expect(chip().querySelector(".mention-lead")).not.toBeNull()
+    select(0)
+    expect(chip().querySelector(".mention-lead")).not.toBeNull()
+    select(5, 8)
+    expect(chip()).toHaveClass("is-open")
+    // Without focus the textarea shows no selection.
+    fireEvent.blur(textarea)
+    expect(chip().querySelector(".mention-lead")).not.toBeNull()
+  })
+
+  // jsdom lays nothing out, so the lead's box is given. What is pinned is the
+  // wiring: the windows are cut on every commit and again when the textarea scrolls.
+  it("cuts a window in the textarea over a pill's lead, moves it on scroll and closes it with the pill", async () => {
+    let top = 6
+    const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function (this: HTMLElement) {
+      if (!this.classList.contains("mention-lead")) return [] as unknown as DOMRectList
+      return [{ left: 8, top, right: 19.86, bottom: top + 15 }] as unknown as DOMRectList
+    })
+    try {
+      const { textarea, select } = await pickFoo()
+      expect(textarea.style.getPropertyValue("mask-position")).toBe("0 0, 9px 6px")
+      top = -9
+      fireEvent.scroll(textarea)
+      expect(textarea.style.getPropertyValue("mask-position")).toBe("0 0, 9px -9px")
+      // An open pill has no lead: the textarea paints all of it again.
+      select(3)
+      expect(textarea.style.getPropertyValue("mask-image")).toBe("")
+    } finally {
+      rects.mockRestore()
+    }
+  })
+
+  it("keeps the icon on a pill Backspace has armed", async () => {
+    const { user, chip } = await pickFoo()
+    await user.keyboard("{Backspace}")
+    expect(chip()).toHaveClass("mention-chip-selected")
+    expect(chip().querySelector(".mention-lead .codicon")).not.toBeNull()
+  })
+
+  // The pill is paint behind the textarea, so the hover is the textarea's.
+  it("names the pill under the pointer in the textarea's title, and only while the pointer is on it", async () => {
+    const { textarea, chip } = await pickFoo()
+    const box = { left: 20, top: 6, right: 80, bottom: 21 }
+    chip().getClientRects = () => [box] as unknown as DOMRectList
+    fireEvent.mouseMove(textarea, { clientX: 40, clientY: 12 })
+    expect(textarea.title).toBe("src/foo.ts")
+    fireEvent.mouseMove(textarea, { clientX: 140, clientY: 12 })
+    expect(textarea.title).toBe("")
+    fireEvent.mouseMove(textarea, { clientX: 40, clientY: 12 })
+    fireEvent.mouseLeave(textarea)
+    expect(textarea.title).toBe("")
+  })
+
   // The draft's `@view.ts` and the recalled prompt's are two files. Labels
   // kept in one pile would send the draft with the recalled prompt's file.
   it("comes back from history to a draft whose pills still stand for its own files", async () => {

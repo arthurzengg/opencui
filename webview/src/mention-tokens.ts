@@ -94,6 +94,17 @@ export function findMentionRanges(text: string, known: Set<string>): Array<{ sta
   return out
 }
 
+/**
+ * The mentions a selection reaches into, by where each starts: a caret
+ * strictly inside one, or a selection over any part of one. A caret at
+ * either end of a mention is beside it, not in it.
+ */
+export function touchedMentions(text: string, known: Set<string>, start: number, end: number): number[] {
+  return findMentionRanges(text, known)
+    .filter((r) => (start === end ? r.start < start && start < r.end : start < r.end && end > r.start))
+    .map((r) => r.start)
+}
+
 export type LinkRange = { start: number; end: number; url: string }
 
 const CLOSERS: Record<string, string> = { ")": "(", "]": "[", "}": "{" }
