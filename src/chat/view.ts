@@ -68,7 +68,7 @@ import { EditorRows } from "../review/editor-rows"
 import { BaselineFile } from "../review/baseline-file"
 import { TypedChanges } from "../review/typed-changes"
 import { workspaceFiles } from "../review/workspace-files"
-import { attachableConversationIDs, buildPrompt, readMentions, readConversationMentions, parseMention } from "./prompt-builder"
+import { attachableConversationIDs, buildPrompt, mentionFiles, readMentions, readConversationMentions, parseMention } from "./prompt-builder"
 import { buildManifest } from "../workspace-context/manifest"
 import { collectAutoContext } from "../workspace-context/collector"
 import { RecentEditsTracker } from "../workspace-context/recent-edits"
@@ -2013,8 +2013,11 @@ export class ChatView implements vscode.WebviewViewProvider {
     const sel = this.prefs.get()
     const settings = readContextSettings(vscode.workspace.getConfiguration("opencui"))
     const symbolFocus = collectSymbolFocus(ctx.relativePath, mentions)
+    // A server that takes a mentioned file as a file of the prompt gets it
+    // that way; elsewhere its text goes into the context part (#844).
+    const asFiles = backend.api.mentionsAsFiles
     const [mentionResult, auto] = await Promise.all([
-      readMentions(mentions, settings.maxMentionBytes),
+      readMentions(mentions, settings.maxMentionBytes, { asFiles }),
       backend.workspace
         ? collectAutoContext({
             workspace: backend.workspace,
@@ -2138,7 +2141,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     const prompt = buildPrompt(
       text,
       ctx,
-      [mentionResult.block, convResult.block].filter(Boolean).join("\n\n") || undefined,
+      [asFiles ? undefined : mentionResult.block, convResult.block].filter(Boolean).join("\n\n") || undefined,
       backend.workspace,
       auto.blocks,
     )
@@ -2146,6 +2149,9 @@ export class ChatView implements vscode.WebviewViewProvider {
     parts.push({ type: "text", text: prompt.text })
     const body: PromptBody = {
       parts: parts as PromptBody["parts"],
+    }
+    if (asFiles && mentionResult.files.length) {
+      body.mentionFiles = mentionFiles(prompt.text, mentions ?? [], mentionResult.files)
     }
     if (sel.agent) body!.agent = sel.agent
     if (sel.modelProviderID && sel.modelID) {

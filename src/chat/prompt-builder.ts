@@ -3,6 +3,8 @@ import * as path from "path"
 import { parseMention, type ParsedMention, type getEditorContext } from "../context"
 export { parseMention, type ParsedMention }
 import type { ChatMessage, ConversationMention } from "../protocol"
+import type { MentionFile } from "../backend/api"
+import { findMentionRanges } from "../../webview/src/mention-tokens"
 import type { WorkspaceRoot } from "../workspace-root"
 import type { PromptContextBlock } from "../workspace-context/types"
 import { log } from "../output"
@@ -77,9 +79,23 @@ export function buildPrompt(
   return { context: lines.length ? lines.join("\n") : undefined, text: userText }
 }
 
+/** A mentioned file as it was read: once per path, in the order mentioned. */
+export type ReadMention = {
+  /** The path the mention names. */
+  path: string
+  /** Where the file was found. */
+  fsPath: string
+  /** The file's own bytes, or the text it was cut to. */
+  bytes: Uint8Array
+  /** Set when the file was cut: bytes kept, and bytes it has. */
+  cut?: { kept: number; of: number }
+}
+
 export type MentionReadResult = {
   /** Prompt block to splice into `buildPrompt`'s `mentionBlock` slot. */
   block?: string
+  /** The same files, for a backend that takes them as files of the prompt (#844). */
+  files: ReadMention[]
   /**
    * Per-mention byte accounting used by the manifest builder. Only entries
    * we actually attempted to read live here — successful reads (truncated or
@@ -96,15 +112,17 @@ export type MentionReadResult = {
 export async function readMentions(
   mentions?: string[],
   maxBytes: number = DEFAULT_MENTION_MAX_BYTES,
+  options: { asFiles?: boolean } = {},
 ): Promise<MentionReadResult> {
   if (!mentions || mentions.length === 0) {
-    return { bytes: {}, capped: [], failed: [] }
+    return { files: [], bytes: {}, capped: [], failed: [] }
   }
   const folders = vscode.workspace.workspaceFolders ?? []
-  if (!folders.length) return { bytes: {}, capped: [], failed: [] }
+  if (!folders.length) return { files: [], bytes: {}, capped: [], failed: [] }
   const seenPaths = new Set<string>()
   const seenRaw = new Set<string>()
   const blocks: string[] = []
+  const files: ReadMention[] = []
   const bytes: Record<string, { included: number; original: number }> = {}
   const capped: string[] = []
   const failed: string[] = []
@@ -119,13 +137,20 @@ export async function readMentions(
       continue
     }
     try {
-      const buf = await readFirstCandidate(rel, folders)
+      const { uri, bytes: buf } = await readFirstCandidate(rel, folders)
       const remaining = maxBytes - totalBytes
       if (remaining <= 0) {
         capped.push(raw)
         continue
       }
       const truncated = buf.byteLength > remaining
+      // A server that takes files works out a file's type from its bytes
+      // (recorded from 2.1.4 and 2.5.1), and a cut PDF still opens as one:
+      // a binary file goes whole or not at all (#844).
+      if (truncated && options.asFiles && looksBinary(buf)) {
+        capped.push(raw)
+        continue
+      }
       // Cutting the buffer at `remaining` can land mid-sequence, and the
       // dangling bytes then decode to a trailing U+FFFD. truncateUtf8 already
       // handles that (and lands on a line boundary) for conversation mentions,
@@ -139,6 +164,12 @@ export async function readMentions(
       if (!seenPaths.has(rel)) {
         seenPaths.add(rel)
         blocks.push(`@${rel}${note}\n\`\`\`${lang}\n${content}\n\`\`\``)
+        files.push({
+          path: rel,
+          fsPath: uri.fsPath,
+          bytes: truncated ? Buffer.from(content, "utf8") : buf,
+          ...(truncated ? { cut: { kept: included, of: buf.byteLength } } : {}),
+        })
       }
       bytes[raw] = { included, original: buf.byteLength }
       totalBytes += included
@@ -148,7 +179,32 @@ export async function readMentions(
     }
   }
   const block = blocks.length > 0 ? ["Files attached:", ...blocks].join("\n") : undefined
-  return { block, bytes, capped, failed }
+  return { block, files, bytes, capped, failed }
+}
+
+/** Git's test for a binary file: a NUL among its first 8000 bytes. */
+function looksBinary(bytes: Uint8Array): boolean {
+  return bytes.subarray(0, 8000).includes(0)
+}
+
+/**
+ * The files of a prompt for a backend that takes them as files, each with
+ * the first place `text` mentions it. Positions are indexes into the string
+ * as it is sent: a server stores them as given, behind CJK text and an emoji
+ * too (recorded from 2.5.1).
+ */
+export function mentionFiles(text: string, mentions: readonly string[], files: readonly ReadMention[]): MentionFile[] {
+  const tokens = findMentionRanges(text, new Set(mentions)).map((r) => ({ ...r, text: text.slice(r.start, r.end) }))
+  return files.map((file) => {
+    const mention = tokens.find((t) => parseMention(t.text.slice(1)).path === file.path)
+    return {
+      path: file.fsPath,
+      name: file.path,
+      bytes: file.bytes,
+      ...(file.cut ? { note: `Truncated to the first ${file.cut.kept} of ${file.cut.of} bytes.` } : {}),
+      ...(mention ? { mention } : {}),
+    }
+  })
 }
 
 /**
@@ -162,7 +218,7 @@ export async function readMentions(
 async function readFirstCandidate(
   rel: string,
   folders: readonly vscode.WorkspaceFolder[],
-): Promise<Uint8Array> {
+): Promise<{ uri: vscode.Uri; bytes: Uint8Array }> {
   const candidates: vscode.Uri[] = []
   if (path.isAbsolute(rel)) {
     candidates.push(vscode.Uri.file(rel))
@@ -176,7 +232,7 @@ async function readFirstCandidate(
   let lastError: unknown
   for (const uri of candidates) {
     try {
-      return await vscode.workspace.fs.readFile(uri)
+      return { uri, bytes: await vscode.workspace.fs.readFile(uri) }
     } catch (e) {
       lastError = e
     }
