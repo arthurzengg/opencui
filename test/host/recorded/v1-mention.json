@@ -1,0 +1,131 @@
+{
+ "recordedFrom": "opencode 1.19.6, no model reachable: a prompt whose file part is a data: URL of a text file with `source` saying where the text mentions it. The server kept the part with its source and added the file's text as synthetic parts. The scratch workspace's path is written /ws. `symbolMessage` is the same prompt with a part whose `source` is a symbol of the file: the server kept that source too.",
+ "message": {
+  "info": {
+   "id": "msg_2779c7b05001paAV1smVydUG4m",
+   "sessionID": "ses_d886384feffew4b9x3iuXxRKN3",
+   "role": "user",
+   "time": {
+    "created": 1797303073541
+   },
+   "agent": "build",
+   "model": {
+    "providerID": "nope",
+    "modelID": "nope"
+   }
+  },
+  "parts": [
+   {
+    "id": "prt_2779c7b060016rWUdwOquq4VUY",
+    "sessionID": "ses_d886384feffew4b9x3iuXxRKN3",
+    "messageID": "msg_2779c7b05001paAV1smVydUG4m",
+    "type": "text",
+    "text": "Explain @src/chat/view.ts"
+   },
+   {
+    "id": "prt_2779c7b06002JHaH3qnPzSoVKu",
+    "sessionID": "ses_d886384feffew4b9x3iuXxRKN3",
+    "messageID": "msg_2779c7b05001paAV1smVydUG4m",
+    "type": "text",
+    "text": "Called the Read tool with the following input: {\"filePath\":\"src/chat/view.ts\"}",
+    "synthetic": true
+   },
+   {
+    "id": "prt_2779c7b06003ve6rmtfB2KMN73",
+    "sessionID": "ses_d886384feffew4b9x3iuXxRKN3",
+    "messageID": "msg_2779c7b05001paAV1smVydUG4m",
+    "type": "text",
+    "text": "export const chatView = \"chat\"\nexport function open() {\n  return chatView\n}\n",
+    "synthetic": true
+   },
+   {
+    "id": "prt_2779c7b06004zLqxaTzpWgRgZV",
+    "sessionID": "ses_d886384feffew4b9x3iuXxRKN3",
+    "messageID": "msg_2779c7b05001paAV1smVydUG4m",
+    "type": "file",
+    "mime": "text/plain",
+    "filename": "src/chat/view.ts",
+    "url": "data:text/plain;base64,ZXhwb3J0IGNvbnN0IGNoYXRWaWV3ID0gImNoYXQiCmV4cG9ydCBmdW5jdGlvbiBvcGVuKCkgewogIHJldHVybiBjaGF0Vmlldwp9Cg==",
+    "source": {
+     "text": {
+      "value": "@src/chat/view.ts",
+      "start": 8,
+      "end": 25
+     },
+     "type": "file",
+     "path": "/ws/src/chat/view.ts"
+    }
+   }
+  ]
+ },
+ "symbolMessage": {
+  "info": {
+   "id": "msg_277bf9617001OZwCJV1gnJCTZL",
+   "sessionID": "ses_d884069fdffebp8YiYrdxn9iay",
+   "role": "user",
+   "time": {
+    "created": 1797305374231
+   },
+   "agent": "build",
+   "model": {
+    "providerID": "nope",
+    "modelID": "nope"
+   }
+  },
+  "parts": [
+   {
+    "id": "prt_277bf961a001QCcZr1LlcW6Kiu",
+    "sessionID": "ses_d884069fdffebp8YiYrdxn9iay",
+    "messageID": "msg_277bf9617001OZwCJV1gnJCTZL",
+    "type": "text",
+    "text": "Explain @open"
+   },
+   {
+    "id": "prt_277bf961a0022kRK0YzYGA7wFl",
+    "sessionID": "ses_d884069fdffebp8YiYrdxn9iay",
+    "messageID": "msg_277bf9617001OZwCJV1gnJCTZL",
+    "type": "text",
+    "text": "Called the Read tool with the following input: {\"filePath\":\"src/chat/view.ts\"}",
+    "synthetic": true
+   },
+   {
+    "id": "prt_277bf961a003vqeOCTQdGqQtkI",
+    "sessionID": "ses_d884069fdffebp8YiYrdxn9iay",
+    "messageID": "msg_277bf9617001OZwCJV1gnJCTZL",
+    "type": "text",
+    "text": "export const chatView = \"chat\"\nexport function open() {\n  return chatView\n}\n",
+    "synthetic": true
+   },
+   {
+    "id": "prt_277bf961a004MhieG3qwYLIZ83",
+    "sessionID": "ses_d884069fdffebp8YiYrdxn9iay",
+    "messageID": "msg_277bf9617001OZwCJV1gnJCTZL",
+    "type": "file",
+    "mime": "text/plain",
+    "filename": "src/chat/view.ts",
+    "url": "data:text/plain;base64,ZXhwb3J0IGNvbnN0IGNoYXRWaWV3ID0gImNoYXQiCmV4cG9ydCBmdW5jdGlvbiBvcGVuKCkgewogIHJldHVybiBjaGF0Vmlldwp9Cg==",
+    "source": {
+     "text": {
+      "value": "@open",
+      "start": 8,
+      "end": 13
+     },
+     "type": "symbol",
+     "path": "/ws/src/chat/view.ts",
+     "range": {
+      "start": {
+       "line": 1,
+       "character": 0
+      },
+      "end": {
+       "line": 3,
+       "character": 1
+      }
+     },
+     "name": "open",
+     "kind": 12
+    }
+   }
+  ]
+ }
+}

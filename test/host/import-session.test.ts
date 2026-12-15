@@ -1,5 +1,18 @@
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { externalSessionSummaries, importedMessages } from "../../src/chat/import-session"
+import type { SessionMessageInfo } from "@opencode/client/promise"
+import { mapMessages } from "../../src/backend/v2/map"
+import { externalSessionSummaries, importedMessages, type ServerMessageItem } from "../../src/chat/import-session"
+
+// User messages that mention files, as scratch servers stored them: 2.5.1 and
+// 2.1.4 after a prompt sent through the adapter, 1.19.6 after a file part
+// that carries its mention.
+const v2Mention = JSON.parse(readFileSync(new URL("./recorded/v2-mention.json", import.meta.url), "utf8")) as {
+  stored: Record<"2.5.1" | "2.1.4", SessionMessageInfo>
+  storedImage: SessionMessageInfo
+}
+const v1Mention = JSON.parse(readFileSync(new URL("./recorded/v1-mention.json", import.meta.url), "utf8")) as { message: ServerMessageItem; symbolMessage: ServerMessageItem }
+const fromV2 = (entry: SessionMessageInfo) => importedMessages(mapMessages("ses_1", "/ws", [entry]) as ServerMessageItem[], "/ws")[0]!
 
 describe("externalSessionSummaries", () => {
   const bound = new Set(["ses_bound"])
@@ -170,6 +183,46 @@ describe("importedMessages", () => {
       { type: "attachment", mime: "text/plain", filename: "a.txt", dataUrl: "data:text/plain;base64,aGVsbG8K", bytes: 6 },
       { type: "text", text: "" },
     ])
+  })
+
+  it("reads a text file the message mentions back as a mention, on both lines (#844)", () => {
+    const v2 = fromV2(v2Mention.stored["2.5.1"])
+    expect(v2.mentions).toEqual(["src/chat/view.ts", "docs/notes.md#L1-2"])
+    expect(v2.blocks).toEqual([{ type: "text", text: "Compare @src/chat/view.ts with @docs/notes.md#L1-2" }])
+    const v1 = importedMessages([v1Mention.message], "/ws")[0]!
+    expect(v1.mentions).toEqual(["src/chat/view.ts"])
+    expect(v1.blocks).toEqual([{ type: "text", text: "Explain @src/chat/view.ts" }])
+  })
+
+  // A resend reads a mention from disk as text and sends an attachment's own
+  // bytes, so an image has to stay an attachment; and bytes that no source
+  // ties to a file on disk (2.1.4 keeps none) may have no file to read.
+  it("keeps a mentioned image, a file nothing ties to disk, and a symbol's file as attachments (#844)", () => {
+    const image = fromV2(v2Mention.storedImage)
+    expect(image.mentions).toBeUndefined()
+    expect(image.blocks.map((b) => b.type)).toEqual(["attachment", "text"])
+    expect(image.blocks[0]).toMatchObject({ mime: "image/png", filename: "docs/logo.png" })
+    const older = fromV2(v2Mention.stored["2.1.4"])
+    expect(older.mentions).toBeUndefined()
+    expect(older.blocks.map((b) => b.type)).toEqual(["attachment", "attachment", "text"])
+    // A symbol's `@open`, as 1.19.6 stored it, names no file to read.
+    const symbol = importedMessages([v1Mention.symbolMessage], "/ws")[0]!
+    expect(symbol.mentions).toBeUndefined()
+    expect(symbol.blocks.map((b) => b.type)).toEqual(["attachment", "text"])
+  })
+
+  // The 1.19.6 message again, changed in one place each time: a part from
+  // another client need not follow the panel's own habits.
+  it("keeps a file as an attachment when the text holds no @mention of it (#844)", () => {
+    const { info, parts } = v1Mention.message
+    const retold = (change: (part: NonNullable<ServerMessageItem["parts"]>[number]) => object) =>
+      importedMessages([{ info, parts: parts!.map((part) => ({ ...part, ...change(part) })) }], "/ws")[0]!
+    const textChanged = retold((part) => (part.type === "text" && !part.synthetic ? { text: "Explain the view" } : {}))
+    const noAt = retold((part) => (part.type === "file" ? { source: { type: "file", text: { value: "src/chat/view.ts" } } } : {}))
+    for (const message of [textChanged, noAt]) {
+      expect(message.mentions).toBeUndefined()
+      expect(message.blocks.map((b) => b.type)).toEqual(["attachment", "text"])
+    }
   })
 
   it("keeps the compaction summary flag and skips empty messages", () => {

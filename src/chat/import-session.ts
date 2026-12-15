@@ -42,6 +42,7 @@ type ServerPart = {
   mime?: string
   filename?: string
   url?: string
+  source?: { type?: string; text?: { value?: string } }
 }
 
 export const MAX_EXTERNAL_SESSIONS = 50
@@ -85,13 +86,16 @@ export function importedMessages(items: ServerMessageItem[], cwd: string): ChatM
     if (!info?.id) continue
     if (info.role === "user") {
       const text = textOf(item.parts)
-      const attachments = attachmentBlocks(item.parts)
+      const parts = item.parts ?? []
+      const mentions = parts.map((p) => mentionOf(p, text)).filter((m): m is string => m !== undefined)
+      const attachments = attachmentBlocks(parts.filter((p) => mentionOf(p, text) === undefined))
       if (!text && !attachments.length) continue
       messages.push({
         id: info.id,
         role: "user",
         backendID: info.id,
         blocks: [...attachments, { type: "text", text }],
+        ...(mentions.length ? { mentions } : {}),
       })
       continue
     }
@@ -121,6 +125,21 @@ function textOf(parts: ServerPart[] | undefined): string {
     .map((p) => p.text!)
     .join("\n\n")
     .trim()
+}
+
+/**
+ * The path a file part stands for when the text mentions the file. Its
+ * `source` says so on both lines: a 1.x server keeps it on the part
+ * (recorded from 1.19.6) and the 2.x adapter builds it from the mention the
+ * server stored. A text file mentioned this way is a mention again, drawn
+ * as a pill and read from disk when the prompt is edited, where an
+ * attachment would send the old bytes. Anything else, an image above all,
+ * stays an attachment: its bytes are what a resend needs (#844).
+ */
+function mentionOf(part: ServerPart, text: string): string | undefined {
+  if (part.type !== "file" || part.source?.type !== "file" || !part.mime?.startsWith("text/")) return undefined
+  const token = part.source.text?.value
+  return token && /^@\S/.test(token) && text.includes(token) ? token.slice(1) : undefined
 }
 
 /**

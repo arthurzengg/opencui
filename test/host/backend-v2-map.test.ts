@@ -1,6 +1,13 @@
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import type { AgentInfo, CommandInfo, IntegrationInfo, McpServer, ModelInfo, ProviderInfo, SessionInfo, SessionMessageInfo } from "@opencode/client/promise"
 import { mapAgents, mapCommands, mapMcpStatus, mapMessages, mapProviders, mapSession, mapSessionStatus } from "../../src/backend/v2/map"
+
+// User messages as 2.5.1 and 2.1.4 scratch servers stored them after a
+// prompt that mentions two files, sent through the adapter.
+const recordedMention = JSON.parse(readFileSync(new URL("./recorded/v2-mention.json", import.meta.url), "utf8")) as {
+  stored: Record<"2.5.1" | "2.1.4", SessionMessageInfo>
+}
 
 const session = (over: Partial<SessionInfo> = {}): SessionInfo => ({
   id: "ses_1",
@@ -112,6 +119,21 @@ describe("opencode 2.0 mappers (#693)", () => {
     expect(item!.parts.map((p) => p.type)).toEqual(["text", "file", "file"])
     expect(item!.parts[1]).toEqual({ id: "u1:file:0", sessionID: "ses_1", messageID: "u1", type: "file", mime: "image/png", filename: "dot.png", url: `data:image/png;base64,${png}` })
     expect(item!.parts[2]).toMatchObject({ id: "u1:file:1", filename: "note.txt", url: "data:text/plain;base64,aGVsbG8gZnJvbSBub3RlCg==" })
+  })
+
+  it("says on a file part where the text mentions the file, when the file came from disk (#844)", () => {
+    const [item] = mapMessages("ses_1", "/ws", [recordedMention.stored["2.5.1"]])
+    expect(item!.parts.map((p) => p.type)).toEqual(["text", "file", "file"])
+    expect(item!.parts[1]).toMatchObject({
+      mime: "text/plain",
+      filename: "src/chat/view.ts",
+      source: { type: "file", path: "/ws/src/chat/view.ts", text: { value: "@src/chat/view.ts", start: 8, end: 25 } },
+    })
+    expect(item!.parts[2]).toMatchObject({ source: { type: "file", path: "/ws/docs/notes.md", text: { value: "@docs/notes.md#L1-2", start: 31, end: 50 } } })
+    // 2.1.4 dropped the source the adapter sent, so nothing says these bytes
+    // are a file on disk.
+    const [older] = mapMessages("ses_1", "/ws", [recordedMention.stored["2.1.4"]])
+    expect(older!.parts.map((p) => "source" in p)).toEqual([false, false, false])
   })
 
   it("merges providers and models into the 1.x catalog, with variants and context limits", () => {
