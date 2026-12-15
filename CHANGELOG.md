@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-15
+
+### Changed
+
+- A mention is a pill: the icon of its kind and its name. In the composer and in a sent message, `@webview/src/components/PromptBox.tsx` reads `PromptBox.tsx`, and a mentioned chat reads by its title, cut at a whole word. A file's folder shows, dimmed, only when another mentioned file has the same name. Hovering a pill shows the whole path or title, and in a sent message a click opens the file, at the lines a `#L5-9` mention names, or the chat. What is sent to opencode and what a conversation saves are unchanged, so earlier conversations get the look as they are. In the composer, a pill the selection reaches into reads `@name` until the selection has left it (#841, #843).
+- On opencode 2.x, a file mentioned with `@` is sent as a file of the prompt and stays in the conversation, as it does on opencode 1.x. It used to go into the session's instructions, which the server places in the system prompt and the panel replaces with each prompt, so the model had the file for one turn only. A follow-up question can now be answered from the file, and the file counts against the context window in later turns. The system prompt no longer changes with every mention, which lets a provider's prompt cache carry over from one turn to the next. A mentioned image reaches a model that takes images as an image. A file that does not fit the mention budget (`opencui.context.maxMentionBytes`) is cut as before and says how much of it was kept; a binary file that does not fit is left out and listed as skipped. A session opened from the server shows a mentioned text file as a mention again where the server keeps where the file came from (opencode 2.5.1 does; 2.1 does not and shows it as an attachment) (#844, #845).
+
+### Fixed
+
+- Text selected in the panel copies with Cmd+C / Ctrl+C in VS Code 1.143, and with the Copy entry of a context menu VS Code draws itself. That version hands focus back to the composer before it runs Copy, which emptied the selection, so nothing was copied. VS Code 1.144 and later skip that step while text is selected (#837, #838).
+- In a prompt taller than the composer, a mention's highlight and a link's underline stay behind their text. The layer that draws them was sized and scrolled apart from the text, and sat 55px off it in a ten-line prompt (#842, #843).
+- `/undo` puts the prompt back in the composer with its mentions. It put back the text alone, so sending it again left the mentioned files and chats out (#841, #843).
+
 ## [2.1.1] - 2026-12-11
 
 ### Fixed
