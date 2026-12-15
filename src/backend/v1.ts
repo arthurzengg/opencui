@@ -30,6 +30,7 @@ export function createV1Api(url: string, directory: string): BackendApi {
   const projectRoot = async () => (worktree ??= (await client.path.get({ query })).data?.worktree)
   return {
     directory,
+    mentionsAsFiles: false,
     session: {
       create: () => call(client.session.create({ body: {} })),
       list: (options) => call(clientV2.session.list({ directory, ...options })),

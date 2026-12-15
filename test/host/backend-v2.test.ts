@@ -14,6 +14,13 @@ const recordedDiff = JSON.parse(readFileSync(new URL("./recorded/v2-turn-diff.js
   turns: Record<string, { diff: unknown[] }>
 }
 
+// A prompt that mentions two files, as 2.5.1 and 2.1.4 scratch servers took
+// it from this adapter.
+const recordedMention = JSON.parse(readFileSync(new URL("./recorded/v2-mention.json", import.meta.url), "utf8")) as {
+  handed: { text: string; mentionFiles: Array<{ path: string; name: string; bytes: string; note?: string; mention: { start: number; end: number; text: string } }> }
+  sent: unknown
+}
+
 let server: MockOpencodeV2
 
 beforeEach(async () => {
@@ -247,6 +254,18 @@ describe("opencode 2.0 adapter (#693)", () => {
     expect(server.requests.slice(bare).map((r) => [r.method, r.path])).toEqual([
       ["POST", "/api/session/ses_root/prompt"],
     ])
+  })
+
+  it("sends a mentioned file as a file of the prompt, with the place the text mentions it (#844)", async () => {
+    const { handed, sent } = recordedMention
+    expect(api().mentionsAsFiles).toBe(true)
+    const res = await api().session.promptAsync("ses_root", {
+      parts: [{ type: "text", text: handed.text }],
+      mentionFiles: handed.mentionFiles.map((file) => ({ ...file, bytes: Buffer.from(file.bytes, "utf8") })),
+    })
+    expect(res.error).toBeUndefined()
+    expect(server.requests.at(-1)).toMatchObject({ method: "POST", path: "/api/session/ses_root/prompt" })
+    expect(server.requests.at(-1)!.body).toEqual(sent)
   })
 
   it("waits for a sync prompt's turn and answers with the last assistant message", async () => {

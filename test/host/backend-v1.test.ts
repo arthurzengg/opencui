@@ -23,6 +23,12 @@ function api(directory = "/ws") {
 }
 
 describe("opencode 1.x adapter (#689)", () => {
+  // The host reads this to keep a mentioned file's text in the context part:
+  // handed over as `mentionFiles`, a 1.x server would never see the file.
+  it("does not take mentioned files as files of the prompt (#844)", () => {
+    expect(api().mentionsAsFiles).toBe(false)
+  })
+
   it("answers with the data and the HTTP status", async () => {
     const res = await api().session.create()
     expect(res.error).toBeUndefined()

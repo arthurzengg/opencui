@@ -69,7 +69,23 @@ export type ApiResult<T, E = unknown> =
 type DataOf<R> = R[keyof R]
 type BodyOf<D> = NonNullable<D extends { body?: infer B } ? B : never>
 
-export type PromptBody = BodyOf<SessionPromptData>
+/**
+ * A file the typed text mentions, read by the host, for a backend that takes
+ * it as a file of the prompt (`mentionsAsFiles`, #844).
+ */
+export type MentionFile = {
+  /** Absolute path of the file that was read. */
+  path: string
+  /** The path as the text mentions it. */
+  name: string
+  bytes: Uint8Array
+  /** Said to the model beside the file, when the host cut it. */
+  note?: string
+  /** The mention in the typed text, `@src/chat/view.ts`, and where it stands. */
+  mention?: { start: number; end: number; text: string }
+}
+
+export type PromptBody = BodyOf<SessionPromptData> & { mentionFiles?: MentionFile[] }
 export type SessionCommandBody = BodyOf<SessionCommandData>
 // The v2 client takes flat parameters rather than { path, query, body }.
 type V2Params<K extends "permission" | "question" | "session", M extends keyof OpencodeClientV2[K]> =
@@ -85,6 +101,13 @@ export type OauthAuthorization = DataOf<ProviderOauthAuthorizeResponses>
 export interface BackendApi {
   /** Workspace the server was started in; sent with every request. */
   readonly directory: string
+
+  /**
+   * Whether the server takes a mentioned file as a file of the prompt and
+   * keeps where the text mentions it (`PromptBody.mentionFiles`). Where it
+   * does not, the host puts the file's text in the prompt's context part (#844).
+   */
+  readonly mentionsAsFiles: boolean
 
   session: {
     create(): Promise<ApiResult<DataOf<SessionCreateResponses>>>
