@@ -1,0 +1,185 @@
+{
+ "recordedFrom": "opencode 2.5.1 and 2.1.4, each with a local stand-in model: one prompt mentioning two files, the second cut by the host, sent through the panel's adapter (createV2Api), then a second prompt. The scratch workspace's path is written /ws. Both servers got the same request and sent the model the same turns; the system prompt was the same in both turns and held the context entry, not the files. `storedImage` is a mentioned PNG sent the same way to 2.5.1 with no model reachable: the server stored the type it read from the bytes, not the text/plain the request declared.",
+ "handed": {
+  "text": "Compare @src/chat/view.ts with @docs/notes.md#L1-2",
+  "mentionFiles": [
+   {
+    "path": "/ws/src/chat/view.ts",
+    "name": "src/chat/view.ts",
+    "bytes": "export const chatView = \"chat\"\nexport function open() {\n  return chatView\n}\n",
+    "mention": {
+     "start": 8,
+     "end": 25,
+     "text": "@src/chat/view.ts"
+    }
+   },
+   {
+    "path": "/ws/docs/notes.md",
+    "name": "docs/notes.md",
+    "bytes": "# Notes\n",
+    "note": "Truncated to the first 8 of 28 bytes.",
+    "mention": {
+     "start": 31,
+     "end": 50,
+     "text": "@docs/notes.md#L1-2"
+    }
+   }
+  ]
+ },
+ "sent": {
+  "text": "Compare @src/chat/view.ts with @docs/notes.md#L1-2",
+  "files": [
+   {
+    "uri": "data:text/plain;base64,ZXhwb3J0IGNvbnN0IGNoYXRWaWV3ID0gImNoYXQiCmV4cG9ydCBmdW5jdGlvbiBvcGVuKCkgewogIHJldHVybiBjaGF0Vmlldwp9Cg==",
+    "name": "src/chat/view.ts",
+    "source": {
+     "type": "uri",
+     "uri": "file:///ws/src/chat/view.ts"
+    },
+    "mention": {
+     "start": 8,
+     "end": 25,
+     "text": "@src/chat/view.ts"
+    }
+   },
+   {
+    "uri": "data:text/plain;base64,IyBOb3Rlcwo=",
+    "name": "docs/notes.md",
+    "description": "Truncated to the first 8 of 28 bytes.",
+    "source": {
+     "type": "uri",
+     "uri": "file:///ws/docs/notes.md"
+    },
+    "mention": {
+     "start": 31,
+     "end": 50,
+     "text": "@docs/notes.md#L1-2"
+    }
+   }
+  ]
+ },
+ "stored": {
+  "2.5.1": {
+   "id": "msg_277a329fa001Dh0ujijThGm5jN",
+   "time": {
+    "created": 1797303511559
+   },
+   "text": "Compare @src/chat/view.ts with @docs/notes.md#L1-2",
+   "files": [
+    {
+     "data": "ZXhwb3J0IGNvbnN0IGNoYXRWaWV3ID0gImNoYXQiCmV4cG9ydCBmdW5jdGlvbiBvcGVuKCkgewogIHJldHVybiBjaGF0Vmlldwp9Cg==",
+     "mime": "text/plain",
+     "source": {
+      "type": "uri",
+      "uri": "file:///ws/src/chat/view.ts"
+     },
+     "name": "src/chat/view.ts",
+     "mention": {
+      "start": 8,
+      "end": 25,
+      "text": "@src/chat/view.ts"
+     }
+    },
+    {
+     "data": "IyBOb3Rlcwo=",
+     "mime": "text/plain",
+     "source": {
+      "type": "uri",
+      "uri": "file:///ws/docs/notes.md"
+     },
+     "name": "docs/notes.md",
+     "description": "Truncated to the first 8 of 28 bytes.",
+     "mention": {
+      "start": 31,
+      "end": 50,
+      "text": "@docs/notes.md#L1-2"
+     }
+    }
+   ],
+   "type": "user"
+  },
+  "2.1.4": {
+   "id": "msg_277a355fa001OsOCmQQ0dNIfGi",
+   "time": {
+    "created": 1797303522822
+   },
+   "text": "Compare @src/chat/view.ts with @docs/notes.md#L1-2",
+   "files": [
+    {
+     "data": "ZXhwb3J0IGNvbnN0IGNoYXRWaWV3ID0gImNoYXQiCmV4cG9ydCBmdW5jdGlvbiBvcGVuKCkgewogIHJldHVybiBjaGF0Vmlldwp9Cg==",
+     "mime": "text/plain",
+     "source": {
+      "type": "inline"
+     },
+     "name": "src/chat/view.ts",
+     "mention": {
+      "start": 8,
+      "end": 25,
+      "text": "@src/chat/view.ts"
+     }
+    },
+    {
+     "data": "IyBOb3Rlcwo=",
+     "mime": "text/plain",
+     "source": {
+      "type": "inline"
+     },
+     "name": "docs/notes.md",
+     "description": "Truncated to the first 8 of 28 bytes.",
+     "mention": {
+      "start": 31,
+      "end": 50,
+      "text": "@docs/notes.md#L1-2"
+     }
+    }
+   ],
+   "type": "user"
+  }
+ },
+ "model": {
+  "firstTurn": [
+   {
+    "role": "user",
+    "content": "Compare @src/chat/view.ts with @docs/notes.md#L1-2\n\nAttached file: src/chat/view.ts\n\nexport const chatView = \"chat\"\nexport function open() {\n  return chatView\n}\n\n\nAttached file: docs/notes.md\nDescription: Truncated to the first 8 of 28 bytes.\n\n# Notes\n"
+   }
+  ],
+  "secondTurn": [
+   {
+    "role": "user",
+    "content": "Compare @src/chat/view.ts with @docs/notes.md#L1-2\n\nAttached file: src/chat/view.ts\n\nexport const chatView = \"chat\"\nexport function open() {\n  return chatView\n}\n\n\nAttached file: docs/notes.md\nDescription: Truncated to the first 8 of 28 bytes.\n\n# Notes\n"
+   },
+   {
+    "role": "assistant",
+    "content": "Stand-in reply."
+   },
+   {
+    "role": "user",
+    "content": "And what does the first one export?"
+   }
+  ]
+ },
+ "storedImage": {
+  "id": "msg_277a4f6d6001En1wMogHfne3wZ",
+  "time": {
+   "created": 1797303629805
+  },
+  "text": "Look at @docs/logo.png",
+  "files": [
+   {
+    "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "mime": "image/png",
+    "source": {
+     "type": "uri",
+     "uri": "file:///ws/docs/logo.png"
+    },
+    "name": "docs/logo.png",
+    "mention": {
+     "start": 8,
+     "end": 22,
+     "text": "@docs/logo.png"
+    }
+   }
+  ],
+  "type": "user"
+ }
+}

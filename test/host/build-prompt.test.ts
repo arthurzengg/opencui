@@ -4,6 +4,7 @@ import {
   attachableConversationIDs,
   buildPrompt,
   parseMention,
+  mentionFiles,
   readMentions,
   formatConversationContext,
   readConversationMentions,
@@ -163,6 +164,82 @@ describe("readMentions", () => {
     )
     const out = await readMentions(["styles.css"])
     expect(out.block).toContain("```css")
+  })
+})
+
+describe("readMentions: the files themselves, for a server that takes files (#844)", () => {
+  const encode = (s: string) => new TextEncoder().encode(s)
+  beforeEach(() => {
+    vi.mocked(vscode.workspace.fs.readFile).mockReset()
+  })
+
+  it("hands back each file once, as its own bytes, with where it was found", async () => {
+    // Not valid UTF-8: read as text and written back it would be other bytes.
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff])
+    vi.mocked(vscode.workspace.fs.readFile).mockImplementation(async (uri) => (uri.fsPath.endsWith("logo.png") ? png : encode("export const x = 1\n")))
+    const out = await readMentions(["src/foo.ts#L5-9", "src/foo.ts", "docs/logo.png"])
+    expect(out.files).toEqual([
+      { path: "src/foo.ts", fsPath: "/workspace/src/foo.ts", bytes: encode("export const x = 1\n") },
+      { path: "docs/logo.png", fsPath: "/workspace/docs/logo.png", bytes: png },
+    ])
+  })
+
+  it("cuts a text file to the budget and says how much of it is left", async () => {
+    const whole = "line one\nline two\nline three\n"
+    vi.mocked(vscode.workspace.fs.readFile).mockResolvedValue(encode(whole))
+    const out = await readMentions(["notes.md"], 12, { asFiles: true })
+    expect(out.files).toHaveLength(1)
+    expect(Buffer.from(out.files[0]!.bytes).toString("utf8")).toBe("line one")
+    expect(out.files[0]!.cut).toEqual({ kept: 8, of: whole.length })
+  })
+
+  it("leaves out a binary file it would have to cut, only where files go as files", async () => {
+    const binary = new Uint8Array(64).fill(0x41)
+    binary[10] = 0
+    vi.mocked(vscode.workspace.fs.readFile).mockResolvedValue(binary)
+    const asFiles = await readMentions(["tool.bin"], 16, { asFiles: true })
+    expect(asFiles).toMatchObject({ files: [], capped: ["tool.bin"], bytes: {} })
+    expect(asFiles.block).toBeUndefined()
+    // Within the budget it goes whole.
+    expect((await readMentions(["tool.bin"], 64, { asFiles: true })).files[0]!.bytes).toBe(binary)
+    // Where the text goes into the context part, it is cut like any file.
+    const asText = await readMentions(["tool.bin"], 16)
+    expect(asText.capped).toEqual([])
+    expect(asText.block).toContain("@tool.bin (truncated to")
+  })
+})
+
+describe("mentionFiles (#844)", () => {
+  const read = (path: string, cut?: { kept: number; of: number }) => ({ path, fsPath: `/workspace/${path}`, bytes: new Uint8Array([1]), ...(cut ? { cut } : {}) })
+
+  it("places each file at the first mention of it, line range and all, and notes a cut", () => {
+    const text = "Compare @src/a.ts with @docs/b.md#L1-2 then @src/a.ts again"
+    expect(mentionFiles(text, ["src/a.ts", "docs/b.md#L1-2"], [read("src/a.ts"), read("docs/b.md", { kept: 8, of: 28 })])).toEqual([
+      { path: "/workspace/src/a.ts", name: "src/a.ts", bytes: new Uint8Array([1]), mention: { start: 8, end: 17, text: "@src/a.ts" } },
+      {
+        path: "/workspace/docs/b.md",
+        name: "docs/b.md",
+        bytes: new Uint8Array([1]),
+        note: "Truncated to the first 8 of 28 bytes.",
+        mention: { start: 23, end: 38, text: "@docs/b.md#L1-2" },
+      },
+    ])
+  })
+
+  // The positions a 2.5.1 server stored for this text, sent from a script.
+  it("counts positions as the string is indexed, behind CJK text and an emoji", () => {
+    const [file] = mentionFiles("\u770b\u4e00\u4e0b \ud83d\ude42 @src/a.ts", ["src/a.ts"], [read("src/a.ts")])
+    expect(file!.mention).toEqual({ start: 7, end: 16, text: "@src/a.ts" })
+  })
+
+  it("does not take a longer path that begins the same for the file", () => {
+    const [file] = mentionFiles("@src/a.tsx and @src/a.ts", ["src/a.ts", "src/a.tsx"], [read("src/a.ts")])
+    expect(file!.mention).toEqual({ start: 15, end: 24, text: "@src/a.ts" })
+  })
+
+  it("still sends a file the text does not hold a mention of, with no place", () => {
+    const [file] = mentionFiles("explain this", ["src/a.ts"], [read("src/a.ts")])
+    expect(file).toEqual({ path: "/workspace/src/a.ts", name: "src/a.ts", bytes: new Uint8Array([1]) })
   })
 })
 

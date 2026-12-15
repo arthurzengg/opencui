@@ -1,6 +1,8 @@
+import { fileURLToPath } from "node:url"
 import type {
   Agent,
   AssistantMessage,
+  FilePart,
   McpStatus,
   Message,
   Model,
@@ -101,9 +103,29 @@ function mapUser(sessionID: string, entry: SessionMessageUser): MessageItem {
   // URL (recorded from 1.19.5), so a data URL is what the importer reads
   // from both lines (#736).
   entry.files?.forEach((file, index) => {
-    parts.push({ id: `${entry.id}:file:${index}`, sessionID, messageID: entry.id, type: "file", mime: file.mime, filename: file.name, url: `data:${file.mime};base64,${file.data}` })
+    parts.push({ id: `${entry.id}:file:${index}`, sessionID, messageID: entry.id, type: "file", mime: file.mime, filename: file.name, url: `data:${file.mime};base64,${file.data}`, ...mentionSource(file) })
   })
   return { info, parts }
+}
+
+/**
+ * A file the text mentions, said the way 1.x says it: a file part whose
+ * `source` holds the file's path and the mention (recorded from 1.19.6).
+ * Only a file that came from disk counts. An image another client pasted
+ * and mentions by name is `inline`, and stays an attachment with its bytes
+ * (#844).
+ */
+function mentionSource(file: NonNullable<SessionMessageUser["files"]>[number]): Pick<FilePart, "source"> {
+  const { mention, source } = file
+  if (!mention || source.type !== "uri") return {}
+  let path: string
+  try {
+    path = fileURLToPath(source.uri)
+  } catch {
+    // Not a file: URL, so not a file on disk.
+    return {}
+  }
+  return { source: { type: "file", path, text: { value: mention.text, start: mention.start, end: mention.end } } }
 }
 
 function mapAssistant(sessionID: string, directory: string, entry: SessionMessageAssistant): MessageItem {

@@ -4,6 +4,7 @@ import * as vscode from "vscode"
 import { createV1Api } from "../../src/backend/v1"
 import { startMockOpencode, type MockOpencodeServer } from "./mock-opencode-server"
 import { ChatView } from "../../src/chat/view"
+import { DEFAULT_MENTION_MAX_BYTES } from "../../src/chat/prompt-builder"
 import {
   ACTIVE_CONVERSATION_KEY,
   CONVERSATIONS_KEY,
@@ -357,8 +358,37 @@ describe("ChatView harness: the typed text travels apart from injected context (
       expect(texts[0]!.text).toContain("@src/foo.ts")
       expect(texts[0]!.text).not.toContain("explain this")
       expect(texts[1]).toEqual({ type: "text", text: "explain this" })
+      // A 1.x server is not handed the file a second way.
+      expect(body).not.toHaveProperty("mentionFiles")
     } finally {
       fsFiles.delete(key)
+    }
+  })
+
+  it("hands a mentioned file over as a file where the server takes files, and keeps its text out of the context (#844)", async () => {
+    const fsFiles = (vscode as unknown as { __fsFiles: Map<string, Uint8Array> }).__fsFiles
+    const key = vscode.Uri.file("/workspace/src/foo.ts").toString()
+    const bytes = new TextEncoder().encode("export const x = 1\n")
+    fsFiles.set(key, bytes)
+    // A binary file past the whole budget: sent as a file it could only go cut.
+    const binaryKey = vscode.Uri.file("/workspace/tool.bin").toString()
+    fsFiles.set(binaryKey, new Uint8Array(DEFAULT_MENTION_MAX_BYTES + 1))
+    const backend = await harness.servers.ensure()
+    ;(backend.api as { mentionsAsFiles: boolean }).mentionsAsFiles = true
+    const prompt = vi.spyOn(backend.api.session, "promptAsync")
+    try {
+      await harness.send({ type: "mounted" })
+      await harness.send({ type: "send", text: "explain @src/foo.ts with @tool.bin", mentions: ["src/foo.ts", "tool.bin"] })
+      await until(() => server.prompts.length === 1)
+
+      const body = prompt.mock.calls[0]![1]
+      expect(body.mentionFiles).toEqual([
+        { path: "/workspace/src/foo.ts", name: "src/foo.ts", bytes, mention: { start: 8, end: 19, text: "@src/foo.ts" } },
+      ])
+      expect(body.parts).toEqual([{ type: "text", text: "explain @src/foo.ts with @tool.bin" }])
+    } finally {
+      fsFiles.delete(key)
+      fsFiles.delete(binaryKey)
     }
   })
 

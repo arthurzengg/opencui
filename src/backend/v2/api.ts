@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url"
 import { OpenCode, type IntegrationInfo } from "@opencode/client/promise"
 import type { ApiResult, BackendApi, PromptBody } from "../api"
 import { mapAgents, mapCommands, mapMcpStatus, mapMessages, mapProviders, mapSession, mapSessionStatus } from "./map"
@@ -5,6 +6,7 @@ import { createEventTranslator, formAnswer, translateEvents } from "./events"
 import { turnFiles } from "../turn-diff"
 
 export type V2Client = ReturnType<typeof OpenCode.make>
+type PromptFile = NonNullable<Parameters<V2Client["session"]["prompt"]>[0]["files"]>[number]
 
 /** Lines of context to ask for around each change: more than a source file has. */
 const WHOLE_FILE_CONTEXT = 100000
@@ -161,11 +163,27 @@ export function createV2Api(options: { url: string; directory: string; password:
     if (selection.agent) await client.session.switchAgent({ sessionID, agent: selection.agent })
     const text: string[] = []
     const context: string[] = []
-    const files: Array<{ uri: string; name?: string }> = []
+    const files: PromptFile[] = []
     for (const part of body.parts) {
       if (part.type === "text" && part.synthetic) context.push(part.text)
       else if (part.type === "text") text.push(part.text)
       else if (part.type === "file") files.push({ uri: part.url, name: part.filename })
+    }
+    // A mentioned file goes as the bytes the host read, with the place the
+    // text mentions it; the model gets it in the user message, where it stays
+    // for later turns, and the server keeps the mention with the message
+    // (#844). The server works out the type from the bytes (recorded from
+    // 2.1.4 and 2.5.1), so the one declared here is not what it stores.
+    // `source` names the file the bytes came from: 2.5.1 keeps it, 2.1.4
+    // ignores it.
+    for (const file of body.mentionFiles ?? []) {
+      files.push({
+        uri: `data:text/plain;base64,${Buffer.from(file.bytes).toString("base64")}`,
+        name: file.name,
+        description: file.note,
+        source: { type: "uri", uri: pathToFileURL(file.path).href },
+        mention: file.mention,
+      })
     }
     if (context.length) {
       await client.session.instructions.entry.put({ sessionID, key: CONTEXT_KEY, value: context.join("\n\n") })
@@ -177,6 +195,7 @@ export function createV2Api(options: { url: string; directory: string; password:
   }
   return {
     directory,
+    mentionsAsFiles: true,
     session: {
       create: () => call(async () => mapSession(await client.session.create(location), directory)),
       list: (options) =>
