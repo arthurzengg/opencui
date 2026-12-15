@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { FileSearchHit } from "../protocol"
 import { detectMention, type MentionState } from "../mention-tokens"
+import type { MentionBook } from "../mention-pills"
 
 const MAX_VISIBLE_HITS = 8
 const SEARCH_DEBOUNCE_MS = 100
@@ -14,20 +15,19 @@ const SEARCH_DEBOUNCE_MS = 100
  * and exposes `insertMention` for the keyboard / mouse pick paths to
  * call.
  *
- * The `insertMention` callback ALSO mutates the parent's
- * `knownMentions` set (so future re-renders treat the inserted path
- * as a chip) and stages a `pendingCursor` position so the textarea
- * cursor lands right after the inserted text. These are passed in as
- * refs to avoid copying-then-syncing-back state.
+ * The `insertMention` callback ALSO writes the picked file into the
+ * parent's mention book (which names the pill and puts it in the text)
+ * and stages a `pendingCursor` position so the textarea cursor lands
+ * right after the inserted text.
  */
 export function useMentionPicker(opts: {
   text: string
   setText: (next: string) => void
   searchFiles?: (query: string) => Promise<FileSearchHit[]>
-  knownMentions: React.MutableRefObject<Set<string>>
+  book: MentionBook
   pendingCursor: React.MutableRefObject<number | null>
 }) {
-  const { text, setText, searchFiles, knownMentions, pendingCursor } = opts
+  const { text, setText, searchFiles, book, pendingCursor } = opts
   const [mention, setMention] = useState<MentionState | undefined>(undefined)
   const [hits, setHits] = useState<FileSearchHit[]>([])
   const [activeIndex, setActiveIndex] = useState(0)
@@ -71,14 +71,9 @@ export function useMentionPicker(opts: {
 
   const insertMention = (hit: FileSearchHit) => {
     if (!mention) return
-    const before = text.slice(0, mention.start)
-    const after = text.slice(mention.start + 1 + mention.query.length)
-    const insert = "@" + hit.path
-    const needsSpace = !after.startsWith(" ")
-    const next = before + insert + (needsSpace ? " " : "") + after
-    knownMentions.current.add(hit.path)
-    pendingCursor.current = before.length + insert.length + 1
-    setText(next)
+    const placed = book.placeFile(hit.path, text, mention.start, mention.start + 1 + mention.query.length)
+    pendingCursor.current = placed.caret
+    setText(placed.text)
     closeMention()
   }
 

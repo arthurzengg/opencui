@@ -1,4 +1,5 @@
 import type { QueuedMessage } from "../hooks/useChatState"
+import { MentionBook } from "../mention-pills"
 
 type Props = {
   queued: QueuedMessage[]
@@ -37,5 +38,13 @@ function queuedLabel(q: QueuedMessage): string {
   const count = q.attachments?.length ?? 0
   const suffix = count === 0 ? "" : count === 1 ? " · 1 attachment" : ` · ${count} attachments`
   if (!q.text) return suffix ? suffix.slice(3) : ""
-  return q.text + suffix
+  // The queue holds a prompt as it will be sent, whole paths and all. The row
+  // has one line, so it names each mention the way the composer did (#841).
+  const shown = new MentionBook().load({
+    text: q.text,
+    mentions: q.mentions,
+    conversationMentions: q.conversationMentions,
+    attachments: q.attachments?.filter((a) => !a.mime.startsWith("image/")),
+  })
+  return shown + suffix
 }

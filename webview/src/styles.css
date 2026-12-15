@@ -171,10 +171,9 @@
   /* Shared max-height for the bottom prompt textarea AND the rendered
      user message bubble. Keeping the two in lockstep is what makes the
      in-place edit affordance feel like "the same input as the bottom
-     box" rather than "a different sized panel". If you change this,
-     also update TEXTAREA_MAX_HEIGHT in webview/src/components/PromptBox.tsx
-     — the JS clamp on textarea.style.height must match this cap or the
-     CSS scrollbar will fight with the inline style. */
+     box" rather than "a different sized panel". This is the only cap:
+     the script sizes the textarea to its text and never to a limit of
+     its own (#842). */
   --message-max-height:  120px;
 
   /* === Legacy aliases === */
@@ -1295,6 +1294,69 @@ button:focus-visible {
 }
 .msg.role-user .user-text .user-link:hover {
   color: var(--vscode-textLink-activeForeground);
+}
+/* A mention: the icon of its kind, then its name (#841). The pill takes
+   exactly the room of its text, `@name`. The margin gives back what the
+   padding adds, and the `@` stays in the text, unseen, with the icon drawn in
+   its box. The composer's textarea holds those same characters, so a message
+   opened for editing wraps as it did, and so does the layer that paints the
+   pills behind that textarea. No fill of the pill's own: the wash follows the
+   theme's text colour as the selection token does. */
+.promptbox-backdrop .mention-chip,
+.msg.role-user .user-text .mention-chip {
+  background: var(--selection-bg);
+  border-radius: var(--radius-sm);
+  padding: 0 3px;
+  margin: 0 -3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.mention-at {
+  position: relative;
+  color: transparent;
+}
+.mention-at > .codicon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+/* A folder is there only to tell two files of one name apart. */
+.mention-dir {
+  color: var(--vscode-descriptionForeground);
+}
+.msg.role-user .user-text .mention-chip.is-link {
+  cursor: pointer;
+}
+.msg.role-user .user-text .mention-chip.is-link:hover {
+  background: color-mix(in srgb, var(--vscode-foreground) 20%, transparent);
+}
+.msg.role-user .user-text .mention-chip.is-link:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+/* The wash is too faint to mark anything under high contrast, where every
+   surface is told by its border: the pill is an outline in the theme's, and
+   nothing in it is dimmed. */
+body.vscode-high-contrast .promptbox-backdrop .mention-chip,
+body.vscode-high-contrast-light .promptbox-backdrop .mention-chip,
+body.vscode-high-contrast .msg.role-user .user-text .mention-chip,
+body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+body.vscode-high-contrast .mention-at > .codicon,
+body.vscode-high-contrast-light .mention-at > .codicon,
+body.vscode-high-contrast .mention-dir,
+body.vscode-high-contrast-light .mention-dir {
+  color: var(--vscode-foreground);
+}
+body.vscode-high-contrast .msg.role-user .user-text .mention-chip.is-link:hover,
+body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:hover {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 /* Hover / focus rules are scoped to `[data-edit-phase="view"]` so they
    physically cannot fire while the edit overlay is mounted. */
@@ -3113,11 +3175,8 @@ button:focus-visible {
   user-select: none;
   box-sizing: border-box;
 }
-.promptbox-backdrop .mention-chip {
-  background: var(--selection-bg);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-line) 40%, transparent);
-}
+/* A mention in the composer is the pill a sent message shows, one rule for
+   both (see `.msg.role-user .user-text .mention-chip`). */
 /* A selected chip is a text selection, so it takes the theme's selection
    colour like the rest of the textarea; only its ring is the accent. */
 .promptbox-backdrop .mention-chip-selected {
@@ -3136,12 +3195,12 @@ button:focus-visible {
 .promptbox textarea {
   width: 100%;
   min-height: 48px;
-  /* Hard upper bound mirrors the JS TEXTAREA_MAX_HEIGHT in PromptBox.tsx —
-     once the scroll height exceeds the cap, the textarea's own vertical
-     scrollbar takes over rather than letting the input keep eating chat
-     real estate. Shares --message-max-height with the rendered user
-     message bubble so the bottom prompt and an in-place edit (or a sent
-     long message) all collapse to the same visual ceiling. */
+  /* The script sizes the textarea to its text and this is the cap: past it
+     the textarea's own vertical scrollbar takes over rather than letting
+     the input keep eating chat real estate. Shares --message-max-height
+     with the rendered user message bubble so the bottom prompt and an
+     in-place edit (or a sent long message) all collapse to the same
+     visual ceiling. */
   max-height: var(--message-max-height);
   overflow-y: auto;
   /* Stop wheel events from chaining to `.messages` once the textarea

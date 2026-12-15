@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import type { Attachment, CommandInfo, ContextUsage, ConversationMention, ConversationSummary, DirEntry, FileSearchHit } from "../protocol"
-import {
-  extractMentions,
-  findChipAtCaret,
-  findMentionRanges,
-  findTokenRanges,
-  makeAttachmentLabel,
-  makeConversationLabel,
-} from "../mention-tokens"
+import { findChipAtCaret, findTokenRanges, touchedMentions } from "../mention-tokens"
+import { MentionBook, type MentionTarget } from "../mention-pills"
+import { pillTitleAt } from "../pill-windows"
+import { usePillWindows } from "../hooks/usePillWindows"
+import { MentionPill } from "./MentionPill"
 import { spendLabel } from "../usage-format"
 import { parseCommandInput } from "../command-tokens"
 import { clipboardHasImage, readPastedImages } from "../paste-attachments"
@@ -33,7 +30,6 @@ import { caretAtFirstLine, caretAtLastLine, type PromptHistoryEntry } from "../p
 // Re-export so existing consumers (tests, integrators) keep working through PromptBox.
 export {
   detectMention,
-  extractMentions,
   findChipAtCaret,
   findMentionRanges,
   makeAttachmentLabel,
@@ -101,45 +97,54 @@ type Props = {
    * Only wired for the send composers; the parent reducer clears it after a send
    * or conversation switch so a re-mounted composer never re-applies stale text.
    */
-  inject?: { text: string; nonce: number; mode?: "set" | "append" }
+  inject?: { text: string; nonce: number; mode?: "set" | "append"; mentions?: string[]; conversationMentions?: ConversationMention[] }
   injectMention?: string
   /** Open a highlighted URL (Cmd/Ctrl+Click in the textarea) externally. */
   onOpenLink?: (url: string) => void
 }
 
-function buildInitialAttachments(initial: Props["initial"]): Map<string, Attachment> {
-  const map = new Map<string, Attachment>()
-  if (!initial?.attachments) return map
-  const existing = new Set<string>(initial.mentions ?? [])
-  for (const a of initial.attachments) {
-    // Image attachments are routed to the thumbnail strip
-    // (`imageAttachments` state below) — they don't live in the
-    // `@chip` text-token model. Skip them here.
-    if (a.mime.startsWith("image/")) continue
-    const label = makeAttachmentLabel(a.filename, existing)
-    existing.add(label)
-    map.set(label, a)
-  }
-  return map
-}
-
-function buildInitialConversations(initial: Props["initial"]): Map<string, string> {
-  const map = new Map<string, string>()
-  if (!initial?.conversationMentions) return map
-  // A label already claimed by a file mention (or an earlier pair) keeps its
-  // first binding — same first-come rule the composer's collision suffixes
-  // enforce at insert time.
-  const taken = new Set<string>(initial.mentions ?? [])
-  for (const { label, id } of initial.conversationMentions) {
-    if (!label || !id || taken.has(label)) continue
-    taken.add(label)
-    map.set(label, id)
-  }
-  return map
+/** Image attachments ride in the thumbnail strip; only the others are pills in the text. */
+function pillAttachments(attachments?: Attachment[]): Attachment[] {
+  return (attachments ?? []).filter((a) => !a.mime.startsWith("image/"))
 }
 
 export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, searchFiles, listDir, attachFile, initial, history, variant = "send", position = "bottom", conversations, activeConversationID, contextUsage, commands = [], onRunCommand, inject, injectMention, onOpenLink }: Props) {
-  const { text, setText, ref, backdropRef, pendingCursor } = usePromptText(initial?.text ?? "")
+  // The mentions of this composer. The textarea holds each by its short label
+  // (`@view.ts`); the book knows what a label stands for and writes the full
+  // form back when the prompt is sent (#841).
+  const bookRef = useRef<MentionBook | null>(null)
+  const firstText = useRef("")
+  if (!bookRef.current) {
+    bookRef.current = new MentionBook()
+    firstText.current = bookRef.current.load({
+      text: initial?.text ?? "",
+      mentions: initial?.mentions,
+      conversationMentions: initial?.conversationMentions,
+      attachments: pillAttachments(initial?.attachments),
+    })
+  }
+  const book = bookRef.current
+  const { text, setText, ref, backdropRef, pendingCursor } = usePromptText(firstText.current)
+  const cutPillWindows = usePillWindows(ref, backdropRef)
+  // The pills the selection reaches into, by where they start. A pill's icon
+  // and folder show through a window in the textarea, and the textarea shows
+  // its caret and a selection only where it paints, so such a pill is drawn
+  // as its text, `@name`, for as long as the selection is in it.
+  const [openPills, setOpenPills] = useState("")
+  const readOpenPills = () => {
+    const textarea = ref.current
+    if (!textarea) return
+    const starts =
+      document.activeElement === textarea
+        ? touchedMentions(textarea.value, book.labels(), textarea.selectionStart, textarea.selectionEnd)
+        : []
+    setOpenPills(starts.join(","))
+  }
+  useEffect(() => {
+    document.addEventListener("selectionchange", readOpenPills)
+    return () => document.removeEventListener("selectionchange", readOpenPills)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // The Stop ring joins the shared breathing clock (#621).
   const stopPhase = useLivePhase(busy && !aborting)
   // The Send button renders a disabled "Stopping…" while aborting, but Enter
@@ -155,8 +160,10 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
   // that means nothing outside this composer instance.
   const [historyIndex, setHistoryIndex] = useState(-1)
   // The in-progress draft, stashed on the first Up so walking back Down past
-  // the newest entry returns it instead of destroying unsent typing.
-  const historyDraft = useRef<string | null>(null)
+  // the newest entry returns it instead of destroying unsent typing. Its
+  // mentions go with it: a recalled prompt brings its own labels, and the
+  // draft's `@view.ts` may be another file than the recalled prompt's.
+  const historyDraft = useRef<{ text: string; mentions: ReadonlyMap<string, MentionTarget> } | null>(null)
   const [attachError, setAttachError] = useState<string | undefined>(undefined)
   // Feedback for a turn-bound command submitted while busy: it neither runs
   // nor queues (queueing would send the literal "/compact" as prose), and
@@ -212,19 +219,8 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
     previewImage,
     setPreviewImage,
   } = useImageAttachments(initial)
-  // Use lazy init via "first render only" pattern so initial values aren't
-  // re-applied every render. After mount these mutate freely.
-  const knownMentions = useRef<Set<string>>(undefined as never)
-  const knownAttachments = useRef<Map<string, Attachment>>(undefined as never)
-  const knownConversations = useRef<Map<string, string>>(undefined as never)
-  if (!knownMentions.current) {
-    knownMentions.current = new Set<string>(initial?.mentions ?? [])
-    knownAttachments.current = buildInitialAttachments(initial)
-    knownConversations.current = buildInitialConversations(initial)
-    for (const label of knownConversations.current.keys()) knownMentions.current.add(label)
-  }
   const { mention, hits, activeIndex, setActiveIndex, detectAtCaret, closeMention, insertMention } =
-    useMentionPicker({ text, setText, searchFiles, knownMentions, pendingCursor })
+    useMentionPicker({ text, setText, searchFiles, book, pendingCursor })
   const {
     command,
     filtered: commandHits,
@@ -239,16 +235,25 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
   // undone prompt). pendingCursor places the caret at the end after setText.
   useEffect(() => {
     if (!inject) return
-    if (injectMention) knownMentions.current.add(injectMention)
     if (inject.mode === "append") {
       setText((prev) => {
-        const next = prev ? (prev.endsWith(" ") ? prev + inject.text : prev + " " + inject.text) : inject.text
+        const lead = prev && !prev.endsWith(" ") ? prev + " " : prev
+        // A selection sent from the editor: `@path#L5-9 ` with the mention it names.
+        const next =
+          injectMention && inject.text === `@${injectMention} `
+            ? book.placeFile(injectMention, lead, lead.length, lead.length).text
+            : lead + inject.text
         pendingCursor.current = next.length
         return next
       })
     } else {
-      setText(inject.text)
-      pendingCursor.current = inject.text.length
+      const next = book.load({
+        text: inject.text,
+        mentions: [...(inject.mentions ?? []), ...(injectMention ? [injectMention] : [])],
+        conversationMentions: inject.conversationMentions,
+      })
+      setText(next)
+      pendingCursor.current = next.length
     }
     // The injected text replaces whatever was recalled, so the browse position
     // and its stashed draft no longer describe the box — leaving them set would
@@ -333,64 +338,46 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
     setMenuIndex((i) => flatConversations.length === 0 ? 0 : Math.min(i, flatConversations.length - 1))
   }, [showChatList, flatConversations.length])
 
-  /** Combined set of @-token labels recognized as chips (mentions + attachments + conversations). */
-  const allKnownLabels = (): Set<string> => {
-    const all = new Set<string>(knownMentions.current)
-    for (const k of knownAttachments.current.keys()) all.add(k)
-    for (const k of knownConversations.current.keys()) all.add(k)
-    return all
-  }
-
   const insertConversationMention = (conv: ConversationSummary) => {
     if (!mention) return
-    const existing = new Set([
-      ...knownMentions.current,
-      ...knownAttachments.current.keys(),
-      ...knownConversations.current.keys(),
-    ])
-    const label = makeConversationLabel(conv.title, existing)
-    knownConversations.current.set(label, conv.id)
-    knownMentions.current.add(label)
-    const before = text.slice(0, mention.start)
-    const after = text.slice(mention.start + 1 + mention.query.length)
-    const insert = "@" + label
-    const needsSpace = !after.startsWith(" ")
-    const next = before + insert + (needsSpace ? " " : "") + after
-    pendingCursor.current = before.length + insert.length + 1
-    setText(next)
+    const placed = book.placeChat(
+      { id: conv.id, title: conversationDisplayTitle(conv) },
+      text,
+      mention.start,
+      mention.start + 1 + mention.query.length,
+    )
+    pendingCursor.current = placed.caret
+    setText(placed.text)
     closeMention()
   }
 
   /**
    * Load history position `index` into the composer (-1 restores the stashed
-   * draft). Re-registers the entry's mentions before setting the text so the
-   * backdrop paints chips on the same commit the text lands — registering
-   * after would flash one frame of unstyled `@path` prose.
+   * draft). The entry's mentions go into the book before the text is set, so
+   * the backdrop paints its pills on the same commit the text lands; after
+   * would flash one frame of unstyled `@name` prose.
    */
   const applyHistory = (index: number) => {
     const entries = history ?? []
     if (index < 0) {
-      const draft = historyDraft.current ?? ""
+      const draft = historyDraft.current
       historyDraft.current = null
+      if (draft) book.restore(draft.mentions)
+      else book.clear()
       setHistoryIndex(-1)
       setSelectedChipStart(undefined)
-      pendingCursor.current = draft.length
-      setText(draft)
+      pendingCursor.current = draft?.text.length ?? 0
+      setText(draft?.text ?? "")
       return
     }
     const entry = entries[entries.length - 1 - index]
     if (!entry) return
-    if (historyIndex < 0) historyDraft.current = text
-    for (const label of entry.mentions ?? []) knownMentions.current.add(label)
-    for (const { label, id } of entry.conversationMentions ?? []) {
-      if (!label || !id) continue
-      knownConversations.current.set(label, id)
-      knownMentions.current.add(label)
-    }
+    if (historyIndex < 0) historyDraft.current = { text, mentions: book.snapshot() }
+    const recalled = book.load(entry)
     setHistoryIndex(index)
     setSelectedChipStart(undefined)
-    pendingCursor.current = entry.text.length
-    setText(entry.text)
+    pendingCursor.current = recalled.length
+    setText(recalled)
   }
 
   const updateText = (next: string, caret: number) => {
@@ -416,9 +403,7 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
     setText("")
     setHistoryIndex(-1)
     historyDraft.current = null
-    knownMentions.current.clear()
-    knownAttachments.current.clear()
-    knownConversations.current.clear()
+    book.clear()
     clearImageAttachments()
     setSelectedChipStart(undefined)
     setAttachError(undefined)
@@ -464,32 +449,20 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
         return
       }
     }
-    const activeAttachments: Attachment[] = []
-    if (knownAttachments.current.size > 0) {
-      const labelsInText = extractMentions(text, new Set(knownAttachments.current.keys()))
-      for (const label of labelsInText) {
-        const att = knownAttachments.current.get(label)
-        if (att) activeAttachments.push(att)
-      }
-    }
-    // Append pasted-image thumbnails after any chip-resolved attachments
-    // so display order in the bubble matches input order: chip-cited
-    // files first, pasted images second.
-    for (const a of imageAttachments) activeAttachments.push(a)
-    if (!trimmed && activeAttachments.length === 0) return
+    // What goes out is the full form: each pill written as its whole path or
+    // saved chat label, which is what the host reads and the transcript keeps.
+    const sent = book.resolve(trimmed)
+    // Pasted-image thumbnails come after the attachments the text cites, so
+    // the order in the bubble matches the order of input.
+    const activeAttachments = [...sent.attachments, ...imageAttachments]
+    if (!sent.text && activeAttachments.length === 0) return
     const deliver = sendBlocked ? (canQueue ? onQueue : undefined) : onSend
     if (!deliver) return
-    const allMentions = extractMentions(text, knownMentions.current)
-    const fileMentions = allMentions.filter((m) => !knownConversations.current.has(m))
-    const convMentions = allMentions.flatMap((label) => {
-      const id = knownConversations.current.get(label)
-      return id ? [{ label, id }] : []
-    })
     deliver(
-      trimmed,
-      fileMentions.length ? fileMentions : undefined,
+      sent.text,
+      sent.mentions.length ? sent.mentions : undefined,
       activeAttachments.length ? activeAttachments : undefined,
-      convMentions.length ? convMentions : undefined,
+      sent.conversationMentions.length ? sent.conversationMentions : undefined,
     )
     clearComposer()
   }
@@ -511,33 +484,9 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
         const nonImages = result.attachments.filter((a) => !a.mime.startsWith("image/"))
         addImages(images)
         if (nonImages.length > 0) {
-          const ta = ref.current
-          const caret = ta?.selectionStart ?? text.length
-          const before = text.slice(0, caret)
-          const after = text.slice(caret)
-          // Build "@label1 @label2 " insertion, registering each label.
-          let insertion = ""
-          const existing = new Set([
-            ...knownMentions.current,
-            ...knownAttachments.current.keys(),
-          ])
-          for (const att of nonImages) {
-            const label = makeAttachmentLabel(att.filename, existing)
-            existing.add(label)
-            knownAttachments.current.set(label, att)
-            insertion += "@" + label + " "
-          }
-          // If the char before the caret is non-whitespace, we need a leading
-          // space so the @ token has a whitespace boundary on its left.
-          const lastBeforeChar = before.slice(-1)
-          const needsLeadingSpace = lastBeforeChar !== "" && !/\s/.test(lastBeforeChar)
-          const lead = needsLeadingSpace ? " " : ""
-          // Trim our trailing space if there's already whitespace after the caret.
-          const trimTrailing = after.startsWith(" ")
-          const finalInsertion = lead + (trimTrailing ? insertion.trimEnd() : insertion)
-          const next = before + finalInsertion + after
-          pendingCursor.current = before.length + finalInsertion.length
-          setText(next)
+          const placed = book.attach(nonImages, text, ref.current?.selectionStart ?? text.length)
+          pendingCursor.current = placed.caret
+          setText(placed.text)
         }
       }
       if (result.error) setAttachError(result.error)
@@ -593,7 +542,7 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
     const caret = el.selectionStart
     // A collapsed selection distinguishes a click from a modifier-drag select.
     if (caret === null || caret !== el.selectionEnd) return
-    for (const r of findTokenRanges(text, allKnownLabels())) {
+    for (const r of findTokenRanges(text, book.labels())) {
       if (r.kind === "link" && r.start <= caret && caret <= r.end) {
         onOpenLink(r.url)
         return
@@ -790,7 +739,7 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
       // Only intercept when there's no real text selection
       if (ta.selectionStart === ta.selectionEnd) {
         const caret = ta.selectionStart ?? 0
-        const chip = findChipAtCaret(text, caret, allKnownLabels())
+        const chip = findChipAtCaret(text, caret, book.labels())
         if (chip) {
           e.preventDefault()
           if (selectedChipStart === chip.start) {
@@ -833,7 +782,7 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
     if (selectedChipStart === undefined) return
     const ta = e.currentTarget
     const caret = ta.selectionStart ?? 0
-    const chip = findChipAtCaret(text, caret, allKnownLabels())
+    const chip = findChipAtCaret(text, caret, book.labels())
     if (!chip || chip.start !== selectedChipStart) {
       setSelectedChipStart(undefined)
     }
@@ -841,11 +790,7 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
 
   // Send is enabled if there's text OR a chip-cited attachment in the text
   // OR a thumbnail in the pasted strip.
-  const hasActiveAttachment = (() => {
-    if (imageAttachments.length > 0) return true
-    if (knownAttachments.current.size === 0) return false
-    return findMentionRanges(text, new Set(knownAttachments.current.keys())).length > 0
-  })()
+  const hasActiveAttachment = imageAttachments.length > 0 || book.resolve(text).attachments.length > 0
 
   const classes = [
     "promptbox",
@@ -876,7 +821,10 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
       <div className="promptbox-input">
         <div ref={popoverHostRef} className="promptbox-textarea-wrap" onMouseMove={onPopoverMouseMove}>
         <div ref={backdropRef} className="promptbox-backdrop" aria-hidden="true">
-          {renderHighlightedText(text, allKnownLabels(), selectedChipStart)}
+          {renderHighlightedText(text, book, {
+            selected: selectedChipStart,
+            open: new Set(openPills ? openPills.split(",").map(Number) : []),
+          })}
         </div>
         <textarea
           ref={ref}
@@ -890,8 +838,22 @@ export function PromptBox({ busy, aborting = false, onSend, onQueue, onAbort, se
           onSelect={onSelect}
           onScroll={(e) => {
             if (backdropRef.current) backdropRef.current.scrollTop = e.currentTarget.scrollTop
+            cutPillWindows()
           }}
+          // The pills are paint behind the textarea, so a hover over one is
+          // the textarea's: its title names what that pill stands for.
+          onMouseMove={(e) => {
+            const title = pillTitleAt(backdropRef.current, e.clientX, e.clientY)
+            if (e.currentTarget.title !== title) e.currentTarget.title = title
+          }}
+          // A title is also the textarea's name to a screen reader: it is
+          // there only while the pointer is on a pill.
+          onMouseLeave={(e) => {
+            if (e.currentTarget.title) e.currentTarget.title = ""
+          }}
+          onFocus={readOpenPills}
           onBlur={() => {
+            setOpenPills("")
             // Defer so onMouseDown on a hit can fire first.
             clearTimeout(blurTimer.current)
             blurTimer.current = setTimeout(() => {
@@ -1214,19 +1176,20 @@ function ChevronIcon() {
 }
 
 /**
- * Render `text` for the backdrop layer: known @path tokens are wrapped in a
- * `.mention-chip` span so they get a colored background through the
- * transparent textarea above, and http(s) URLs in a `.link-token` span for a
- * link-colored underline. The rendered text width must remain
- * character-for-character identical to the textarea, so both are purely
- * paint — no padding/border that would shift glyph positions.
+ * Render `text` for the backdrop layer: each mention `book` holds as its
+ * pill, and http(s) URLs in a `.link-token` span for a link-colored
+ * underline. The rendered text must remain character-for-character identical
+ * to the textarea's, and take the same room: a pill keeps its `@` in the
+ * text and gives back in margin what it adds in padding. A pill in `open`
+ * (the selection reaches into it) is drawn as its bare text, with no lead
+ * for a window to be cut over.
  */
 export function renderHighlightedText(
   text: string,
-  known: Set<string>,
-  selectedChipStart?: number,
+  book: MentionBook,
+  marks: { selected?: number; open?: ReadonlySet<number> } = {},
 ): ReactNode[] {
-  const ranges = findTokenRanges(text, known)
+  const ranges = findTokenRanges(text, book.labels())
   if (ranges.length === 0) {
     return [text + "\n"]
   }
@@ -1241,14 +1204,15 @@ export function renderHighlightedText(
         </span>,
       )
     } else {
-      const selected = selectedChipStart === r.start
+      const pill = book.pill(text.slice(r.start + 1, r.end))!
       out.push(
-        <span
-          key={r.start}
-          className={"mention-chip" + (selected ? " mention-chip-selected" : "")}
-        >
-          {text.slice(r.start, r.end)}
-        </span>,
+        marks.open?.has(r.start) ? (
+          <span key={r.start} className="mention-chip is-open" title={pill.title}>
+            {text.slice(r.start, r.end)}
+          </span>
+        ) : (
+          <MentionPill key={r.start} pill={pill} selected={marks.selected === r.start} />
+        ),
       )
     }
     cursor = r.end

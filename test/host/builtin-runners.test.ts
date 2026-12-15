@@ -270,6 +270,22 @@ describe("BuiltinRunners: /undo", () => {
     expect(state.posted).toContainEqual({ type: "setComposerText", text: "second" })
   })
 
+  // The composer draws the restored prompt's mentions as pills and sends the
+  // same files and chats again; bare text dropped them (#841).
+  it("restores the undone prompt with what it mentions", async () => {
+    const mentions = ["src/foo.ts"]
+    const conversationMentions = [{ label: "chat:Old_chat", id: "old" }]
+    const prompt = { ...user("u1", "@src/foo.ts like @chat:Old_chat", "b_u1"), mentions, conversationMentions }
+    const { runners, state } = makeHarness({ messages: [prompt, assistant("a1", "answer")] })
+    await runners.run("undo", makeBackend({ revert: vi.fn().mockResolvedValue({ data: {} }) }))
+    expect(state.posted).toContainEqual({
+      type: "setComposerText",
+      text: "@src/foo.ts like @chat:Old_chat",
+      mentions,
+      conversationMentions,
+    })
+  })
+
   it("leaves state untouched when the revert fails", async () => {
     const messages = [user("u1", "first", "b_u1"), assistant("a1", "answer")]
     const { runners, deps, state } = makeHarness({ messages })

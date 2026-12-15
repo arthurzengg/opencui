@@ -4,10 +4,12 @@ import userEvent from "@testing-library/user-event"
 import { MessageView } from "../../webview/src/components/MessageView"
 import type { Message } from "../../webview/src/hooks/useChatState"
 import { TurnStartContext } from "../../webview/src/trace-context"
+import { vscode } from "../../webview/src/vscode"
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 function userMessage(text: string, opts: { id?: string; backendID?: string } = {}): Message {
@@ -161,7 +163,7 @@ describe("MessageView (user role)", () => {
     const bubble = container.querySelector(".msg.role-user") as HTMLElement
     await user.click(bubble)
     await waitFor(() => expect(container.querySelector(".mention-chip")).not.toBeNull())
-    expect(container.querySelector(".mention-chip")?.textContent).toBe("@chat:Old_chat")
+    expect(container.querySelector(".promptbox .mention-chip")?.textContent).toBe("@Old\u00A0chat")
   })
 
   it("freezes the message footprint while the edit overlay expands", async () => {
@@ -773,9 +775,100 @@ describe("MessageView edit preserves mentions + attachments", () => {
     const { container } = render(
       <MessageView message={message} processOpen={false} processOnly={false} />,
     )
-    const chip = container.querySelector(".user-text .mention-chip")
+    const chip = container.querySelector(".user-text .mention-chip") as HTMLElement
     expect(chip).not.toBeNull()
-    expect(chip!.textContent).toBe("@src/foo.ts")
+    // The name alone, with the whole path a hover away. The `@` stays in the
+    // text so the pill takes the room the composer's `@foo.ts` takes.
+    expect(chip.textContent).toBe("@foo.ts")
+    expect(chip.title).toBe("src/foo.ts")
+    expect(chip.querySelector(".mention-at .codicon-file-code")).not.toBeNull()
+    expect(chip.querySelector(".mention-dir")).toBeNull()
+  })
+
+  it("shows the folder of two mentioned files that share a name, and a chat by its title", () => {
+    const message = {
+      id: "u-pills",
+      role: "user",
+      blocks: [{ type: "text", text: "@src/chat/view.ts or @src/inline/view.ts as in @chat:Old_chat" }],
+      backendID: "b1",
+      mentions: ["src/chat/view.ts", "src/inline/view.ts"],
+      conversationMentions: [{ label: "chat:Old_chat", id: "old" }],
+    } as Message
+    const { container } = render(<MessageView message={message} processOpen={false} processOnly={false} />)
+    const chips = [...container.querySelectorAll(".user-text .mention-chip")] as HTMLElement[]
+    expect(chips.map((c) => c.querySelector(".mention-dir")?.textContent ?? "")).toEqual(["chat/", "inline/", ""])
+    expect(chips.map((c) => c.textContent)).toEqual(["@chat/view.ts", "@inline/view.ts", "@Old\u00A0chat"])
+    expect(chips[2]!.querySelector(".codicon-comment-discussion")).not.toBeNull()
+  })
+
+  describe("a click on a pill", () => {
+    function pillMessage(): Message {
+      return {
+        id: "u-open",
+        role: "user",
+        blocks: [{ type: "text", text: "@src/foo.ts#L5-9 with @src/bar.ts as in @chat:Old_chat and @chat:Gone" }],
+        backendID: "b1",
+        mentions: ["src/foo.ts#L5-9", "src/bar.ts"],
+        conversationMentions: [
+          { label: "chat:Old_chat", id: "old" },
+          { label: "chat:Gone", id: "gone" },
+        ],
+      } as Message
+    }
+    function renderPills() {
+      const post = vi.spyOn(vscode, "post").mockImplementation(() => {})
+      const view = render(
+        <MessageView
+          message={pillMessage()}
+          processOpen={false}
+          processOnly={false}
+          onEditMessage={vi.fn()}
+          conversations={[{ id: "old", title: "Renamed since", updatedAt: Date.now() - 60_000 }]}
+          activeConversationID="current"
+        />,
+      )
+      const chips = [...view.container.querySelectorAll(".user-text .mention-chip")] as HTMLElement[]
+      return { ...view, post, chips }
+    }
+
+    it("opens the file, at the lines the mention names, and leaves the message as it is", async () => {
+      const user = userEvent.setup()
+      const { container, post, chips } = renderPills()
+      await user.click(chips[0]!)
+      expect(post).toHaveBeenCalledWith({ type: "openFile", path: "src/foo.ts", lines: [5, 9] })
+      await user.click(chips[1]!)
+      expect(post).toHaveBeenLastCalledWith({ type: "openFile", path: "src/bar.ts", lines: undefined })
+      // The message around the pill takes a click as "edit me".
+      expect(container.querySelector(".msg.role-user")!.getAttribute("data-edit-phase")).toBe("view")
+    })
+
+    it("opens the chat, named on hover as it is titled today", async () => {
+      const user = userEvent.setup()
+      const { post, chips } = renderPills()
+      expect(chips[2]!.title).toBe("Renamed since")
+      await user.click(chips[2]!)
+      expect(post).toHaveBeenCalledWith({ type: "openConversation", id: "old" })
+    })
+
+    it("still names a chat that is gone, and no longer offers to open it", async () => {
+      const user = userEvent.setup()
+      const { container, post, chips } = renderPills()
+      expect(chips[3]!.textContent).toBe("@Gone")
+      expect(chips[3]!.getAttribute("role")).toBeNull()
+      await user.click(chips[3]!)
+      expect(post).not.toHaveBeenCalled()
+      // Not a control, so the click is the message's own.
+      expect(container.querySelector(".msg.role-user")!.getAttribute("data-edit-phase")).toBe("editing")
+    })
+
+    it("opens from the keyboard without opening the message for editing", async () => {
+      const user = userEvent.setup()
+      const { container, post, chips } = renderPills()
+      chips[1]!.focus()
+      await user.keyboard("{Enter}")
+      expect(post).toHaveBeenCalledWith({ type: "openFile", path: "src/bar.ts", lines: undefined })
+      expect(container.querySelector(".msg.role-user")!.getAttribute("data-edit-phase")).toBe("view")
+    })
   })
 
   it("renders a neutral grey Stopped badge for stopped assistant messages", () => {

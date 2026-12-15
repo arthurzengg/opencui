@@ -1641,7 +1641,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         await applyCode(msg.code, msg.language)
         return
       case "openFile":
-        await openFile(msg.path)
+        await this.openWorkspaceFile(msg.path, msg.lines)
         return
       case "openExternal":
         // The webview only ever sends regex-matched http(s) URLs, but this is
@@ -1938,6 +1938,21 @@ export class ChatView implements vscode.WebviewViewProvider {
    * the user has since restarted.
    */
   private abortGen = 0
+
+  /**
+   * Open a file a trace row or a mention's pill names. A mention in an old
+   * message may name a file that has moved since, so a failure is said: a
+   * click that does nothing reads as a broken control (#841).
+   */
+  private async openWorkspaceFile(path: string, lines?: [number, number]) {
+    // The webview is a trust boundary: only a range of real lines is a selection.
+    const range = lines && lines.every((n) => Number.isInteger(n) && n >= 1) && lines[0] <= lines[1] ? lines : undefined
+    try {
+      await openFile(path, undefined, range)
+    } catch {
+      void vscode.window.showWarningMessage(`OpenCode Panel: could not open ${path}.`)
+    }
+  }
 
   private async handleSend(text: string, mentions?: string[], attachments?: Attachment[], conversationMentions?: ConversationMention[]) {
     // A new turn supersedes any in-flight abort drain from a prior Stop so it

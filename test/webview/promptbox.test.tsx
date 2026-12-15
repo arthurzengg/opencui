@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { PromptBox, detectMention, extractMentions, findMentionRanges, findChipAtCaret, makeAttachmentLabel } from "../../webview/src/components/PromptBox"
+import { PromptBox, detectMention, findMentionRanges, findChipAtCaret, makeAttachmentLabel } from "../../webview/src/components/PromptBox"
 
 afterEach(cleanup)
 
@@ -264,52 +264,6 @@ describe("detectMention", () => {
   })
 })
 
-describe("extractMentions", () => {
-  it("returns paths whose @token appears with a trailing whitespace boundary", () => {
-    const known = new Set(["src/foo.ts", "lib/bar.tsx"])
-    expect(extractMentions("look at @src/foo.ts please", known)).toEqual(["src/foo.ts"])
-  })
-
-  it("matches @path even when @ is glued to a preceding non-whitespace char", () => {
-    const known = new Set(["src/foo.ts"])
-    expect(extractMentions("look@src/foo.ts please", known)).toEqual(["src/foo.ts"])
-  })
-
-  it("returns multiple mentions in any order", () => {
-    const known = new Set(["a.ts", "b.ts"])
-    const out = extractMentions("@a.ts and @b.ts", known)
-    expect(out.sort()).toEqual(["a.ts", "b.ts"])
-  })
-
-  it("ignores unknown @tokens", () => {
-    const known = new Set(["a.ts"])
-    expect(extractMentions("@a.ts and @unknown.ts", known)).toEqual(["a.ts"])
-  })
-
-  it("ignores known paths whose token is glued to other word chars (substring)", () => {
-    const known = new Set(["foo.ts"])
-    expect(extractMentions("@foo.tsx", known)).toEqual([])
-  })
-
-  it("matches @path at end of string", () => {
-    const known = new Set(["x.ts"])
-    expect(extractMentions("see @x.ts", known)).toEqual(["x.ts"])
-  })
-
-  it("returns [] when known set empty", () => {
-    expect(extractMentions("anything @here", new Set())).toEqual([])
-  })
-
-  it("finds a path whose first occurrence is inside a longer prefix-collision chip", () => {
-    // `src/foo.ts` is a prefix of `src/foo.tsx`. indexOf finds the `.ts` first
-    // inside the longer chip; the trailing `x` fails the whitespace check. The
-    // implementation must keep scanning past that hit to find the real one.
-    const known = new Set(["src/foo.tsx", "src/foo.ts"])
-    const out = extractMentions("@src/foo.tsx and @src/foo.ts", known)
-    expect(out.sort()).toEqual(["src/foo.ts", "src/foo.tsx"])
-  })
-})
-
 describe("PromptBox @file autocomplete", () => {
   it("shows the category menu after typing @, then file hits after selecting Files", async () => {
     const user = userEvent.setup()
@@ -359,7 +313,7 @@ describe("PromptBox @file autocomplete", () => {
     await waitFor(() => expect(screen.getByText("bar.ts")).toBeInTheDocument())
   })
 
-  it("Enter inside the picker inserts the selected path and closes the picker", async () => {
+  it("Enter inside the picker inserts the selected file by its name and closes the picker", async () => {
     const user = userEvent.setup()
     const searchFiles = vi.fn().mockResolvedValue([
       { path: "src/foo.ts", name: "foo.ts" },
@@ -371,7 +325,7 @@ describe("PromptBox @file autocomplete", () => {
     await enterFilesCategory(user, textarea)
     await waitFor(() => expect(screen.getByText("foo.ts")).toBeInTheDocument())
     await user.keyboard("{Enter}")
-    expect(textarea.value).toBe("@src/foo.ts ")
+    expect(textarea.value).toBe("@foo.ts ")
     expect(screen.queryByRole("listbox")).toBeNull()
   })
 
@@ -389,7 +343,7 @@ describe("PromptBox @file autocomplete", () => {
     await waitFor(() => expect(screen.getByText("foo.ts")).toBeInTheDocument())
     await user.keyboard("{ArrowDown}")
     await user.keyboard("{Enter}")
-    expect((textarea as HTMLTextAreaElement).value).toBe("@src/bar.ts ")
+    expect((textarea as HTMLTextAreaElement).value).toBe("@bar.ts ")
   })
 
   it("scrolls the active row into view on arrow-key nav but not on hover", async () => {
@@ -508,7 +462,7 @@ describe("PromptBox @file autocomplete", () => {
     expect(lastRow.getAttribute("aria-selected")).toBe("true")
   })
 
-  it("Click on a hit inserts that path", async () => {
+  it("Click on a hit inserts that file", async () => {
     const user = userEvent.setup()
     const searchFiles = vi.fn().mockResolvedValue([
       { path: "src/foo.ts", name: "foo.ts" },
@@ -520,7 +474,7 @@ describe("PromptBox @file autocomplete", () => {
     await enterFilesCategory(user, screen.getByRole("textbox"))
     await waitFor(() => expect(screen.getByText("bar.ts")).toBeInTheDocument())
     await user.click(screen.getByText("bar.ts"))
-    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("@src/bar.ts ")
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("@bar.ts ")
   })
 
   it("Escape closes the picker without inserting", async () => {
@@ -569,7 +523,7 @@ describe("PromptBox @file autocomplete", () => {
     const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
     await enterFilesCategory(user, textarea)
     await waitFor(() => expect(screen.getByText("foo.ts")).toBeInTheDocument())
-    await user.keyboard("{Enter}") // inserts "@src/foo.ts "
+    await user.keyboard("{Enter}") // inserts "@foo.ts "
     await user.clear(textarea)
     await user.type(textarea, "no files here")
     await user.keyboard("{Enter}")
@@ -747,7 +701,7 @@ describe("PromptBox Past Chats grouping", () => {
     await waitFor(() => expect(screen.getByText("recent chat")).toBeInTheDocument())
     // index 0 = recent (Today); ArrowDown crosses into Older to index 1 = ancient.
     await user.keyboard("{ArrowDown}{Enter}")
-    expect(textarea.value).toMatch(/@chat:ancient_chat/)
+    expect(textarea.value).toBe("@ancient\u00A0chat ")
   })
 
   it("omits the active conversation and shows updated time in chat rows", async () => {
@@ -824,6 +778,254 @@ describe("PromptBox Past Chats grouping", () => {
   })
 })
 
+describe("PromptBox mention pills (#841)", () => {
+  const NBSP = "\u00A0"
+  const views = [
+    { path: "src/chat/view.ts", name: "view.ts" },
+    { path: "src/inline/view.ts", name: "view.ts" },
+  ]
+
+  it("tells two picked files of one name apart by their folders and sends both paths whole", async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    render(<PromptBox busy={false} onSend={onSend} onAbort={vi.fn()} searchFiles={vi.fn().mockResolvedValue(views)} />)
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
+    await enterFilesCategory(user, textarea)
+    await waitFor(() => expect(screen.getByText("src/chat/view.ts")).toBeInTheDocument())
+    await user.keyboard("{Enter}")
+    expect(textarea.value).toBe("@view.ts ")
+    await enterFilesCategory(user, textarea)
+    await waitFor(() => expect(screen.getByText("src/inline/view.ts")).toBeInTheDocument())
+    await user.keyboard("{ArrowDown}{Enter}")
+    expect(textarea.value).toBe("@chat/view.ts @inline/view.ts ")
+    await user.type(textarea, "diff{Enter}")
+    expect(onSend).toHaveBeenCalledWith(
+      "@src/chat/view.ts @src/inline/view.ts diff",
+      ["src/chat/view.ts", "src/inline/view.ts"],
+      undefined,
+      undefined,
+    )
+  })
+
+  it("shows a picked chat by its title and sends it under its saved label", async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    render(
+      <PromptBox
+        busy={false}
+        onSend={onSend}
+        onAbort={vi.fn()}
+        searchFiles={vi.fn().mockResolvedValue([])}
+        conversations={[{ id: "c2", title: "Fix the stuck Thinking when a prompt is refused", updatedAt: Date.now() - 60_000 }]}
+      />,
+    )
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
+    await user.type(textarea, "@")
+    await waitFor(() => expect(screen.getByText("Past Chats")).toBeInTheDocument())
+    await user.keyboard("{ArrowDown}{Enter}")
+    await waitFor(() => expect(screen.getByText("Fix the stuck Thinking when a prompt is refused")).toBeInTheDocument())
+    await user.keyboard("{Enter}")
+    expect(textarea.value).toBe(`@Fix${NBSP}the${NBSP}stuck${NBSP}Thinking\u2026 `)
+    await user.type(textarea, "again{Enter}")
+    expect(onSend).toHaveBeenCalledWith(
+      "@chat:Fix_the_stuck_Thinking_when_a_prompt_is_refused again",
+      undefined,
+      undefined,
+      [{ label: "chat:Fix_the_stuck_Thinking_when_a_prompt_is_refused", id: "c2" }],
+    )
+  })
+
+  it("opens a sent prompt for editing with short names and saves it as it was saved", async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const saved = "compare @src/chat/view.ts with @src/inline/view.ts"
+    render(
+      <PromptBox
+        busy={false}
+        onSend={onSend}
+        onAbort={vi.fn()}
+        variant="edit"
+        initial={{ text: saved, mentions: ["src/chat/view.ts", "src/inline/view.ts"] }}
+      />,
+    )
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("compare @chat/view.ts with @inline/view.ts")
+    await user.click(screen.getByRole("button", { name: "Save & regenerate" }))
+    expect(onSend).toHaveBeenCalledWith(saved, ["src/chat/view.ts", "src/inline/view.ts"], undefined, undefined)
+  })
+
+  // `/undo` hands the prompt back as it was saved, with what it mentions.
+  it("takes a prompt the host restores with its mentions, as pills that are sent again", async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const { container } = render(
+      <PromptBox
+        busy={false}
+        onSend={onSend}
+        onAbort={vi.fn()}
+        inject={{ text: "@src/foo.ts fix it", nonce: 1, mode: "set", mentions: ["src/foo.ts"] }}
+      />,
+    )
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
+    expect(textarea.value).toBe("@foo.ts fix it")
+    expect(container.querySelector(".mention-chip")?.textContent).toBe("@foo.ts")
+    await user.type(textarea, "{Enter}")
+    expect(onSend).toHaveBeenCalledWith("@src/foo.ts fix it", ["src/foo.ts"], undefined, undefined)
+  })
+
+  it("adds a selection sent from the editor as a pill that keeps its lines", async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    render(
+      <PromptBox
+        busy={false}
+        onSend={onSend}
+        onAbort={vi.fn()}
+        inject={{ text: "@src/foo.ts#L5-9 ", nonce: 1, mode: "append" }}
+        injectMention="src/foo.ts#L5-9"
+      />,
+    )
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
+    expect(textarea.value).toBe("@foo.ts#L5-9 ")
+    await user.type(textarea, "why{Enter}")
+    expect(onSend).toHaveBeenCalledWith("@src/foo.ts#L5-9 why", ["src/foo.ts#L5-9"], undefined, undefined)
+  })
+
+  async function pickFoo() {
+    const user = userEvent.setup()
+    const view = render(
+      <PromptBox
+        busy={false}
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        searchFiles={vi.fn().mockResolvedValue([{ path: "src/foo.ts", name: "foo.ts" }])}
+      />,
+    )
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
+    await enterFilesCategory(user, textarea)
+    await waitFor(() => expect(screen.getByText("src/foo.ts")).toBeInTheDocument())
+    await user.keyboard("{Enter}")
+    const chip = () => view.container.querySelector(".promptbox-backdrop .mention-chip") as HTMLElement
+    const select = (start: number, end = start) => {
+      textarea.setSelectionRange(start, end)
+      fireEvent(document, new Event("selectionchange"))
+    }
+    return { ...view, user, textarea, chip, select }
+  }
+
+  it("draws a pill behind the textarea: the icon in the place of the `@`, the folder of a shared name", async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <PromptBox busy={false} onSend={vi.fn()} onAbort={vi.fn()} searchFiles={vi.fn().mockResolvedValue(views)} />,
+    )
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
+    await enterFilesCategory(user, textarea)
+    await waitFor(() => expect(screen.getByText("src/chat/view.ts")).toBeInTheDocument())
+    await user.keyboard("{Enter}")
+    await enterFilesCategory(user, textarea)
+    await waitFor(() => expect(screen.getByText("src/inline/view.ts")).toBeInTheDocument())
+    await user.keyboard("{ArrowDown}{Enter}")
+    const backdrop = container.querySelector(".promptbox-backdrop")!
+    const chips = [...backdrop.querySelectorAll(".mention-chip")]
+    expect(chips.map((c) => c.querySelector(".mention-lead .mention-dir")?.textContent)).toEqual(["chat/", "inline/"])
+    for (const chip of chips) expect(chip.querySelector(".mention-lead .mention-at .codicon-file-code")).not.toBeNull()
+    // Whatever a pill draws, the layer holds the textarea's characters and no
+    // other: the two must wrap alike.
+    expect(backdrop.textContent).toBe(textarea.value + "\n")
+  })
+
+  // The textarea paints nothing where a pill's lead shows through it, a caret
+  // and a selection included.
+  it("draws a pill the selection reaches into as its bare text, and as a pill again once the selection has left", async () => {
+    const { textarea, chip, select } = await pickFoo()
+    expect(textarea.value).toBe("@foo.ts ")
+    expect(chip().querySelector(".mention-lead")).not.toBeNull()
+    select(3)
+    expect(chip()).toHaveClass("is-open")
+    expect(chip().querySelector(".mention-lead")).toBeNull()
+    expect(chip().textContent).toBe("@foo.ts")
+    // Beside the pill, at either end, is not in it.
+    select(7)
+    expect(chip().querySelector(".mention-lead")).not.toBeNull()
+    select(0)
+    expect(chip().querySelector(".mention-lead")).not.toBeNull()
+    select(5, 8)
+    expect(chip()).toHaveClass("is-open")
+    // Without focus the textarea shows no selection.
+    fireEvent.blur(textarea)
+    expect(chip().querySelector(".mention-lead")).not.toBeNull()
+  })
+
+  // jsdom lays nothing out, so the lead's box is given. What is pinned is the
+  // wiring: the windows are cut on every commit and again when the textarea scrolls.
+  it("cuts a window in the textarea over a pill's lead, moves it on scroll and closes it with the pill", async () => {
+    let top = 6
+    const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function (this: HTMLElement) {
+      if (!this.classList.contains("mention-lead")) return [] as unknown as DOMRectList
+      return [{ left: 8, top, right: 19.86, bottom: top + 15 }] as unknown as DOMRectList
+    })
+    try {
+      const { textarea, select } = await pickFoo()
+      expect(textarea.style.getPropertyValue("mask-position")).toBe("0 0, 9px 6px")
+      top = -9
+      fireEvent.scroll(textarea)
+      expect(textarea.style.getPropertyValue("mask-position")).toBe("0 0, 9px -9px")
+      // An open pill has no lead: the textarea paints all of it again.
+      select(3)
+      expect(textarea.style.getPropertyValue("mask-image")).toBe("")
+    } finally {
+      rects.mockRestore()
+    }
+  })
+
+  it("keeps the icon on a pill Backspace has armed", async () => {
+    const { user, chip } = await pickFoo()
+    await user.keyboard("{Backspace}")
+    expect(chip()).toHaveClass("mention-chip-selected")
+    expect(chip().querySelector(".mention-lead .codicon")).not.toBeNull()
+  })
+
+  // The pill is paint behind the textarea, so the hover is the textarea's.
+  it("names the pill under the pointer in the textarea's title, and only while the pointer is on it", async () => {
+    const { textarea, chip } = await pickFoo()
+    const box = { left: 20, top: 6, right: 80, bottom: 21 }
+    chip().getClientRects = () => [box] as unknown as DOMRectList
+    fireEvent.mouseMove(textarea, { clientX: 40, clientY: 12 })
+    expect(textarea.title).toBe("src/foo.ts")
+    fireEvent.mouseMove(textarea, { clientX: 140, clientY: 12 })
+    expect(textarea.title).toBe("")
+    fireEvent.mouseMove(textarea, { clientX: 40, clientY: 12 })
+    fireEvent.mouseLeave(textarea)
+    expect(textarea.title).toBe("")
+  })
+
+  // The draft's `@view.ts` and the recalled prompt's are two files. Labels
+  // kept in one pile would send the draft with the recalled prompt's file.
+  it("comes back from history to a draft whose pills still stand for its own files", async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    render(
+      <PromptBox
+        busy={false}
+        onSend={onSend}
+        onAbort={vi.fn()}
+        searchFiles={vi.fn().mockResolvedValue([views[0]])}
+        history={[{ text: "look @src/inline/view.ts", mentions: ["src/inline/view.ts"] }]}
+      />,
+    )
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
+    await enterFilesCategory(user, textarea)
+    await waitFor(() => expect(screen.getByText("src/chat/view.ts")).toBeInTheDocument())
+    await user.keyboard("{Enter}")
+    expect(textarea.value).toBe("@view.ts ")
+    await user.keyboard("{ArrowUp}")
+    expect(textarea.value).toBe("look @view.ts")
+    await user.keyboard("{ArrowDown}")
+    expect(textarea.value).toBe("@view.ts ")
+    await user.keyboard("{Enter}")
+    expect(onSend).toHaveBeenCalledWith("@src/chat/view.ts", ["src/chat/view.ts"], undefined, undefined)
+  })
+})
+
 describe("findMentionRanges", () => {
   it("returns empty for plain text", () => {
     expect(findMentionRanges("hello world", new Set())).toEqual([])
@@ -851,6 +1053,27 @@ describe("findMentionRanges", () => {
 
   it("ignores @path that is glued to another word", () => {
     expect(findMentionRanges("@foo.tsx", new Set(["foo.ts"]))).toEqual([])
+  })
+
+  it("ignores unknown @tokens", () => {
+    expect(findMentionRanges("@a.ts and @unknown.ts", new Set(["a.ts"]))).toEqual([{ start: 0, end: 5 }])
+  })
+
+  // `src/foo.ts` begins `src/foo.tsx`: its first match sits inside the longer
+  // token and fails the boundary check, and the scan has to go on past it.
+  it("finds a label past an occurrence inside a longer one that begins like it", () => {
+    expect(findMentionRanges("@src/foo.tsx and @src/foo.ts", new Set(["src/foo.tsx", "src/foo.ts"]))).toEqual([
+      { start: 0, end: 12 },
+      { start: 17, end: 28 },
+    ])
+  })
+
+  // A label may hold whitespace, so a shorter one can end where a longer one
+  // goes on. Whichever the set listed first used to win.
+  it("takes the longer of two labels that match at one place", () => {
+    for (const known of [["docs/My", "docs/My File.md"], ["docs/My File.md", "docs/My"]]) {
+      expect(findMentionRanges("see @docs/My File.md now", new Set(known))).toEqual([{ start: 4, end: 20 }])
+    }
   })
 
   it("matches @path at end of string", () => {
@@ -881,7 +1104,7 @@ describe("PromptBox mention chip rendering", () => {
     await user.keyboard("{Enter}")
     const chip = container.querySelector(".mention-chip")
     expect(chip).not.toBeNull()
-    expect(chip!.textContent).toBe("@src/foo.ts")
+    expect(chip!.textContent).toBe("@foo.ts")
   })
 
   it("renders multiple chips when multiple mentions are inserted", async () => {
@@ -905,7 +1128,7 @@ describe("PromptBox mention chip rendering", () => {
     await user.keyboard("{Enter}") // bar.ts
     const chips = container.querySelectorAll(".mention-chip")
     expect(chips).toHaveLength(2)
-    expect(Array.from(chips).map((c) => c.textContent).sort()).toEqual(["@src/bar.ts", "@src/foo.ts"])
+    expect(Array.from(chips).map((c) => c.textContent).sort()).toEqual(["@bar.ts", "@foo.ts"])
   })
 
   it("removes a chip when the @path text is deleted", async () => {
@@ -1045,16 +1268,16 @@ describe("PromptBox two-step Backspace on chip", () => {
     const textarea = screen.getByRole("textbox") as HTMLTextAreaElement
     await enterFilesCategory(user, textarea)
     await waitFor(() => expect(screen.getByText("foo.ts")).toBeInTheDocument())
-    await user.keyboard("{Enter}") // text becomes "@src/foo.ts " (cursor at 12)
+    await user.keyboard("{Enter}") // text becomes "@foo.ts " (cursor at 8)
     return { user, onSend, textarea, ...utils }
   }
 
   it("first Backspace highlights the chip without deleting", async () => {
     const { user, textarea, container } = await setupChip()
-    expect(textarea.value).toBe("@src/foo.ts ")
+    expect(textarea.value).toBe("@foo.ts ")
     await user.keyboard("{Backspace}")
     // Text unchanged
-    expect(textarea.value).toBe("@src/foo.ts ")
+    expect(textarea.value).toBe("@foo.ts ")
     // Chip is now in the selected visual state
     expect(container.querySelector(".mention-chip-selected")).not.toBeNull()
   })
@@ -1076,7 +1299,7 @@ describe("PromptBox two-step Backspace on chip", () => {
     expect(container.querySelector(".mention-chip-selected")).toBeNull()
     // The chip itself remains (still highlighted blue, just not "selected")
     expect(container.querySelector(".mention-chip")).not.toBeNull()
-    expect(textarea.value).toBe("@src/foo.ts a")
+    expect(textarea.value).toBe("@foo.ts a")
   })
 
   it("Escape clears the selected chip and is consumed, not left for Esc-to-stop", async () => {
@@ -1100,9 +1323,9 @@ describe("PromptBox two-step Backspace on chip", () => {
   it("Backspace away from a chip deletes a single character normally", async () => {
     const { user, textarea } = await setupChip()
     await user.type(textarea, "abc")
-    expect(textarea.value).toBe("@src/foo.ts abc")
+    expect(textarea.value).toBe("@foo.ts abc")
     await user.keyboard("{Backspace}")
-    expect(textarea.value).toBe("@src/foo.ts ab")
+    expect(textarea.value).toBe("@foo.ts ab")
   })
 
   it("does not intercept Backspace when there is a real text selection", async () => {
@@ -1111,7 +1334,7 @@ describe("PromptBox two-step Backspace on chip", () => {
     // Select last char and press Backspace
     textarea.setSelectionRange(textarea.value.length - 1, textarea.value.length)
     await user.keyboard("{Backspace}")
-    expect(textarea.value).toBe("@src/foo.ts ")
+    expect(textarea.value).toBe("@foo.ts ")
   })
 })
 

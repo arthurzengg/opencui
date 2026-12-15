@@ -39,9 +39,14 @@ export async function applyCode(code: string, language?: string) {
   await vscode.workspace.applyEdit(edit)
 }
 
-export async function openFile(relPath: string, root?: string) {
+/** `lines` selects whole lines, first and last, 1-based. */
+export async function openFile(relPath: string, root?: string, lines?: [number, number]) {
   const doc = await openFileDocument(relPath, root)
-  await vscode.window.showTextDocument(doc)
+  if (!lines) {
+    await vscode.window.showTextDocument(doc)
+    return
+  }
+  await vscode.window.showTextDocument(doc, { selection: new vscode.Range(lines[0] - 1, 0, lines[1], 0) })
 }
 
 export async function openFileDocument(relPath: string, root?: string) {

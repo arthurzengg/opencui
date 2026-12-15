@@ -593,7 +593,8 @@ export type Outbound =
   | { type: "messageRemoved"; id: string }
   // Host -> webview: replace the live composer's text (e.g. /undo restoring the
   // undone prompt, /redo clearing it). Applied to the bottom send composer only.
-  | { type: "setComposerText"; text: string; mention?: string }
+  /** `mentions` and `conversationMentions` are what the text's `@` tokens stand for, as a sent message holds them. */
+  | { type: "setComposerText"; text: string; mention?: string; mentions?: string[]; conversationMentions?: ConversationMention[] }
   | { type: "appendComposerText"; text: string; mention?: string }
   | { type: "indexStatus"; status: IndexStatusInfo }
   | { type: "agentsStatus"; status: AgentsStatusInfo }
@@ -626,7 +627,8 @@ export type Inbound =
   /** Rename an unopened session on the server; its server title is the only one it has (#662). */
   | { type: "renameSession"; sessionID: string; title: string }
   | { type: "apply"; code: string; language?: string }
-  | { type: "openFile"; path: string }
+  /** `lines` selects whole lines, first and last, 1-based: a mention's `#L5-9`. */
+  | { type: "openFile"; path: string; lines?: [number, number] }
   | { type: "openExternal"; url: string }
   | { type: "openReviewChange"; change: ReviewChange }
   | { type: "reviewAllInChange"; source: string; path: string; action: ReviewHunkState }

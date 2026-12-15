@@ -217,14 +217,14 @@ describe("PromptBox prompt history — keys it must not steal", () => {
 })
 
 describe("PromptBox prompt history — mention fidelity", () => {
-  it("re-registers recalled mentions so the chip paints", async () => {
+  it("recalls a prompt with its mentions as pills", async () => {
     const { container, textarea } = renderComposer({
       history: [{ text: "look @src/a.ts", mentions: ["src/a.ts"] }],
     })
     press(textarea, "ArrowUp")
-    expect(textarea.value).toBe("look @src/a.ts")
+    expect(textarea.value).toBe("look @a.ts")
     await waitFor(() => expect(container.querySelector(".mention-chip")).not.toBeNull())
-    expect(container.querySelector(".mention-chip")!.textContent).toContain("src/a.ts")
+    expect(container.querySelector(".mention-chip")!.textContent).toBe("@a.ts")
   })
 
   it("re-sends a recalled prompt with its file mentions attached", async () => {

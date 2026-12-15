@@ -3,7 +3,11 @@ import { RetryStatus } from "./RetryStatus"
 import { useSweepPhase } from "../hooks/useLivePhase"
 import type { Block, Message } from "../hooks/useChatState"
 import type { Attachment, ConversationMention, ConversationSummary, DirEntry, FileSearchHit, SessionRetryInfo } from "../protocol"
-import { findTokenRanges, makeAttachmentLabel } from "../mention-tokens"
+import { findTokenRanges } from "../mention-tokens"
+import { MentionBook, mentionFile, mentionLines, type MentionTarget } from "../mention-pills"
+import { MentionPill } from "./MentionPill"
+import { conversationDisplayTitle } from "../conversation-groups"
+import { vscode } from "../vscode"
 import {
   answerStartIndex,
   firstLineSettled,
@@ -308,13 +312,31 @@ function UserMessageView({
     bytes: block.bytes,
     storageID: block.storageID,
   }))
-  const knownLabels: Set<string> = (() => {
-    const existing = new Set<string>(message.mentions ?? [])
-    for (const a of attachmentBlocks) {
-      existing.add(makeAttachmentLabel(a.filename, new Set(existing)))
+  // The message as it reads on screen: each mention by its short label. The
+  // saved text keeps the full paths, and the edit composer below starts from
+  // the same short form, so the two wrap alike.
+  const shown = useMemo(() => {
+    const book = new MentionBook()
+    const text = book.load({
+      text: originalText,
+      mentions: message.mentions,
+      conversationMentions: message.conversationMentions,
+      attachments: initialAttachments,
+    })
+    return { book, text }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message])
+  const openMention = (target: MentionTarget): PillLink | undefined => {
+    if (target.kind === "file") {
+      const path = mentionFile(target.path)
+      return { open: () => vscode.post({ type: "openFile", path, lines: mentionLines(target.path) }) }
     }
-    return existing
-  })()
+    if (target.kind !== "chat") return undefined
+    const chat = conversations?.find((c) => c.id === target.id)
+    // A chat deleted since is still named, and no longer a link.
+    if (!chat) return undefined
+    return { title: conversationDisplayTitle(chat), open: () => vscode.post({ type: "openConversation", id: target.id }) }
+  }
 
   const canEdit = Boolean(onEditMessage)
   const editBlocked = busy || !message.backendID
@@ -423,7 +445,7 @@ function UserMessageView({
             </ul>
           )}
           {originalText && (
-            <div className="user-text">{renderUserText(originalText, knownLabels)}</div>
+            <div className="user-text">{renderUserText(shown.text, shown.book, openMention)}</div>
           )}
           {canEdit && (
             <span className="user-edit-hint" aria-hidden="true">
@@ -466,15 +488,23 @@ function badgeForFilename(filename: string): string {
   return ext.length <= 4 ? ext.toUpperCase() : ext.slice(0, 4).toUpperCase()
 }
 
+/** What a click on a pill does, and the hover that says so, when it differs from the pill's own. */
+export type PillLink = { title?: string; open: () => void }
+
 /**
- * Wrap @path tokens (whose target is in `knownLabels`) in `.mention-chip`
- * spans and http(s) URLs in real anchors, mirroring the in-editor styling so
- * the rendered user bubble reads as the same content the user composed.
- * target="_blank" for the same reason as Markdown.tsx's anchor override: the
- * webview swallows same-tab navigations, so a plain href would look dead.
+ * Draw the mentions `book` holds as pills and http(s) URLs as real anchors,
+ * mirroring the in-editor styling so the rendered user bubble reads as the
+ * same content the user composed. `text` is the shown text, as `book.load`
+ * answered it. target="_blank" for the same reason as Markdown.tsx's anchor
+ * override: the webview swallows same-tab navigations, so a plain href would
+ * look dead.
  */
-export function renderUserText(text: string, knownLabels: Set<string>): ReactNode[] {
-  const ranges = findTokenRanges(text, knownLabels)
+export function renderUserText(
+  text: string,
+  book: MentionBook,
+  link?: (target: MentionTarget) => PillLink | undefined,
+): ReactNode[] {
+  const ranges = findTokenRanges(text, book.labels())
   if (ranges.length === 0) return [text]
   const out: ReactNode[] = []
   let cursor = 0
@@ -496,11 +526,9 @@ export function renderUserText(text: string, knownLabels: Set<string>): ReactNod
         </a>,
       )
     } else {
-      out.push(
-        <span key={r.start} className="mention-chip">
-          {text.slice(r.start, r.end)}
-        </span>,
-      )
+      const label = text.slice(r.start + 1, r.end)
+      const action = link?.(book.target(label)!)
+      out.push(<MentionPill key={r.start} pill={book.pill(label)!} title={action?.title} onOpen={action?.open} />)
     }
     cursor = r.end
   }
