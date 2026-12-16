@@ -108,7 +108,6 @@ describe("AgentTaskStore", () => {
     expect(store.get("m3")!.updatedAt).toBe(2000)
     expect(store.get("m4")!.status).toBe("error")
     expect(store.get("m4")!.error).toBe("boom")
-    expect(store.hasRunning()).toBe(false)
     // The settlement persists so an early host exit can't resurrect them.
     await new Promise((r) => setTimeout(r, 0))
     const persisted = memento.get<AgentTask[]>(AGENT_TASKS_KEY)!
@@ -256,16 +255,6 @@ describe("AgentTaskStore", () => {
     expect(store.list().map((t) => t.id)).toEqual(["subagent:s2:c0"])
   })
 
-  it("clearCompleted drops completed/cancelled but keeps running/error", async () => {
-    const store = new AgentTaskStore(memento)
-    await store.upsert(fixedTask({ id: "a", status: "running" }))
-    await store.upsert(fixedTask({ id: "b", status: "completed" }))
-    await store.upsert(fixedTask({ id: "c", status: "cancelled" }))
-    await store.upsert(fixedTask({ id: "d", status: "error" }))
-    await store.clearCompleted()
-    expect(store.list().map((t) => t.id).sort()).toEqual(["a", "d"])
-  })
-
   it("cancelSessionTasks settles every active task for the session (used by user-initiated abort)", async () => {
     const store = new AgentTaskStore(memento)
     await store.upsert(fixedTask({ id: "subagent:s1:c0", sessionID: "s1", status: "running" }))
@@ -366,17 +355,6 @@ describe("AgentTaskStore", () => {
     expect(got.category).toBe("deep")
     expect(got.model).toEqual({ providerID: "github-copilot", modelID: "claude-opus-4.5" })
     expect(got.runInBackground).toBe(true)
-  })
-
-  it("hasActive / hasRunning distinguish running vs error", async () => {
-    const store = new AgentTaskStore(memento)
-    expect(store.hasActive()).toBe(false)
-    expect(store.hasRunning()).toBe(false)
-    await store.upsert(fixedTask({ id: "a", status: "error" }))
-    expect(store.hasActive()).toBe(true)
-    expect(store.hasRunning()).toBe(false)
-    await store.upsert(fixedTask({ id: "b", status: "running" }))
-    expect(store.hasRunning()).toBe(true)
   })
 })
 

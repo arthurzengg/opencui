@@ -191,14 +191,6 @@ export class AgentTaskStore {
     return [...this.tasks]
   }
 
-  hasActive(): boolean {
-    return this.tasks.some((task) => ATTENTION_STATUSES.includes(task.status))
-  }
-
-  hasRunning(): boolean {
-    return this.tasks.some((task) => task.status === "running")
-  }
-
   get(id: string): AgentTask | undefined {
     return this.tasks.find((task) => task.id === id)
   }
@@ -263,16 +255,6 @@ export class AgentTaskStore {
     const next: AgentTask = { ...existing, ...patch, id, updatedAt: patch.updatedAt ?? Date.now() }
     if (sameTask(existing, next)) return
     this.tasks = this.tasks.map((t) => (t.id === id ? next : t))
-    await this.persistAndEmit()
-  }
-
-  /** Drop completed/cancelled tasks. Errors are preserved until cleared explicitly. */
-  async clearCompleted(): Promise<void> {
-    const next = this.tasks.filter(
-      (task) => task.status !== "completed" && task.status !== "cancelled",
-    )
-    if (next.length === this.tasks.length) return
-    this.tasks = next
     await this.persistAndEmit()
   }
 

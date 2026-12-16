@@ -33,10 +33,6 @@ export const SUBAGENT_TOOLS: ReadonlySet<string> = new Set([
   "subagent",
 ])
 
-export function isSubagentTool(toolName: string): boolean {
-  return SUBAGENT_TOOLS.has(toolName)
-}
-
 export function summarizeAgentTasks(
   tasks: AgentTask[],
   conversationID?: string,
