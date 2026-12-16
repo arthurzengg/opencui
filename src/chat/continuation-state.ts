@@ -77,10 +77,8 @@ export class ContinuationState {
       post: (msg: Outbound) => void
       activeSubagentCount: () => number
       /**
-       * Full idle settlement, not just the webview post — must also settle
-       * the task store and clear the per-turn Main task ID, or the deferred
-       * path leaves the turn's Main row `running` forever (persisted, so it
-       * survives reload) and the next turn shows two running Main rows.
+       * Full idle settlement, not just the webview post: the deferred path
+       * must also drop the turn's open requests and persist.
        */
       emitIdle: () => void
     },

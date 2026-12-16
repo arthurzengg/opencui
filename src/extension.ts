@@ -13,7 +13,6 @@ import { McpManager } from "./mcp/manage"
 import { ProviderManager } from "./provider/manage"
 import { RecentEditsTracker } from "./workspace-context/recent-edits"
 import { AgentTaskStore } from "./agents/task-store"
-import { showAgentsQuickPick } from "./agents/quickpick"
 import { getOutputChannel, log } from "./output"
 import { initFileSearch } from "./file-search"
 import { reapOrphanServers, registryPath } from "./server-registry"
@@ -81,9 +80,6 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("opencui.selectVariant", () => picker.pickVariantForCurrent()),
     vscode.commands.registerCommand("opencui.manageMcp", () => mcp.run()),
     vscode.commands.registerCommand("opencui.manageProviders", () => providers.run()),
-    vscode.commands.registerCommand("opencui.agents.open", () =>
-      showAgentsQuickPick(agentTaskStore!, chat.activeConversationID()),
-    ),
     vscode.commands.registerCommand("opencui.server.restart", async () => {
       status.set("starting", "restarting backend")
       await servers!.restart().then(

@@ -14,7 +14,7 @@ import { QuestionDialog } from "./components/QuestionDialog"
 import { ReviewPanel } from "./components/ReviewPanel"
 import { promptHistory } from "./prompt-history"
 import { turnUsage } from "./usage-format"
-import { AgentTasksContext, TurnStartContext } from "./trace-context"
+import { AgentTasksContext, NO_TASKS, TurnStartContext } from "./trace-context"
 import { startRefraction } from "./glass-refraction"
 import { keepSelectionForCopy } from "./copy-selection"
 
@@ -206,10 +206,7 @@ export default function App() {
   }, [state.messages, state.busy])
   const promptHistoryEntries = useMemo(() => promptHistory(state.messages), [state.messages])
   // The agent rows in the trace read their live state from these (#796).
-  const agentTasks = useMemo(
-    () => (state.agentsStatus?.tasks ?? []).filter((task) => task.kind === "subagent"),
-    [state.agentsStatus],
-  )
+  const agentTasks = state.agentsStatus?.tasks ?? NO_TASKS
 
   // Active exactly when the Stop button is clickable.
   useEscapeToStop(busy && !state.aborting, abort)

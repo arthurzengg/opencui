@@ -117,7 +117,6 @@ describe("SubagentTracker.handleToolUpdate", () => {
     await tracker.handleToolUpdate(makeUpdate({ callID: "c1", status: "running" }), "msg_1")
     const task = store.get(subagentTaskID("ses_parent", "c1"))!
     expect(task).toBeDefined()
-    expect(task.kind).toBe("subagent")
     expect(task.status).toBe("running")
     expect(task.childSessionID).toBeUndefined()
     expect(subscription.added).toEqual([])
@@ -547,7 +546,6 @@ describe("SubagentTracker.reconcile", () => {
     const { tracker, store, subscription } = setupTracker()
     const seed: AgentTask = {
       id: subagentTaskIDByChildSession("ses_child_done"),
-      kind: "subagent",
       conversationID: "conv1",
       sessionID: "ses_parent",
       callID: "c1",
@@ -567,7 +565,6 @@ describe("SubagentTracker.reconcile", () => {
     const { tracker, store, subscription } = setupTracker()
     const seed: AgentTask = {
       id: subagentTaskIDByChildSession("ses_child_busy"),
-      kind: "subagent",
       conversationID: "conv1",
       sessionID: "ses_parent",
       callID: "c1",
@@ -587,7 +584,6 @@ describe("SubagentTracker.reconcile", () => {
     const { tracker, store } = setupTracker()
     const seed: AgentTask = {
       id: subagentTaskIDByChildSession("ses_gone"),
-      kind: "subagent",
       conversationID: "conv1",
       sessionID: "ses_parent",
       callID: "c1",
@@ -606,7 +602,6 @@ describe("SubagentTracker.reconcile", () => {
     const { tracker, store } = setupTracker()
     const seed: AgentTask = {
       id: "subagent:ses_parent:c_orphan",
-      kind: "subagent",
       conversationID: "conv1",
       sessionID: "ses_parent",
       callID: "c_orphan",
@@ -621,45 +616,10 @@ describe("SubagentTracker.reconcile", () => {
     expect(store.get(seed.id)!.status).toBe("completed")
   })
 
-  it("completes a stale Main row when the parent session is idle", async () => {
-    const { tracker, store } = setupTracker()
-    const seed: AgentTask = {
-      id: "main:conv1:ses_parent:turn1",
-      kind: "main",
-      conversationID: "conv1",
-      sessionID: "ses_parent",
-      title: "old turn",
-      status: "running",
-      startedAt: 1,
-      updatedAt: 1,
-    }
-    await store.upsert(seed)
-    await tracker.reconcile(mockBackend({ ses_parent: { type: "idle" } }), "ses_parent")
-    expect(store.get(seed.id)!.status).toBe("completed")
-  })
-
-  it("leaves a Main row running while the parent session is still busy (live turn settles it)", async () => {
-    const { tracker, store } = setupTracker()
-    const seed: AgentTask = {
-      id: "main:conv1:ses_parent:turn2",
-      kind: "main",
-      conversationID: "conv1",
-      sessionID: "ses_parent",
-      title: "live turn",
-      status: "running",
-      startedAt: 1,
-      updatedAt: 1,
-    }
-    await store.upsert(seed)
-    await tracker.reconcile(mockBackend({ ses_parent: { type: "busy" } }), "ses_parent")
-    expect(store.get(seed.id)!.status).toBe("running")
-  })
-
   it("skips reconcile for rows whose conversationID does NOT match (cross-conversation safety)", async () => {
     const { tracker, store } = setupTracker({ conversationID: "conv1" })
     const seed: AgentTask = {
       id: subagentTaskIDByChildSession("ses_other_conv"),
-      kind: "subagent",
       conversationID: "other_conv",
       sessionID: "ses_parent",
       callID: "c1",
@@ -738,7 +698,6 @@ describe("SubagentTracker.cancelForSession", () => {
     // (we don't have a clean tracker entry point for cross-session seeds).
     await store.upsert({
       id: subagentTaskIDByChildSession("ses_other_child"),
-      kind: "subagent",
       conversationID: "conv1",
       sessionID: "ses_other_parent",
       childSessionID: "ses_other_child",
@@ -764,7 +723,6 @@ describe("SubagentTracker.registerChildSession", () => {
     })
     const task = store.get(subagentTaskIDByChildSession("ses_child_x"))
     expect(task).toBeDefined()
-    expect(task!.kind).toBe("subagent")
     expect(task!.childSessionID).toBe("ses_child_x")
     expect(task!.status).toBe("running")
     expect(task!.title).toBe("Investigating logs")
@@ -873,7 +831,7 @@ describe("SubagentTracker: discovery + tool-dispatch merge", () => {
       }),
       "msg_parent",
     )
-    const tasks = store.list().filter((t) => t.kind === "subagent")
+    const tasks = store.list()
     expect(tasks).toHaveLength(1)
     expect(tasks[0]!.childSessionID).toBe("ses_child_merge")
     expect(tasks[0]!.callID).toBe("call_1")
@@ -904,7 +862,7 @@ describe("SubagentTracker: discovery + tool-dispatch merge", () => {
       parentID: "ses_parent",
       title: "Add helper (@Sisyphus-Junior subagent)",
     })
-    const tasks = store.list().filter((t) => t.kind === "subagent")
+    const tasks = store.list()
     expect(tasks).toHaveLength(1)
     expect(tasks[0]!.childSessionID).toBe("ses_child_merge")
     expect(tasks[0]!.callID).toBe("call_1")
@@ -929,7 +887,7 @@ describe("SubagentTracker: discovery + tool-dispatch merge", () => {
     // because we can't tell which one this session.created belongs to.
     await tracker.registerChildSession({ id: "ses_child_x", parentID: "ses_parent", title: "x" })
     // We expect 3 rows: two callID-keyed dispatches + one child placeholder.
-    expect(store.list().filter((t) => t.kind === "subagent")).toHaveLength(3)
+    expect(store.list()).toHaveLength(3)
   })
 })
 

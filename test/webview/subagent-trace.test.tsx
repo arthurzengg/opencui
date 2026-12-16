@@ -17,7 +17,6 @@ function update(callID: string, tool: string, input: Record<string, unknown>, st
 
 const task = (over: Partial<AgentsTaskInfo> = {}): AgentsTaskInfo => ({
   id: "subagent:child:ses_child",
-  kind: "subagent",
   callID: "call_task",
   title: "Find the subscription",
   subagent: "explore",

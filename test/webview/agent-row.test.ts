@@ -43,7 +43,7 @@ const launched: ToolUpdate = {
   time: { start: 1763696006000, end: 1763696006200 },
 }
 
-const task = (over: Partial<AgentsTaskInfo>): AgentsTaskInfo => ({ id: "subagent:child:ses_x", kind: "subagent", title: "t", status: "running", startedAt: 0, updatedAt: 0, ...over })
+const task = (over: Partial<AgentsTaskInfo>): AgentsTaskInfo => ({ id: "subagent:child:ses_x", title: "t", status: "running", startedAt: 0, updatedAt: 0, ...over })
 const live = { live: true, stopped: false }
 const over = { live: false, stopped: false }
 

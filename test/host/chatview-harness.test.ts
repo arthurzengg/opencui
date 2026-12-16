@@ -16,7 +16,7 @@ import { UNDO_CHANGE } from "../../src/review/editor-rows"
 import { UNSAVED_WAIT_MS } from "../../src/review/typed-changes"
 import { PERMISSION_RULES_KEY } from "../../src/chat/permission-rules"
 import type { PermissionRuleInfo } from "../../src/protocol"
-import { AgentTaskStore } from "../../src/agents/task-store"
+import { AgentTaskStore, type AgentTask } from "../../src/agents/task-store"
 import type { Backend, ServerManager } from "../../src/server"
 import type { Preferences } from "../../src/preferences"
 import type { RecentEditsTracker } from "../../src/workspace-context/recent-edits"
@@ -183,6 +183,12 @@ afterEach(async () => {
 
 function savedConversations(): SavedConversation[] {
   return (harness.workspaceState.get(CONVERSATIONS_KEY) ?? []) as SavedConversation[]
+}
+
+/** The open conversation, as the webview was last told. */
+function activeConversationID(): string {
+  const told = harness.posted.filter((m): m is Extract<Outbound, { type: "conversations" }> => m.type === "conversations").at(-1)
+  return told?.activeID ?? ""
 }
 
 describe("ChatView harness: mounted handshake", () => {
@@ -619,43 +625,27 @@ describe("ChatView harness: pre-dispatch send failures", () => {
 })
 
 describe("ChatView harness: post-dispatch send failures", () => {
-  // Unlike the pre-dispatch failures above, the session already exists here, so
-  // recordMainTaskStart has recorded a "running" Main row by the time the
-  // dispatch fails. Nothing else would ever settle it — a turn that never
-  // started produces no session.idle — so the unstick path must, or the Agents
-  // popover shows a phantom running agent forever.
+  // Unlike the pre-dispatch failures above, the session already exists here.
+  // A turn that never started produces no session.idle, so the unstick path
+  // is the only thing that ends the webview's busy state.
 
   beforeEach(() => {
     vi.mocked(vscode.window.showErrorMessage).mockClear()
   })
 
-  function mainTasks() {
-    return harness.taskStore.list().filter((t) => t.kind === "main")
-  }
-
-  async function expectMainSettledAsError(): Promise<void> {
-    await until(() => {
-      const mains = mainTasks()
-      return mains.length > 0 && mains.every((t) => t.status !== "running")
-    })
-    expect(mainTasks().some((t) => t.status === "error")).toBe(true)
-  }
-
-  it("settles the Main task when prompt_async reports an error", async () => {
+  it("posts sessionIdle and a toast when prompt_async reports an error", async () => {
     await harness.send({ type: "mounted" })
     server.setPromptStatus(500)
 
     await harness.send({ type: "send", text: "doomed prompt" })
 
-    // The dispatch reached a real session — this is the post-recordMainTaskStart
-    // path, not one of the pre-dispatch bails above.
+    // The dispatch reached a real session: not one of the pre-dispatch bails above.
     expect(server.prompts).toHaveLength(1)
     expect(harness.posted.some((m) => m.type === "sessionIdle")).toBe(true)
     expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(expect.stringContaining("Send failed"))
-    await expectMainSettledAsError()
   })
 
-  it("settles the Main task when the prompt call throws (connection drop)", async () => {
+  it("posts sessionIdle and a toast when the prompt call throws (connection drop)", async () => {
     await harness.send({ type: "mounted" })
     server.setPromptStatus(0)
 
@@ -663,10 +653,9 @@ describe("ChatView harness: post-dispatch send failures", () => {
 
     expect(harness.posted.some((m) => m.type === "sessionIdle")).toBe(true)
     expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(expect.stringContaining("Send failed"))
-    await expectMainSettledAsError()
   })
 
-  it("settles the Main task when a custom command's dispatch reports an error", async () => {
+  it("posts sessionIdle when a custom command's dispatch reports an error", async () => {
     await harness.send({ type: "mounted" })
     server.setCommandStatus(500)
 
@@ -674,15 +663,14 @@ describe("ChatView harness: post-dispatch send failures", () => {
 
     expect(server.commandCalls).toHaveLength(1)
     expect(harness.posted.some((m) => m.type === "sessionIdle")).toBe(true)
-    await expectMainSettledAsError()
   })
 })
 
 describe("ChatView harness: builtin command failures", () => {
-  // beginBuiltinTurn has already posted the bubble (webview busy) and recorded
-  // a Main task by the time /compact's summarize call fails; failBuiltinTurn's
-  // sessionIdle + settle is the only thing that recovers either, because a
-  // turn that never started produces no SSE events.
+  // beginBuiltinTurn has already posted the bubble (webview busy) by the time
+  // /compact's summarize call fails; failBuiltinTurn's sessionIdle is the only
+  // thing that recovers it, because a turn that never started produces no SSE
+  // events.
 
   beforeEach(() => {
     vi.mocked(vscode.window.showErrorMessage).mockClear()
@@ -703,7 +691,7 @@ describe("ChatView harness: builtin command failures", () => {
     return harness.posted.filter((m) => m.type === "sessionIdle").length
   }
 
-  it("unbricks the composer and settles the Main task when /compact's summarize reports an error", async () => {
+  it("unbricks the composer when /compact's summarize reports an error", async () => {
     await completeTurn()
     server.setSummarizeStatus(500)
     const before = idleCount()
@@ -712,10 +700,6 @@ describe("ChatView harness: builtin command failures", () => {
 
     expect(idleCount()).toBe(before + 1)
     expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(expect.stringContaining("Command failed"))
-    await until(() => {
-      const mains = harness.taskStore.list().filter((t) => t.kind === "main")
-      return mains.some((t) => t.status === "error") && mains.every((t) => t.status !== "running")
-    })
   })
 
   it("unbricks the composer when the summarize call throws (connection drop)", async () => {
@@ -1068,32 +1052,14 @@ describe("ChatView harness: review-hunk sync debounce", () => {
   })
 })
 
-describe("ChatView harness: waiting-for-input Main status", () => {
-  function lastMainStatus() {
-    return harness.taskStore
-      .list()
-      .filter((t) => t.kind === "main")
-      .at(-1)?.status
-  }
+describe("ChatView harness: a permission request and its reply", () => {
+  const cards = (id: string) => harness.posted.filter((m) => m.type === "permission" && m.id === id)
 
-  it("flips the Main row to waiting on permission.updated and back to running on reply", async () => {
-    await harness.send({ type: "mounted" })
-    await harness.send({ type: "send", text: "guarded edit" })
-
-    server.push({ type: "permission.updated", id: "perm_1", sessionID: SESSION_ID, title: "Edit file" })
-    await until(() => lastMainStatus() === "waiting")
-    const snap = harness.posted.filter((m) => m.type === "agentsStatus").at(-1)
-    expect(snap && "status" in snap ? snap.status.waiting : 0).toBe(1)
-
-    await harness.send({ type: "permissionReply", id: "perm_1", response: "once" })
-    await until(() => lastMainStatus() === "running")
-  })
-
-  it("Stop clears pending prompts so the next turn cannot wedge on waiting", async () => {
+  it("Stop clears pending requests so a dead one cannot come back in the next turn", async () => {
     await harness.send({ type: "mounted" })
     await harness.send({ type: "send", text: "first try" })
     server.push({ type: "permission.updated", id: "perm_stale", sessionID: SESSION_ID, title: "T" })
-    await until(() => lastMainStatus() === "waiting")
+    await until(() => cards("perm_stale").length === 1)
 
     await harness.send({ type: "abort" })
     server.push({ type: "session.idle", sessionID: SESSION_ID })
@@ -1101,25 +1067,24 @@ describe("ChatView harness: waiting-for-input Main status", () => {
 
     await harness.send({ type: "send", text: "second try" })
     server.push({ type: "permission.updated", id: "perm_2", sessionID: SESSION_ID, title: "T2" })
-    await until(() => lastMainStatus() === "waiting")
+    await until(() => cards("perm_2").length === 1)
     await harness.send({ type: "permissionReply", id: "perm_2", response: "once" })
-    // Without the abort-time map clear, perm_stale would keep the pending
-    // count above zero and the row would stay `waiting` forever.
-    await until(() => lastMainStatus() === "running")
+    // Without the abort-time map clear, perm_stale would still count as open
+    // and take the card back once perm_2 is answered.
+    expect(cards("perm_stale")).toHaveLength(1)
   })
 
-  it("a permission answered outside the panel releases the row and dismisses the dialog", async () => {
+  it("a permission answered outside the panel dismisses the dialog", async () => {
     await harness.send({ type: "mounted" })
     await harness.send({ type: "send", text: "guarded edit" })
 
     server.push({ type: "permission.updated", id: "perm_ext", sessionID: SESSION_ID, title: "Edit file" })
-    await until(() => lastMainStatus() === "waiting")
+    await until(() => cards("perm_ext").length === 1)
 
     // Nobody sent `permissionReply` — this is opencode reporting that something
     // else (a plugin, an `always` rule) answered. `permission.replied` keys the
     // permission as `permissionID`, not `id`.
     server.push({ type: "permission.replied", sessionID: SESSION_ID, permissionID: "perm_ext", response: "once" })
-    await until(() => lastMainStatus() === "running")
     await until(() => harness.posted.some((m) => m.type === "permissionResolved" && m.id === "perm_ext"))
   })
 
@@ -1128,11 +1093,10 @@ describe("ChatView harness: waiting-for-input Main status", () => {
     await harness.send({ type: "send", text: "guarded edit" })
 
     server.push({ type: "permission.updated", id: "perm_mine", sessionID: SESSION_ID, title: "Edit file" })
-    await until(() => lastMainStatus() === "waiting")
+    await until(() => cards("perm_mine").length === 1)
 
     server.push({ type: "permission.replied", sessionID: "ses_other", permissionID: "perm_mine", response: "once" })
     await new Promise((r) => setTimeout(r, 50))
-    expect(lastMainStatus()).toBe("waiting")
     expect(harness.posted.some((m) => m.type === "permissionResolved")).toBe(false)
   })
 
@@ -1151,34 +1115,43 @@ describe("ChatView harness: waiting-for-input Main status", () => {
       always: ["/outside/*"],
       tool: { messageID: "msg_1", callID: "call_1" },
     })
-    await until(() => lastMainStatus() === "waiting")
-    const dialog = harness.posted.find((m) => m.type === "permission" && m.id === "perm_v2")
+    await until(() => cards("perm_v2").length === 1)
+    const dialog = cards("perm_v2")[0]
     expect(dialog && "title" in dialog ? dialog.title : "").toContain("external_directory")
 
     // 1.18 replies key the permission `requestID` and the answer `reply`.
     server.push({ type: "permission.replied", sessionID: SESSION_ID, requestID: "perm_v2", reply: "once" })
-    await until(() => lastMainStatus() === "running")
     await until(() => harness.posted.some((m) => m.type === "permissionResolved" && m.id === "perm_v2"))
   })
 })
 
-describe("ChatView harness: errored Main task clears on next turn", () => {
-  it("keeps the error row visible until the next send, then drops it", async () => {
+// A subagent's row as the tracker leaves it in the store.
+function subagentRow(conversationID: string, over: Partial<AgentTask> = {}): AgentTask {
+  return {
+    id: "subagent:child:ses_child_ghost",
+    conversationID,
+    sessionID: SESSION_ID,
+    childSessionID: "ses_child_ghost",
+    title: "Ghost child",
+    status: "running",
+    startedAt: Date.now(),
+    updatedAt: Date.now(),
+    ...over,
+  }
+}
+
+describe("ChatView harness: a failed subagent's row clears on the next turn", () => {
+  it("keeps the error row until the next send, then drops it", async () => {
     await harness.send({ type: "mounted" })
     await harness.send({ type: "send", text: "first try" })
-    // A parent session.error (e.g. unsupported model) settles the Main row
-    // to error; the trailing idle's sweep must not resurrect or clear it.
-    server.push({ type: "session.error", sessionID: SESSION_ID, error: { data: { message: "rate limit exceeded" } } })
+    await harness.taskStore.upsert(subagentRow(activeConversationID(), { status: "error", error: "rate limit exceeded" }))
     server.push({ type: "session.idle", sessionID: SESSION_ID })
-    await until(() => harness.taskStore.list().some((t) => t.status === "error"))
     await until(() => harness.posted.some((m) => m.type === "sessionIdle"))
+    // The turn's end leaves it: it is what tells the user the agent failed.
+    expect(harness.taskStore.list().map((t) => t.status)).toEqual(["error"])
 
     await harness.send({ type: "send", text: "second try" })
-    await until(() => harness.taskStore.list().every((t) => t.status !== "error"))
-    const mains = harness.taskStore.list().filter((t) => t.kind === "main")
-    expect(mains).toHaveLength(1)
-    expect(mains[0]!.status).toBe("running")
-    expect(mains[0]!.title).toContain("second try")
+    expect(harness.taskStore.list()).toEqual([])
   })
 })
 
@@ -1186,17 +1159,18 @@ describe("ChatView harness: stale-row reconcile on conversation entry", () => {
   it("settles a ghost running row when re-entering a conversation whose session ended", async () => {
     await harness.send({ type: "mounted" })
     await harness.send({ type: "send", text: "start a turn" })
-    await until(() => harness.taskStore.list().some((t) => t.kind === "main" && t.status === "running"))
-    const ghostConvID = harness.chatView.activeConversationID()
+    const ghostConvID = activeConversationID()
+    await harness.taskStore.upsert(subagentRow(ghostConvID))
 
     // Switch away mid-turn: this aborts the SSE subscription but not the
-    // server-side turn, so the Main row stays running with nothing left
-    // to settle it — the audit's ghost-row scenario.
+    // server-side turn, so the row stays running with nothing left to
+    // settle it — the audit's ghost-row scenario.
     await harness.send({ type: "createConversation" })
     expect(harness.taskStore.list().some((t) => t.status === "running")).toBe(true)
 
     // By the time the user returns, the abandoned turn has ended.
     server.setSessionStatus(SESSION_ID, { type: "idle" })
+    server.setSessionStatus("ses_child_ghost", { type: "idle" })
     await harness.send({ type: "openConversation", id: ghostConvID })
     await until(() =>
       harness.taskStore.list().every((t) => t.status !== "running" && t.status !== "waiting"),
@@ -1206,24 +1180,13 @@ describe("ChatView harness: stale-row reconcile on conversation entry", () => {
   it("leaves rows running when the abandoned session is still busy server-side", async () => {
     await harness.send({ type: "mounted" })
     await harness.send({ type: "send", text: "long turn" })
-    await until(() => harness.taskStore.list().some((t) => t.kind === "main" && t.status === "running"))
-    const ghostConvID = harness.chatView.activeConversationID()
+    const ghostConvID = activeConversationID()
     await harness.send({ type: "createConversation" })
 
-    // A child row too: the still-busy branch re-registers the child into
-    // the entry-reconcile's no-op subscription — pin that this leaves the
+    // The still-busy branch re-registers the child into the
+    // entry-reconcile's no-op subscription — pin that this leaves the
     // row alone instead of crashing or settling it.
-    await harness.taskStore.upsert({
-      id: "subagent:child:ses_child_ghost",
-      kind: "subagent",
-      conversationID: ghostConvID,
-      sessionID: SESSION_ID,
-      childSessionID: "ses_child_ghost",
-      title: "Ghost child",
-      status: "running",
-      startedAt: Date.now(),
-      updatedAt: Date.now(),
-    })
+    await harness.taskStore.upsert(subagentRow(ghostConvID))
     server.setSessionStatus(SESSION_ID, { type: "busy" })
     server.setSessionStatus("ses_child_ghost", { type: "busy" })
 
@@ -1231,9 +1194,7 @@ describe("ChatView harness: stale-row reconcile on conversation entry", () => {
     await harness.send({ type: "openConversation", id: ghostConvID })
     await until(() => server.statusPollCount() > pollsBefore)
     await new Promise((r) => setTimeout(r, 50))
-    const rows = harness.taskStore.list().filter((t) => t.conversationID === ghostConvID)
-    expect(rows.some((t) => t.kind === "main" && t.status === "running")).toBe(true)
-    expect(rows.find((t) => t.id === "subagent:child:ses_child_ghost")!.status).toBe("running")
+    expect(harness.taskStore.get("subagent:child:ses_child_ghost")!.status).toBe("running")
   })
 })
 
@@ -1404,7 +1365,7 @@ describe("ChatView harness: external session interop", () => {
     expect(adopted!.title).toBe("TUI refactor")
     expect(adopted!.messages.map((m) => m.id)).toEqual(["msg_u1", "msg_a1"])
     expect(adopted!.messages[1]!.blocks.map((b) => b.type)).toEqual(["tool", "text"])
-    expect(harness.chatView.activeConversationID()).toBe(adopted!.id)
+    expect(activeConversationID()).toBe(adopted!.id)
 
     // The restore post carries the rebuilt transcript to the webview.
     const restore = harness.posted.filter((m) => m.type === "restore").at(-1)!
@@ -1430,7 +1391,7 @@ describe("ChatView harness: external session interop", () => {
     await harness.send({ type: "importSession", sessionID: "ses_tui" })
     const again = savedConversations().filter((c) => c.sessionID === "ses_tui")
     expect(again).toHaveLength(1)
-    expect(harness.chatView.activeConversationID()).toBe(again[0]!.id)
+    expect(activeConversationID()).toBe(again[0]!.id)
   })
 
   it("refreshSessions re-fetches the list on demand", async () => {
@@ -1809,7 +1770,7 @@ describe("ChatView harness: one history list (#660)", () => {
     await harness.send({ type: "mounted" })
     await harness.send({ type: "send", text: "hello" })
     await until(() => server.prompts.length === 1)
-    const id = harness.chatView.activeConversationID()
+    const id = activeConversationID()
     expect(savedConversations().find((c) => c.id === id)?.sessionID).toBe(SESSION_ID)
     return id
   }
@@ -1930,7 +1891,7 @@ describe("ChatView harness: renaming across the one history list (#662)", () => 
     await harness.send({ type: "send", text: "hello" })
     await until(() => server.prompts.length === 1)
     server.setSessions([{ id: SESSION_ID, title: "Test Session", time: { updated: 5 } }])
-    const id = harness.chatView.activeConversationID()
+    const id = activeConversationID()
 
     await harness.send({ type: "renameConversation", id, title: "Local name" })
 
@@ -2054,28 +2015,18 @@ describe("ChatView harness: a subagent's permission request names it (#784)", ()
 })
 
 describe("ChatView harness: the row that waits is the asker's (#786)", () => {
-  const status = (kind: "main" | "subagent") => harness.taskStore.list().filter((t) => t.kind === kind).at(-1)?.status
+  const rowStatus = () => harness.taskStore.list().at(-1)?.status
 
-  it("marks the subagent's row while its request is open and leaves the Main row running", async () => {
+  it("marks the subagent's row while its request is open", async () => {
     const { child, ask, card } = await launchRecordedSubagent()
     ask("per_1f1754f1e001sdv2ve81dmi3xs", child)
-    await until(() => status("subagent") === "waiting")
-    expect(status("main")).toBe("running")
+    await until(() => rowStatus() === "waiting")
     const snap = harness.posted.filter((m): m is Extract<Outbound, { type: "agentsStatus" }> => m.type === "agentsStatus").at(-1)!
-    expect(snap.status.tasks.find((t) => t.kind === "subagent")?.status).toBe("waiting")
+    expect(snap.status.tasks.map((t) => t.status)).toEqual(["waiting"])
 
     await until(() => !!card("per_1f1754f1e001sdv2ve81dmi3xs"))
     await harness.send({ type: "permissionReply", id: "per_1f1754f1e001sdv2ve81dmi3xs", response: "once" })
-    await until(() => status("subagent") === "running")
-    expect(status("main")).toBe("running")
-  })
-
-  it("shows the wait on the Main row for a session that has no row of its own", async () => {
-    const { child, ask } = await launchRecordedSubagent()
-    server.push({ type: "session.created", info: { id: "ses_nested", parentID: child, title: "Read the readme", agent: "explore" } })
-    ask("per_nested", "ses_nested")
-    await until(() => status("main") === "waiting")
-    expect(status("subagent")).toBe("running")
+    await until(() => rowStatus() === "running")
   })
 })
 

@@ -45,12 +45,9 @@ export function summarizeAgentTasks(
     ? tasks.filter((task) => task.conversationID === conversationID)
     : tasks
 
-  // The popover shows ONLY currently-active work — main tasks and any
-  // subagents whose status is in ATTENTION_STATUSES. `completed` and
-  // `cancelled` rows are dropped so the popover reflects "what's happening
-  // right now," not a per-chat history. A second user prompt gets its own
-  // main row (see mainTaskID's per-turn keying); the prior turn's row is
-  // settled and filtered out.
+  // Only currently-active work goes on the wire: subagents whose status is
+  // in ATTENTION_STATUSES. `completed` and `cancelled` rows are dropped, so
+  // the webview reads "what's happening right now," not a per-chat history.
   const counts: Record<AttentionStatus, number> = Object.fromEntries(
     ATTENTION_STATUSES.map((status) => [status, 0]),
   ) as Record<AttentionStatus, number>
@@ -60,25 +57,18 @@ export function summarizeAgentTasks(
     counts[task.status] += 1
     items.push({
       id: task.id,
-      kind: task.kind,
-      callID: task.kind === "subagent" ? task.callID : undefined,
+      callID: task.callID,
       title: task.title,
       status: task.status,
       error: task.error,
       startedAt: task.startedAt,
       updatedAt: task.updatedAt,
-      subagent: task.kind === "subagent" ? task.subagent : undefined,
-      category: task.kind === "subagent" ? task.category : undefined,
-      model: task.kind === "subagent" ? task.model : undefined,
+      subagent: task.subagent,
+      category: task.category,
+      model: task.model,
     })
   }
-  // Stable order: main tasks first (the user's prompt anchor), then
-  // subagents by startedAt asc. Within each kind, chronological order
-  // is what makes "scrolling back through the turn" make sense.
-  items.sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === "main" ? -1 : 1
-    return a.startedAt - b.startedAt
-  })
+  items.sort((a, b) => a.startedAt - b.startedAt)
   return {
     running: counts.running,
     waiting: counts.waiting,
