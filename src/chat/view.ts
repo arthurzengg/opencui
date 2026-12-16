@@ -73,7 +73,6 @@ import { buildManifest } from "../workspace-context/manifest"
 import { collectAutoContext } from "../workspace-context/collector"
 import { RecentEditsTracker } from "../workspace-context/recent-edits"
 import { readContextSettings } from "../workspace-context/budget"
-import type { IndexManager } from "../indexing/index-manager"
 import { AgentTaskStore, classifyTerminal, type AgentTask } from "../agents/task-store"
 import { summarizeAgentTasks } from "../agents/summary"
 import { SubagentTracker } from "../agents/subagent-tracker"
@@ -274,7 +273,6 @@ export class ChatView implements vscode.WebviewViewProvider {
     private servers: ServerManager,
     private prefs: Preferences,
     private recentEdits: RecentEditsTracker,
-    private indexManager: IndexManager,
     private taskStore?: AgentTaskStore,
   ) {
     // Memento.update writes to the in-memory cache synchronously and only the
@@ -1544,12 +1542,6 @@ export class ChatView implements vscode.WebviewViewProvider {
         this.sendConversationState()
         this.post({ type: "permissionRules", rules: this.permissionRules.list() })
         this.pushContext()
-        this.indexManager.onStatusChange((status) => {
-          this.post({ type: "indexStatus", status })
-        })
-        // Send current state immediately so the UI can render even before
-        // the first lifecycle event.
-        this.post({ type: "indexStatus", status: this.indexManager.currentStatus() })
         if (this.taskStore) this.postAgentsStatus(this.taskStore.list())
         try {
           const backend = await this.servers.ensure()
@@ -1743,12 +1735,6 @@ export class ChatView implements vscode.WebviewViewProvider {
         await this.rejectQuestion(msg.id)
         return
       }
-      case "startIndex":
-        void this.indexManager.start()
-        return
-      case "stopIndex":
-        void this.indexManager.stop()
-        return
     }
   }
 

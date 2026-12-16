@@ -77,7 +77,7 @@ function makeChatView(server: MockOpencodeServer, taskStore?: ReturnType<typeof 
     workspaceState: fakeMemento(),
     subscriptions: [],
   } as never
-  const chat = new ChatView(context, servers, prefs, {} as never, {} as never, taskStore as never)
+  const chat = new ChatView(context, servers, prefs, {} as never, taskStore as never)
   const posts: Outbound[] = []
   internals(chat).view = {
     webview: { postMessage: (m: Outbound) => (posts.push(m), Promise.resolve(true)) },

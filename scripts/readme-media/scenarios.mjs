@@ -48,13 +48,12 @@ export const EXTERNAL = [{ id: "ses_7f3a", title: "Refactor view.ts into modules
 export const USAGE = { tokens: 83_400, percent: 42, limit: 200_000, model: "anthropic/claude-opus-5-5", cost: 0.47 }
 
 /** What the host sends once the webview reports mounted. */
-export async function seed(page, { selection = SELECTION, conversations = CONVERSATIONS, usage = USAGE, index = false } = {}) {
+export async function seed(page, { selection = SELECTION, conversations = CONVERSATIONS, usage = USAGE } = {}) {
   await page.host({ type: "ready", connected: true, selection })
   await page.host({ type: "modelCatalog", catalog: CATALOG })
   await page.host({ type: "commands", commands: COMMANDS })
   await page.host({ type: "conversations", conversations, activeID: conversations[0]?.id, external: EXTERNAL })
   await page.host({ type: "contextUsage", usage })
-  if (index) await page.host({ type: "indexStatus", status: { state: "ready", chunks: 1832, updatedAt: NOW } })
   await page.wait(300)
 }
 

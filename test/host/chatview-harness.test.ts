@@ -20,7 +20,6 @@ import { AgentTaskStore } from "../../src/agents/task-store"
 import type { Backend, ServerManager } from "../../src/server"
 import type { Preferences } from "../../src/preferences"
 import type { RecentEditsTracker } from "../../src/workspace-context/recent-edits"
-import type { IndexManager } from "../../src/indexing/index-manager"
 import type { Inbound, Outbound } from "../../src/protocol"
 
 // Constructs a real ChatView against the mock opencode server and a fake
@@ -143,12 +142,6 @@ beforeEach(async () => {
       if (!collapsed && idx >= 0) foldedProviders.splice(idx, 1)
     }),
   } as unknown as Preferences
-  const indexManager = {
-    onStatusChange: vi.fn(() => ({ dispose: vi.fn() })),
-    currentStatus: vi.fn(() => ({ state: "disabled" })),
-    start: vi.fn(),
-    stop: vi.fn(),
-  } as unknown as IndexManager
   const workspaceState = makeMemento()
   const context = {
     workspaceState,
@@ -164,7 +157,6 @@ beforeEach(async () => {
     servers,
     prefs,
     {} as RecentEditsTracker, // only consulted when backend.workspace is set
-    indexManager,
     taskStore,
   )
   const fake = makeFakeWebviewView()
@@ -174,7 +166,7 @@ beforeEach(async () => {
   const reopen = async () => {
     const next = makeFakeWebviewView()
     reopened.push(next.disposeView)
-    await new ChatView(context, servers, prefs, {} as RecentEditsTracker, indexManager, taskStore).resolveWebviewView(next.view)
+    await new ChatView(context, servers, prefs, {} as RecentEditsTracker, taskStore).resolveWebviewView(next.view)
     return next
   }
   const disposeView = () => {
@@ -787,18 +779,11 @@ describe("ChatView harness: attachment storage", () => {
       subscriptions: [],
     } as unknown as vscode.ExtensionContext
     const prefs = { get: () => ({}), onChange: vi.fn(() => ({ dispose: vi.fn() })) } as unknown as Preferences
-    const indexManager = {
-      onStatusChange: vi.fn(() => ({ dispose: vi.fn() })),
-      currentStatus: vi.fn(() => ({ state: "disabled" })),
-      start: vi.fn(),
-      stop: vi.fn(),
-    } as unknown as IndexManager
     const chatView = new ChatView(
       context,
       harness.servers,
       prefs,
       {} as RecentEditsTracker,
-      indexManager,
       new AgentTaskStore(makeMemento() as unknown as vscode.Memento),
     )
     const fake = makeFakeWebviewView()
