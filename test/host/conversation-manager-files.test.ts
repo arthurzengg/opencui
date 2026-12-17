@@ -117,6 +117,7 @@ describe("ConversationManager file-backed transcripts", () => {
     workspaceState.update.mockClear()
     const changed = messages.slice()
     changed[changed.length - 1] = message("last", "streamed")
+    manager.rename(id, "long chat")
     manager.saveActiveSnapshot(snap(changed))
     await manager.flushPersist()
 
