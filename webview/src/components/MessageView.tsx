@@ -1,5 +1,5 @@
 import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
-import { RetryStatus } from "./RetryStatus"
+import { RetryLine } from "./TurnStatus"
 import { useSweepPhase } from "../hooks/useLivePhase"
 import type { Block, Message } from "../hooks/useChatState"
 import type { Attachment, ConversationMention, ConversationSummary, DirEntry, FileSearchHit, SessionRetryInfo } from "../protocol"
@@ -139,7 +139,7 @@ function MessageViewComponent({
     <div className={`msg role-${message.role}`}>
       {message.ref?.label && <div className="msg-ref">{message.ref.label}</div>}
       <TurnScope message={message}>{renderMessageBlocks(message, processOpen, processOnly, onReviewFile, !retry)}</TurnScope>
-      {retry && message.pending && <RetryStatus retry={retry} onOpenLink={onOpenLink} />}
+      {retry && message.pending && <RetryLine retry={retry} onOpenLink={onOpenLink} />}
       {(() => {
         // Stopped state overrides error: a message can carry both
         //   1) the new `stopped: true` flag (set by my reducer fix), OR
@@ -543,12 +543,14 @@ export function renderUserText(
  * element (#798). A provider retry takes that place instead (#611).
  */
 function renderMessageBlocks(message: Message, processOpen: boolean, processOnly: boolean, onReviewFile?: (path: string) => void, placeholder = true) {
+  // A retry is waited out, not worked on: the light on the live line rests.
+  const resting = !placeholder
   if (message.role !== "assistant") return renderBlocks(message.blocks, false, onReviewFile)
   const pending = Boolean(message.pending)
   const waiting = pending && placeholder
   if (processOnly) {
     if (!hasProcessBlocks(message.blocks) && !waiting) return null
-    return <ProcessPanel blocks={message.blocks} pending={pending} openKey={`process-only-${message.id}`} defaultOpen={processOpen} onReviewFile={onReviewFile} />
+    return <ProcessPanel blocks={message.blocks} pending={pending} resting={resting} openKey={`process-only-${message.id}`} defaultOpen={processOpen} onReviewFile={onReviewFile} />
   }
 
   // Deterministic split: the answer is the trailing run of text after the last
@@ -575,7 +577,7 @@ function renderMessageBlocks(message: Message, processOpen: boolean, processOnly
   } else if (hasProcessBlocks(message.blocks) || waiting) {
     // Ends on activity/reasoning — no distinct answer to surface yet, so the
     // whole message is the live process.
-    panel = <ProcessPanel blocks={message.blocks} pending={pending} openKey={`process-${message.id}`} defaultOpen={processOpen} onReviewFile={onReviewFile} />
+    panel = <ProcessPanel blocks={message.blocks} pending={pending} resting={resting} openKey={`process-${message.id}`} defaultOpen={processOpen} onReviewFile={onReviewFile} />
     answerBlocks = []
   }
   return (
@@ -597,16 +599,20 @@ function TurnScope({ message, children }: { message: Message; children: ReactNod
 function ProcessPanel({
   blocks,
   pending,
+  resting,
   openKey,
   defaultOpen,
   onReviewFile,
 }: {
   blocks: Block[]
   pending: boolean
+  /** Pending, but nothing is being worked on: a provider retry is waited out. */
+  resting?: boolean
   openKey: string
   defaultOpen: boolean
   onReviewFile?: (path: string) => void
 }) {
+  const live = pending && !resting
   const [open, setOpen] = useState(defaultOpen)
   // Lazy mount: nothing renders inside a never-opened body — a long
   // transcript's collapsed tool traces and process text would otherwise all
@@ -650,14 +656,14 @@ function ProcessPanel({
 
   return (
     <div
-      className={`process${open && !bare ? " is-open" : ""}${bare ? " is-bare" : ""}${pending ? " is-live" : ""}`}
+      className={`process${open && !bare ? " is-open" : ""}${bare ? " is-bare" : ""}${live ? " is-live" : ""}`}
       role={bare ? "status" : undefined}
       aria-label={bare ? "Thinking" : undefined}
     >
       {/* One element whether or not there is a body, so the words keep their
           place and can change in place when the first block arrives. */}
       <button className="process-head" onClick={toggle} aria-expanded={bare ? undefined : open} disabled={bare}>
-        <TitleSwap text={title} live={pending} />
+        <TitleSwap text={title} live={live} />
         {agents && <span className={`process-agents${agents.waiting ? " is-waiting" : ""}`}>{agents.text}</span>}
         {!bare && <span className={`process-caret ${open ? "is-open" : ""}`}>›</span>}
         {pending && since !== undefined && <TurnElapsed since={since} />}

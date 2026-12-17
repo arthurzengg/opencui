@@ -1634,22 +1634,109 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
 }
 
 
-/* Provider retry opencode is waiting on, shown where the thinking dots were (#611). */
-.retry-status {
-  min-height: 1.5em;
-  padding: 6px 2px;
+/* ===== How a turn stands when it is neither running nor done (#850) =====
+   One line in one voice: a glyph, the panel's word for the state, and under
+   it the server's own words. It carries the process head's box and type, so
+   a waiting line stands exactly where the thinking line stood, and its first
+   row never changes height: the countdown has a place of its own. */
+.turn-status {
+  --turn-status-glyph: 14px;
+  --turn-status-gap: 6px;
+  margin: 6px 0 10px;
   color: var(--vscode-descriptionForeground);
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 18px;
 }
-.retry-status-next {
-  opacity: 0.8;
+.turn-status-row {
+  display: flex;
+  align-items: center;
+  gap: var(--turn-status-gap);
+  min-width: 0;
 }
-.retry-status-action {
-  margin-top: 2px;
-  color: var(--vscode-foreground);
+.turn-status-glyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--turn-status-glyph);
+  height: 18px;
 }
-.retry-status-action a {
+.turn-status-glyph .codicon {
+  font-size: 13px;
+}
+.turn-status-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* Fixed-width digits: the words must not shift on each tick. */
+.turn-status-time,
+.turn-status-attempt {
+  font-variant-numeric: tabular-nums;
+}
+.turn-status-side {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+}
+.turn-status-attempt {
+  font-size: 11px;
+}
+.turn-status-detail,
+.turn-status-link {
+  margin-left: calc(var(--turn-status-glyph) + var(--turn-status-gap));
+}
+.turn-status-detail {
+  overflow-wrap: anywhere;
+}
+/* A wait is passing: two lines of the provider's words are enough, and the
+   rest is in the tooltip. */
+.turn-status.is-waiting .turn-status-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.turn-status-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--vscode-textLink-foreground);
+  text-decoration: none;
+}
+.turn-status-link:hover {
+  text-decoration: underline;
+}
+.turn-status-link .codicon {
+  font-size: 11px;
+}
+/* The ring empties clockwise from the top over the length of the wait. */
+.turn-status-ring {
+  display: block;
+  transform: rotate(-90deg);
+}
+.turn-status-ring circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.turn-status-ring-track {
+  opacity: 0.28;
+}
+.turn-status-ring-left {
+  stroke-dasharray: 1;
+  animation: turn-status-drain linear forwards;
+}
+@keyframes turn-status-drain {
+  to { stroke-dashoffset: -1; }
+}
+/* Only the waiting line arrives: it appears in a live turn. The lines of a
+   settled turn are there when a transcript is opened and must not flash. */
+.turn-status.is-waiting {
+  animation: process-line-in 0.16s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-status.is-waiting,
+  .turn-status-ring-left { animation: none; }
 }
 
 /* ===== Process block ===== */
