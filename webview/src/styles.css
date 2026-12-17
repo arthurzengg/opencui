@@ -1452,62 +1452,6 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   padding-left: var(--bubble-text-padding);
 }
 
-.msg-error {
-  color: var(--color-error);
-  background: rgba(248, 81, 73, 0.1);
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  margin-top: 6px;
-  /* Long spaceless errors (file paths, URLs) must break inside the column
-     rather than overflow it — this block is outside `.md`, so it needs its
-     own wrap rule. */
-  overflow-wrap: anywhere;
-}
-/* "Stopped" is a user action, not a failure — render as a quiet grey footer
-   note (small italic text with a leading bullet dot), no chip background,
-   so it doesn't compete visually with real content. */
-.msg-stopped {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 6px;
-  color: var(--vscode-descriptionForeground);
-  font-size: 11px;
-  font-style: italic;
-  opacity: 0.75;
-}
-.msg-stopped::before {
-  content: "";
-  display: inline-block;
-  /* Same defence as the statusbar dot — `.msg-stopped` is `inline-flex`
-     so this pseudo-element is a flex item. */
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: currentColor;
-  opacity: 0.7;
-}
-/* "Retry" sits inline with the Stopped badge — non-italic and a touch more
-   opaque than the badge label to read as an actionable affordance. */
-.msg-retry {
-  margin-left: 4px;
-  padding: 0 5px;
-  /* See `.btn` (#746). */
-  border: 1px solid var(--secondary-border);
-  border-radius: var(--radius-sm);
-  background: var(--vscode-button-secondaryBackground);
-  color: var(--vscode-button-secondaryForeground);
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 600;
-  opacity: 1;
-  cursor: pointer;
-}
-.msg-retry:hover {
-  background: var(--vscode-button-secondaryHoverBackground);
-}
-
 .msg-usage-row {
   display: flex;
   justify-content: flex-end;
@@ -1634,22 +1578,153 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
 }
 
 
-/* Provider retry opencode is waiting on, shown where the thinking dots were (#611). */
-.retry-status {
-  min-height: 1.5em;
-  padding: 6px 2px;
+/* ===== How a turn stands when it is neither running nor done (#850) =====
+   One line in one voice: a glyph, the panel's word for the state, and under
+   it the server's own words. It carries the process head's box and type, so
+   a waiting line stands exactly where the thinking line stood, and its first
+   row never changes height: the countdown has a place of its own. */
+.turn-status {
+  --turn-status-glyph: 14px;
+  --turn-status-gap: 6px;
+  margin: 6px 0 10px;
   color: var(--vscode-descriptionForeground);
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 18px;
 }
-.retry-status-next {
-  opacity: 0.8;
+.turn-status-row {
+  display: flex;
+  align-items: center;
+  gap: var(--turn-status-gap);
+  min-width: 0;
 }
-.retry-status-action {
-  margin-top: 2px;
+.turn-status-glyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--turn-status-glyph);
+  height: 18px;
+}
+.turn-status-glyph .codicon {
+  font-size: 13px;
+}
+.turn-status-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* Fixed-width digits: the words must not shift on each tick. */
+.turn-status-time,
+.turn-status-attempt {
+  font-variant-numeric: tabular-nums;
+}
+.turn-status-side {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+}
+.turn-status-attempt {
+  font-size: 11px;
+}
+.turn-status-detail,
+.turn-status-link {
+  margin-left: calc(var(--turn-status-glyph) + var(--turn-status-gap));
+}
+.turn-status-detail {
+  overflow-wrap: anywhere;
+}
+/* A wait is passing: two lines of the provider's words are enough, and the
+   rest is in the tooltip. */
+.turn-status.is-waiting .turn-status-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.turn-status-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--vscode-textLink-foreground);
+  text-decoration: none;
+}
+.turn-status-link:hover {
+  text-decoration: underline;
+}
+.turn-status-link .codicon {
+  font-size: 11px;
+}
+/* A turn that ended short of done: stopped by the user, or failed. The line
+   closes the reply, so nothing is kept under it. A long error with no space
+   in it (a path, a URL) breaks inside the column through the detail's wrap
+   rule, and it shows in full: it is the last word on the turn. */
+.turn-status.is-stopped,
+.turn-status.is-failed {
+  margin-bottom: 0;
+}
+.turn-status.is-failed .turn-status-glyph,
+.turn-status.is-failed .turn-status-label {
+  color: var(--color-error);
+}
+.turn-status.is-failed .turn-status-detail {
   color: var(--vscode-foreground);
 }
-.retry-status-action a {
-  color: var(--vscode-textLink-foreground);
+/* The way on. No box at rest: it lights under the pointer like a row. */
+.turn-status-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.turn-status-action .codicon {
+  font-size: 12px;
+}
+.turn-status-action:hover {
+  background: var(--hover-bg-wash);
+  color: var(--vscode-foreground);
+}
+.turn-status-action:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+/* What the turn cost, at the end of the same row. */
+.turn-status .msg-usage-row {
+  margin-top: 0;
+}
+/* The ring empties clockwise from the top over the length of the wait. */
+.turn-status-ring {
+  display: block;
+  transform: rotate(-90deg);
+}
+.turn-status-ring circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.turn-status-ring-track {
+  opacity: 0.28;
+}
+.turn-status-ring-left {
+  stroke-dasharray: 1;
+  animation: turn-status-drain linear forwards;
+}
+@keyframes turn-status-drain {
+  to { stroke-dashoffset: -1; }
+}
+/* Only the waiting line arrives: it appears in a live turn. The lines of a
+   settled turn are there when a transcript is opened and must not flash. */
+.turn-status.is-waiting {
+  animation: process-line-in 0.16s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-status.is-waiting,
+  .turn-status-ring-left { animation: none; }
 }
 
 /* ===== Process block ===== */

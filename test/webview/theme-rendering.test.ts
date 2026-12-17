@@ -22,7 +22,7 @@ function ruleBody(selector: string): string {
 // transparent and draw secondary buttons with a border. A surface that borrows
 // the secondary fill without that border is bare text there (#746).
 describe("surfaces on the secondary button fill", () => {
-  const surfaces = [".btn", ".selector-trigger", ".msg-retry"]
+  const surfaces = [".btn", ".selector-trigger"]
 
   it.each(surfaces)("%s draws the theme's secondary button border", (selector) => {
     const body = ruleBody(selector)
