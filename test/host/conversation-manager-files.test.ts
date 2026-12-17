@@ -99,6 +99,39 @@ describe("ConversationManager file-backed transcripts", () => {
     expect(readChunk(storage, id, 2)!.at(-1)).toEqual(changed.at(-1))
   })
 
+  it("keeps a streaming persist in a long conversation bounded to one chunk", async () => {
+    const storage = "/test-conv-files/long-history"
+    clearStorage(storage)
+    const { context, workspaceState } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    const payload = "x".repeat(2048)
+    const messages = Array.from({ length: MESSAGES_PER_CHUNK * 40 + 3 }, (_, i) =>
+      message(`m${i}`, `text ${i}`, i % 10 === 0 ? payload : ""),
+    )
+    const historyBytes = JSON.stringify(messages).length
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+
+    vi.mocked(vscode.workspace.fs.writeFile).mockClear()
+    workspaceState.update.mockClear()
+    const changed = messages.slice()
+    changed[changed.length - 1] = message("last", "streamed")
+    manager.saveActiveSnapshot(snap(changed))
+    await manager.flushPersist()
+
+    const chunkWrites = vi.mocked(vscode.workspace.fs.writeFile).mock.calls
+    expect(chunkWrites).toHaveLength(1)
+    expect(String(chunkWrites[0]![0])).toContain(`/conversations/${id}/40.json`)
+    expect(chunkWrites[0]![1].byteLength).toBeLessThan(historyBytes / 10)
+
+    const metadataWrites = workspaceState.update.mock.calls.filter((c) => c[0] === CONVERSATIONS_KEY)
+    expect(metadataWrites).toHaveLength(1)
+    const metadata = JSON.stringify(metadataWrites[0]![1])
+    expect(metadata).not.toContain("streamed")
+    expect(metadata.length).toBeLessThan(2000)
+  })
+
   it("migrates legacy full conversations from workspaceState into chunk files", async () => {
     const storage = "/test-conv-files/legacy"
     clearStorage(storage)
