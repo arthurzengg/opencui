@@ -1306,8 +1306,11 @@ button:focus-visible {
 .msg.role-user .user-text .mention-chip {
   background: var(--selection-bg);
   border-radius: var(--radius-sm);
-  padding: 0 3px;
-  margin: 0 -3px;
+  /* The wash and the gap to the next word share one word space, 3.59px at
+     13px. At 3px the wash left 0.59px of it, and two pills in a row
+     overlapped (#852). */
+  padding: 0 1.5px;
+  margin: 0 -1.5px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
@@ -1317,7 +1320,8 @@ button:focus-visible {
 }
 .mention-at > .codicon {
   position: absolute;
-  left: 50%;
+  /* A little left of the middle: the name gets the room the edge had. */
+  left: calc(50% - 0.75px);
   top: 50%;
   transform: translate(-50%, -50%);
   font-size: 11px;
@@ -1346,6 +1350,10 @@ body.vscode-high-contrast .msg.role-user .user-text .mention-chip,
 body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--hairline);
+  /* The outline is drawn inside the box and takes a pixel of it; two pills in
+     a row share an edge. */
+  padding: 0 2px;
+  margin: 0 -2px;
 }
 body.vscode-high-contrast .mention-at > .codicon,
 body.vscode-high-contrast-light .mention-at > .codicon,
