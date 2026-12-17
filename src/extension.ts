@@ -12,9 +12,7 @@ import { Picker } from "./picker"
 import { McpManager } from "./mcp/manage"
 import { ProviderManager } from "./provider/manage"
 import { RecentEditsTracker } from "./workspace-context/recent-edits"
-import { IndexManager, readIndexSettings } from "./indexing/index-manager"
 import { AgentTaskStore } from "./agents/task-store"
-import { showAgentsQuickPick } from "./agents/quickpick"
 import { getOutputChannel, log } from "./output"
 import { initFileSearch } from "./file-search"
 import { reapOrphanServers, registryPath } from "./server-registry"
@@ -22,7 +20,6 @@ import { BinaryUpdateWatch, readBinaryVersion } from "./binary-update"
 
 let servers: ServerManager | undefined
 let recentEdits: RecentEditsTracker | undefined
-let indexManager: IndexManager | undefined
 let agentTaskStore: AgentTaskStore | undefined
 let chatView: ChatView | undefined
 
@@ -42,18 +39,15 @@ export async function activate(context: vscode.ExtensionContext) {
   }
   servers = new ServerManager(context, { readVersion: readBinaryVersion })
   recentEdits = new RecentEditsTracker()
-  const indexSettings = readIndexSettings(vscode.workspace.getConfiguration("opencui"))
-  indexManager = new IndexManager(indexSettings)
   agentTaskStore = new AgentTaskStore(context.workspaceState)
   initFileSearch(context)
   context.subscriptions.push(
     { dispose: () => recentEdits?.dispose() },
-    { dispose: () => void indexManager?.stop() },
     { dispose: () => agentTaskStore?.dispose() },
   )
   const prefs = new Preferences(context.globalState)
   const status = new StatusBar(context, prefs)
-  const chat = new ChatView(context, servers, prefs, recentEdits, indexManager, agentTaskStore)
+  const chat = new ChatView(context, servers, prefs, recentEdits, agentTaskStore)
   chatView = chat
   const inline = new InlineEdit(servers, prefs)
   const picker = new Picker(servers, prefs)
@@ -86,9 +80,6 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("opencui.selectVariant", () => picker.pickVariantForCurrent()),
     vscode.commands.registerCommand("opencui.manageMcp", () => mcp.run()),
     vscode.commands.registerCommand("opencui.manageProviders", () => providers.run()),
-    vscode.commands.registerCommand("opencui.agents.open", () =>
-      showAgentsQuickPick(agentTaskStore!, chat.activeConversationID()),
-    ),
     vscode.commands.registerCommand("opencui.server.restart", async () => {
       status.set("starting", "restarting backend")
       await servers!.restart().then(

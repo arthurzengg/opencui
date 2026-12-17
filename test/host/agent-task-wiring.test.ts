@@ -1,9 +1,8 @@
 import { describe, it, expect } from "vitest"
 import { SUBAGENT_TOOLS, taskTitleFromUpdate, summarizeAgentTasks } from "../../src/agents/summary"
 import { AGENT_TOOLS } from "../../webview/src/agent-row"
-import { SubagentDispatch, summarizePrompt } from "../../src/chat/subagent-dispatch"
 import type { ToolUpdate } from "../../src/chat/stream"
-import { AgentTaskStore, type AgentTask, type Memento } from "../../src/agents/task-store"
+import type { AgentTask } from "../../src/agents/task-store"
 
 function makeUpdate(overrides: Partial<ToolUpdate> = {}): ToolUpdate {
   return {
@@ -42,11 +41,10 @@ describe("taskTitleFromUpdate", () => {
 
 function task(overrides: Partial<AgentTask> = {}): AgentTask {
   return {
-    id: "main:c:s",
-    kind: "main",
+    id: "subagent:s:call",
     conversationID: "c",
     sessionID: "s",
-    title: "Main",
+    title: "Explore",
     status: "running",
     startedAt: 0,
     updatedAt: 0,
@@ -99,12 +97,11 @@ describe("summarizeAgentTasks", () => {
   })
 
   // The trace finds a subagent's row by the call that started it (#796).
-  it("sends a subagent's dispatching call, and none for the main row", () => {
+  it("sends the call that started a subagent", () => {
     const result = summarizeAgentTasks([
-      task({ id: "main:c:s:t", callID: "call_main" }),
-      task({ id: "subagent:child:ses_c1", kind: "subagent", callID: "call_task", subagent: "explore" }),
+      task({ id: "subagent:child:ses_c1", callID: "call_task", subagent: "explore" }),
     ])
-    expect(result.tasks.map((t) => t.callID)).toEqual([undefined, "call_task"])
+    expect(result.tasks.map((t) => t.callID)).toEqual(["call_task"])
   })
 
   it("drops cancelled tasks (user-initiated aborts) and completed tasks", () => {
@@ -121,7 +118,7 @@ describe("summarizeAgentTasks", () => {
       [
         task({ id: "x", conversationID: "convA", status: "running" }),
         task({ id: "y", conversationID: "convB", status: "running" }),
-        task({ id: "z", conversationID: "convA", kind: "subagent", status: "error" }),
+        task({ id: "z", conversationID: "convA", status: "error" }),
       ],
       "convA",
     )
@@ -131,20 +128,18 @@ describe("summarizeAgentTasks", () => {
     expect(result.tasks.map((t) => t.id)).toEqual(["x", "z"])
   })
 
-  it("orders Main first, then Subagents, both by startedAt ascending", () => {
+  it("orders tasks by startedAt ascending", () => {
     const result = summarizeAgentTasks([
-      task({ id: "sub-late", kind: "subagent", status: "running", startedAt: 3000 }),
-      task({ id: "sub-early", kind: "subagent", status: "running", startedAt: 2000 }),
-      task({ id: "main", kind: "main", status: "running", startedAt: 5000 }),
+      task({ id: "sub-late", status: "running", startedAt: 3000 }),
+      task({ id: "sub-early", status: "running", startedAt: 2000 }),
     ])
-    expect(result.tasks.map((t) => t.id)).toEqual(["main", "sub-early", "sub-late"])
+    expect(result.tasks.map((t) => t.id)).toEqual(["sub-early", "sub-late"])
   })
 
   it("strips host-only fields and keeps only the wire shape", () => {
     const result = summarizeAgentTasks([
       task({
         id: "a",
-        kind: "main",
         title: "Refactor",
         status: "running",
         startedAt: 1000,
@@ -154,7 +149,6 @@ describe("summarizeAgentTasks", () => {
     ])
     expect(result.tasks[0]).toEqual({
       id: "a",
-      kind: "main",
       title: "Refactor",
       status: "running",
       error: undefined,
@@ -166,17 +160,10 @@ describe("summarizeAgentTasks", () => {
     })
   })
 
-  it("passes through subagent/category/model on subagent rows", () => {
+  it("passes through subagent/category/model", () => {
     const result = summarizeAgentTasks([
       task({
-        id: "main:c:s",
-        kind: "main",
-        sessionID: "s",
-        status: "running",
-      }),
-      task({
         id: "subagent:child:ses_x",
-        kind: "subagent",
         sessionID: "s",
         callID: "c1",
         childSessionID: "ses_x",
@@ -187,105 +174,9 @@ describe("summarizeAgentTasks", () => {
         status: "running",
       }),
     ])
-    const subRow = result.tasks.find((t) => t.kind === "subagent")!
+    const subRow = result.tasks[0]!
     expect(subRow.subagent).toBe("explore")
     expect(subRow.category).toBe("deep")
     expect(subRow.model).toEqual({ providerID: "github-copilot", modelID: "claude-opus-4.5" })
-  })
-
-  it("does NOT carry subagent metadata on main rows", () => {
-    const result = summarizeAgentTasks([
-      task({
-        id: "main:c:s",
-        kind: "main",
-        sessionID: "s",
-        status: "running",
-        subagent: "hephaestus",
-        model: { providerID: "github-copilot", modelID: "gpt-5.5" },
-      }),
-    ])
-    const mainRow = result.tasks[0]!
-    expect(mainRow.subagent).toBeUndefined()
-    expect(mainRow.category).toBeUndefined()
-    expect(mainRow.model).toBeUndefined()
-  })
-})
-
-describe("summarizePrompt", () => {
-  it("collapses whitespace and caps at 64 characters", () => {
-    const text = "  Fix   TypeScript    errors  in the build  "
-    expect(summarizePrompt(text)).toBe("Fix TypeScript errors in the build")
-  })
-
-  it("truncates long prompts", () => {
-    const text = "a".repeat(200)
-    expect(summarizePrompt(text).length).toBe(64)
-  })
-
-  it("falls back to 'Main agent' when text is empty", () => {
-    expect(summarizePrompt("")).toBe("Main agent")
-    expect(summarizePrompt("   ")).toBe("Main agent")
-  })
-})
-
-describe("SubagentDispatch.setMainWaiting", () => {
-  function makeDispatch() {
-    const backing = new Map<string, unknown>()
-    const memento = {
-      get: (key: string, defaultValue?: unknown) =>
-        backing.has(key) ? backing.get(key) : defaultValue,
-      update: async (key: string, value: unknown) => {
-        backing.set(key, value)
-      },
-    }
-    const store = new AgentTaskStore(memento as unknown as Memento)
-    const dispatch = new SubagentDispatch({
-      taskStore: store,
-      getSessionID: () => "sess_1",
-      getActiveConversationID: () => "conv_1",
-      collapseToGraceIfSettled: () => {},
-    })
-    return { store, dispatch }
-  }
-
-  it("flips the current Main row running -> waiting -> running", async () => {
-    const { store, dispatch } = makeDispatch()
-    await dispatch.recordMainTaskStart("guarded work")
-    await dispatch.setMainWaiting(true)
-    expect(store.list()[0]!.status).toBe("waiting")
-    await dispatch.setMainWaiting(false)
-    expect(store.list()[0]!.status).toBe("running")
-  })
-
-  it("is idempotent in both directions", async () => {
-    const { store, dispatch } = makeDispatch()
-    await dispatch.recordMainTaskStart("x")
-    await dispatch.setMainWaiting(false)
-    expect(store.list()[0]!.status).toBe("running")
-    await dispatch.setMainWaiting(true)
-    await dispatch.setMainWaiting(true)
-    expect(store.list()[0]!.status).toBe("waiting")
-  })
-
-  it("still settles a waiting row on finish", async () => {
-    const { store, dispatch } = makeDispatch()
-    await dispatch.recordMainTaskStart("x")
-    await dispatch.setMainWaiting(true)
-    await dispatch.recordMainTaskFinish("completed")
-    expect(store.list()[0]!.status).toBe("completed")
-  })
-
-  it("never touches a settled row (stray sync after finish)", async () => {
-    const { store, dispatch } = makeDispatch()
-    await dispatch.recordMainTaskStart("x")
-    await dispatch.recordMainTaskFinish("completed")
-    await dispatch.setMainWaiting(true)
-    expect(store.list()[0]!.status).toBe("completed")
-  })
-
-  it("no-ops when no turn is in flight", async () => {
-    const { store, dispatch } = makeDispatch()
-    await dispatch.setMainWaiting(true)
-    expect(store.list()).toHaveLength(0)
   })
 })

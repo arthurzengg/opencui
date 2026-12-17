@@ -73,7 +73,6 @@ import { buildManifest } from "../workspace-context/manifest"
 import { collectAutoContext } from "../workspace-context/collector"
 import { RecentEditsTracker } from "../workspace-context/recent-edits"
 import { readContextSettings } from "../workspace-context/budget"
-import type { IndexManager } from "../indexing/index-manager"
 import { AgentTaskStore, classifyTerminal, type AgentTask } from "../agents/task-store"
 import { summarizeAgentTasks } from "../agents/summary"
 import { SubagentTracker } from "../agents/subagent-tracker"
@@ -247,11 +246,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.editorRows?.refresh()
   }
   private taskStoreUnsub?: vscode.Disposable
-  /**
-   * Owns the per-turn main-task lifecycle in the AgentTaskStore and
-   * bridges SSE tool events into the SubagentTracker. See
-   * {@link SubagentDispatch}.
-   */
+  /** Bridges SSE tool events into the SubagentTracker. See {@link SubagentDispatch}. */
   private subagentDispatch: SubagentDispatch
   /**
    * Implementations of the backend-bound built-in slash commands
@@ -274,7 +269,6 @@ export class ChatView implements vscode.WebviewViewProvider {
     private servers: ServerManager,
     private prefs: Preferences,
     private recentEdits: RecentEditsTracker,
-    private indexManager: IndexManager,
     private taskStore?: AgentTaskStore,
   ) {
     // Memento.update writes to the in-memory cache synchronously and only the
@@ -350,23 +344,17 @@ export class ChatView implements vscode.WebviewViewProvider {
   }
 
   /**
-   * The full end-of-turn settlement: settle the session's task rows, drop
-   * the per-turn Main task ID, tell the webview, persist. Shared by the
-   * direct `session.idle` path and ContinuationState's deferred-idle timers —
-   * the deferred path once posted only `sessionIdle`, leaving the Main row
-   * `running` in workspaceState forever.
+   * The full end-of-turn settlement: drop the turn's open requests, tell the
+   * webview, persist. Shared by the direct `session.idle` path and
+   * ContinuationState's deferred-idle timers.
    */
   private settleSessionIdle() {
-    if (this.sessionID && this.taskStore) {
-      void this.taskStore.markSessionIdle(this.sessionID)
-    }
     // A pending permission/question cannot outlive its turn — opencode
-    // blocks the turn on it. An entry surviving here would wedge the NEXT
-    // turn's Main row on `waiting` (syncAgentWaitState counts these maps).
+    // blocks the turn on it. An entry surviving here would come back as a
+    // card in the NEXT turn (showWaitingPermission reads these maps).
     this.activePermissions.clear()
     this.activeQuestions.clear()
     this.syncAttention()
-    this.subagentDispatch.clearMainTaskID()
     this.postIdle()
     void this.manager.flushPersist()
   }
@@ -416,7 +404,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     const activeID = this.manager.getActiveID()
     const status = summarizeAgentTasks(tasks, activeID)
     log(
-      `[agents-status] post snapshot conv=${activeID} total=${status.total} (running=${status.running} waiting=${status.waiting} error=${status.error}) ids=[${status.tasks.map((t) => `${t.kind}:${t.id}`).join(", ")}]`,
+      `[agents-status] post snapshot conv=${activeID} total=${status.total} (running=${status.running} waiting=${status.waiting} error=${status.error}) ids=[${status.tasks.map((t) => t.id).join(", ")}]`,
     )
     this.post({ type: "agentsStatus", status })
   }
@@ -424,14 +412,11 @@ export class ChatView implements vscode.WebviewViewProvider {
   /**
    * Recompute "who is blocked on the user?" from the pending permission +
    * question maps and mirror it onto the task rows. Must be called after
-   * every mutation of either map — the popover renders `waiting` as
-   * "waiting for input", and before this wiring nothing ever set that
-   * status, so a permission-blocked turn showed as `running`.
+   * every mutation of either map: a subagent's row reads `waiting` while
+   * its request is open.
    *
-   * The row that waits is the asker's (#786): a subagent's request marks
-   * the subagent's row and leaves the Main row running. A session with no
-   * row of its own (a subagent's own subagent) has only the Main row to
-   * show the wait on.
+   * The row that waits is the asker's (#786). The main agent has no row,
+   * and neither has a subagent's own subagent, so their requests mark none.
    */
   private syncAgentWaitState() {
     const askers = [
@@ -439,12 +424,9 @@ export class ChatView implements vscode.WebviewViewProvider {
       ...[...this.activeQuestions.values()].map((question) => question.sessionID),
     ]
     const waitingChildren = new Set<string>()
-    let mainWaiting = false
     for (const session of askers) {
       if (session && this.taskStore?.getByChildSession(session)) waitingChildren.add(session)
-      else mainWaiting = true
     }
-    void this.subagentDispatch.setMainWaiting(mainWaiting)
     void this.subagentDispatch.setSubagentsWaiting(waitingChildren)
     this.syncAttention()
   }
@@ -969,11 +951,6 @@ export class ChatView implements vscode.WebviewViewProvider {
       subscription: { addChildSession: () => {}, removeChildSession: () => {} },
     })
     void tracker.reconcile(backend, sessionID)
-  }
-
-  /** Active conversation ID for host-side consumers outside the webview (agents QuickPick). */
-  activeConversationID(): string {
-    return this.manager.getActiveID()
   }
 
   private async renameConversation(id: string, title: string) {
@@ -1544,12 +1521,6 @@ export class ChatView implements vscode.WebviewViewProvider {
         this.sendConversationState()
         this.post({ type: "permissionRules", rules: this.permissionRules.list() })
         this.pushContext()
-        this.indexManager.onStatusChange((status) => {
-          this.post({ type: "indexStatus", status })
-        })
-        // Send current state immediately so the UI can render even before
-        // the first lifecycle event.
-        this.post({ type: "indexStatus", status: this.indexManager.currentStatus() })
         if (this.taskStore) this.postAgentsStatus(this.taskStore.list())
         try {
           const backend = await this.servers.ensure()
@@ -1743,12 +1714,6 @@ export class ChatView implements vscode.WebviewViewProvider {
         await this.rejectQuestion(msg.id)
         return
       }
-      case "startIndex":
-        void this.indexManager.start()
-        return
-      case "stopIndex":
-        void this.indexManager.stop()
-        return
     }
   }
 
@@ -1798,7 +1763,6 @@ export class ChatView implements vscode.WebviewViewProvider {
   private resetSessionTracking() {
     this.continuationState.reset()
     this.subagentTracker?.reset()
-    this.subagentDispatch.clearMainTaskID()
   }
 
   private surfaceToast(toast: Toast) {
@@ -1860,12 +1824,11 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.pendingUserBackendID = undefined
     this.post({ type: "aborted" })
     // The webview reducer drops its permission/question dialogs on
-    // `aborted`; mirror that here or the dead prompts wedge the next
-    // turn's waiting computation in syncAgentWaitState.
+    // `aborted`; mirror that here or a dead prompt comes back as a card
+    // in the next turn.
     this.activePermissions.clear()
     this.activeQuestions.clear()
     this.syncAttention()
-    void this.subagentDispatch.recordMainTaskFinish("cancelled")
 
     // Tear down the tracker's local view of the subagent tree first.
     // Two reasons:
@@ -2008,7 +1971,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       await this.attachSubscription(backend, this.sessionID)
     }
 
-    await this.subagentDispatch.recordMainTaskStart(text)
+    await this.subagentDispatch.clearFailedRows()
 
     const sel = this.prefs.get()
     const settings = readContextSettings(vscode.workspace.getConfiguration("opencui"))
@@ -2197,19 +2160,13 @@ export class ChatView implements vscode.WebviewViewProvider {
 
   /**
    * Unstick a turn that failed without producing SSE events. A send that
-   * never reached opencode emits no session.idle, so two things would
-   * otherwise hang: the webview's `busy` never clears (permanent "Working…"),
-   * and — if `recordMainTaskStart` already ran — the popover Main row stays
-   * "running" forever. Settle that row FIRST so the terminal-state guard
-   * freezes its status against any later idle sweep, then post idle + toast.
-   * `recordMainTaskFinish` is a no-op when no Main task was recorded (the
-   * pre-dispatch failure sites: server-ensure / session-create), so this is
-   * safe from every failure path. classifyTerminal keeps an "Aborted" outcome
-   * quiet (no toast), mirroring onSessionError.
+   * never reached opencode emits no session.idle, so the webview's `busy`
+   * would never clear (permanent "Working…"): post idle + toast.
+   * classifyTerminal keeps an "Aborted" outcome quiet (no toast), mirroring
+   * onSessionError.
    */
   private failTurnUnstick(message: string, toastTitle: string) {
     const classified = classifyTerminal(message)
-    void this.subagentDispatch.recordMainTaskFinish(classified.status, classified.error)
     this.postIdle()
     if (classified.status === "error") {
       this.surfaceToast({ variant: "error", title: toastTitle, message })
@@ -2293,10 +2250,9 @@ export class ChatView implements vscode.WebviewViewProvider {
       await this.attachSubscription(backend, this.sessionID)
     }
 
-    // A command is a real main-agent turn (it can spawn subagents), so it must
-    // key its task rows identically to a prompt. Finish is handled by the
-    // shared SSE onAssistantEnd / onSessionIdle paths.
-    await this.subagentDispatch.recordMainTaskStart(display)
+    // A command is a real main-agent turn (it can spawn subagents), so it
+    // starts like a prompt's.
+    await this.subagentDispatch.clearFailedRows()
 
     const sel = this.prefs.get()
     // session.command's `model` is a single "providerID/modelID" string, unlike
@@ -2335,7 +2291,7 @@ export class ChatView implements vscode.WebviewViewProvider {
    */
   private async handleBuiltinCommand(command: string) {
     // `/mcp` opens the native MCP management picker — it is NOT a session turn,
-    // so it posts no user bubble / Main task and does not ensure a backend here
+    // so it posts no user bubble and does not ensure a backend here
     // (the command's own handler does). Delegating to the registered command
     // keeps a single source of truth for the picker.
     if (command === "mcp") {
@@ -2349,7 +2305,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       return
     }
     // `/new` starts a fresh chat — no backend needed (the next prompt creates the
-    // session lazily), and it must not post a bubble / Main task.
+    // session lazily), and it must not post a bubble.
     if (command === "new") {
       await this.newSession()
       return
@@ -2364,7 +2320,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     await this.builtinRunners.run(command, backend)
   }
 
-  /** Post the typed-invocation bubble and key the task rows for a built-in turn. */
+  /** Post the typed-invocation bubble and start a built-in turn. */
   private async beginBuiltinTurn(display: string) {
     this.turnActive = true
     this.redoStack = [] // a /compact or /init turn diverges the history
@@ -2379,7 +2335,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       ref: { path: ctx.filePath, label: formatContextHeader(ctx) },
     })
     this.updateTitleFromPrompt(display)
-    await this.subagentDispatch.recordMainTaskStart(display)
+    await this.subagentDispatch.clearFailedRows()
   }
 
   private async handleEdit(webviewID: string, text: string, mentions?: string[], attachments?: Attachment[], conversationMentions?: ConversationMention[]) {
@@ -2498,14 +2454,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         // "Aborted"-style error. That's redundant with the Stopped badge we
         // already set on `aborted` — suppress to avoid showing both.
         if (payload.error && !this.aborting) {
-          // Server-side abort (no local Stop) arrives here as
-          // `error: "Aborted"`. classifyTerminal routes that to
-          // `cancelled` so the popover doesn't flash red on what is
-          // really a quiet stop. The chat bubble's own /^aborted$/i
-          // mapping keeps the UI consistent.
-          const classified = classifyTerminal(payload.error)
           this.post({ type: "assistantError", id: webviewID, message: payload.error })
-          void this.subagentDispatch.recordMainTaskFinish(classified.status, classified.error)
         }
         this.post({ type: "assistantDone", id: webviewID, usage: payload.usage })
         void this.refreshContextUsage(backend)
@@ -2535,7 +2484,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         if (this.aborting && (!terminal || !this.messageMap.has(mid))) return
         // Forward to the subagent tracker FIRST so the store is
         // up-to-date before any downstream consumer (continuation gate,
-        // popover snapshot) reads from it. `forwardToolForSubagentTracking`
+        // task snapshot) reads from it. `forwardToolForSubagentTracking`
         // is responsible for filtering to subagent-dispatch tools and for
         // re-keying the task once metadata surfaces the child sessionID.
         void this.subagentDispatch.forwardTool(update, mid)
@@ -2608,13 +2557,10 @@ export class ChatView implements vscode.WebviewViewProvider {
         log("session error", message)
         // A parent session.error that isn't mirrored by an assistant-message
         // error (that case is handled in onAssistantEnd) would otherwise fail
-        // silently AND let the trailing session.idle's markSessionIdle sweep the
-        // Agents-popover Main row to "completed". Settle the Main task first so
-        // the terminal guard protects its status, then surface the failure.
-        // A server-side abort ("Aborted") settles quietly — mirroring the chat
-        // bubble's Stopped convention — instead of flashing a red toast.
+        // silently, so surface it. A server-side abort ("Aborted") settles
+        // quietly — mirroring the chat bubble's Stopped convention — instead
+        // of flashing a red toast.
         const classified = classifyTerminal(message)
-        void this.subagentDispatch.recordMainTaskFinish(classified.status, classified.error)
         if (classified.status === "error") {
           if (this.turnActive && !this.aborting) this.turnError ??= message || "The session reported an error."
           this.surfaceToast({
@@ -2660,7 +2606,6 @@ export class ChatView implements vscode.WebviewViewProvider {
               void this.taskStore.cancelSessionTasks(this.sessionID)
             }
           }
-          this.subagentDispatch.clearMainTaskID()
           this.postIdle()
           void this.manager.flushPersist()
           return

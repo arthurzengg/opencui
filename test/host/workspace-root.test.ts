@@ -3,7 +3,6 @@ import * as vscode from "vscode"
 import {
   getWorkspaceRoots,
   isInsideRoot,
-  isInsideWorkspace,
   primaryWorkspaceRoot,
   relativeToRoot,
   workspaceRootForPath,
@@ -127,16 +126,6 @@ describe("workspace-root", () => {
     it("resolves a file-scheme URI inside a workspace folder", () => {
       const uri = { fsPath: "/workspace/foo.ts", scheme: "file" } as unknown as vscode.Uri
       expect(workspaceRootForUri(uri)?.fsPath).toBe("/workspace")
-    })
-  })
-
-  describe("isInsideWorkspace", () => {
-    it("returns true for a workspace file", () => {
-      expect(isInsideWorkspace("/workspace/foo.ts")).toBe(true)
-    })
-
-    it("returns false for an external file", () => {
-      expect(isInsideWorkspace("/Users/me/notes/spec.md")).toBe(false)
     })
   })
 

@@ -62,10 +62,6 @@ export function workspaceRootForPath(filePath: string | undefined): WorkspaceRoo
   return best
 }
 
-export function isInsideWorkspace(filePath: string): boolean {
-  return !!workspaceRootForPath(filePath)
-}
-
 export function isInsideRoot(root: WorkspaceRoot, filePath: string): boolean {
   if (!filePath) return false
   const rel = path.relative(root.fsPath, filePath)

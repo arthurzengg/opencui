@@ -20,12 +20,12 @@ export type BuiltinRunnerDeps = {
   setSessionID: (id: string) => void
   hasSubscription: () => boolean
   attachSubscription: (backend: Backend, sessionID: string) => Promise<void>
-  /** Post the typed-invocation bubble and key the task rows for the turn. */
+  /** Post the typed-invocation bubble and start the turn. */
   beginBuiltinTurn: (display: string) => Promise<void>
   /**
    * Settle a turn that failed after {@link beginBuiltinTurn}: a call that
    * never started a server turn produces no SSE events, so nothing else
-   * would clear the webview's busy state or settle the popover's Main task.
+   * would clear the webview's busy state.
    */
   failTurn: (message: string) => void
   post: (msg: Outbound) => void

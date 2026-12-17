@@ -48,13 +48,12 @@ export const EXTERNAL = [{ id: "ses_7f3a", title: "Refactor view.ts into modules
 export const USAGE = { tokens: 83_400, percent: 42, limit: 200_000, model: "anthropic/claude-opus-5-5", cost: 0.47 }
 
 /** What the host sends once the webview reports mounted. */
-export async function seed(page, { selection = SELECTION, conversations = CONVERSATIONS, usage = USAGE, index = false } = {}) {
+export async function seed(page, { selection = SELECTION, conversations = CONVERSATIONS, usage = USAGE } = {}) {
   await page.host({ type: "ready", connected: true, selection })
   await page.host({ type: "modelCatalog", catalog: CATALOG })
   await page.host({ type: "commands", commands: COMMANDS })
   await page.host({ type: "conversations", conversations, activeID: conversations[0]?.id, external: EXTERNAL })
   await page.host({ type: "contextUsage", usage })
-  if (index) await page.host({ type: "indexStatus", status: { state: "ready", chunks: 1832, updatedAt: NOW } })
   await page.wait(300)
 }
 
@@ -232,48 +231,6 @@ export const SCENARIOS = [
     },
   },
   {
-    name: "chat-history",
-    file: "chat-history.gif",
-    width: 340,
-    height: 420,
-    async run(page) {
-      let conversations = [...CONVERSATIONS]
-      await seed(page, { conversations })
-      await priorTurn(page)
-      const push = () => page.host({ type: "conversations", conversations, activeID: "c1", external: EXTERNAL })
-      page.react(async (m) => {
-        if (m.type === "renameConversation") conversations = conversations.map((c) => (c.id === m.id ? { ...c, title: m.title } : c))
-        else if (m.type === "deleteConversation") conversations = conversations.filter((c) => c.id !== m.id)
-        else return
-        await page.wait(140)
-        await push()
-      })
-      await page.startRecording()
-      await page.wait(300)
-      await page.click(".history-trigger")
-      await page.wait(700)
-      await page.hover(".history-item", 1)
-      await page.wait(450)
-      await page.click(".history-item:nth-child(2) .history-action:not(.danger)")
-      await page.wait(300)
-      await page.evaluate(`document.querySelector(".history-rename-input")?.select()`)
-      await page.type("Selection to chat (PR #655)", 38)
-      await page.wait(300)
-      await page.key("Enter")
-      await page.wait(700)
-      await page.hover(".history-item", 4)
-      await page.wait(400)
-      await page.click(".history-item:nth-child(5) .history-action.danger")
-      await page.wait(550)
-      await page.click(".history-item:nth-child(5) .history-action.danger")
-      await page.wait(500)
-      const list = await page.rect(".history-popover")
-      await page.move(list.x + list.w / 2, list.y + list.h + 40)
-      await page.wait(700)
-      return { frames: await page.stopRecording() }
-    },
-  },
-  {
     name: "usage-breakdown",
     file: "usage-breakdown.gif",
     width: 340,
@@ -308,27 +265,6 @@ export const SCENARIOS = [
       await page.move(composer.x + 60, composer.y + 10, 420)
       await page.wait(700)
       return { frames: await page.stopRecording() }
-    },
-  },
-  // No longer in the README, but the README published with 1.18.0 links to
-  // this file from the store listings, which load images from the repository.
-  // Remove the scenario and the file once a release has shipped a README
-  // without it.
-  {
-    name: "context-usage",
-    file: "context-usage.png",
-    width: 340,
-    height: 380,
-    async run(page) {
-      await seed(page)
-      await priorTurn(page)
-      await page.hover(".context-usage")
-      await page.wait(400)
-      await page.hideCursor()
-      const dock = await page.rect(".bottom-dock")
-      const ring = await page.rect(".context-usage")
-      const top = Math.max(0, ring.y - 64)
-      return page.screenshot({ x: 0, y: top, width: 340, height: dock.y + dock.h - top })
     },
   },
 ]

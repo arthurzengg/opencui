@@ -334,26 +334,11 @@ export type DirEntry = { name: string; path: string; kind: "file" | "folder" }
 export type CommandInfo = { name: string; description?: string; agent?: string; takesArguments: boolean; allowedWhileBusy?: boolean }
 
 /**
- * Status snapshot of the optional semantic index — Phase 6 of the
- * workspace-context plan. `disabled` is the default; flipping
- * `opencui.indexing.semantic.enabled` true plus configuring a real
- * embedding provider moves through `scanning` → `ready`.
- */
-export type IndexStatusInfo = {
-  state: "disabled" | "idle" | "scanning" | "ready" | "error"
-  chunks?: number
-  message?: string
-  updatedAt: number
-}
-
-/**
  * One agent task as the webview sees it. The host strips conversationID /
- * sessionID / messageID / parentTaskID before sending: the webview only
- * renders these.
+ * sessionID / messageID before sending: the webview only renders these.
  */
 export type AgentsTaskInfo = {
   id: string
-  kind: "main" | "subagent"
   /**
    * The parent's call that started a subagent, when the host knows it. The
    * trace finds the task's row by it (#796).
@@ -362,8 +347,8 @@ export type AgentsTaskInfo = {
   title: string
   /**
    * Only currently-active states reach the wire. The host filters out
-   * `completed` / `cancelled` in `summarizeAgentTasks` so the popover
-   * reflects "what's happening right now," not a per-chat history.
+   * `completed` / `cancelled` in `summarizeAgentTasks` so the tasks
+   * reflect "what's happening right now," not a per-chat history.
    * `error` is kept because it needs attention until cleared.
    */
   status: "running" | "waiting" | "error"
@@ -379,10 +364,7 @@ export type AgentsTaskInfo = {
   updatedAt: number
   /**
    * Subagent slug (`explore` / `librarian` / `oracle` / `hephaestus` /
-   * `prometheus` / …). Set only for subagent rows where omo's tool
-   * metadata surfaced it; main-agent rows leave this undefined because
-   * the StatusBar already displays the user's primary agent next to
-   * the model selector.
+   * `prometheus` / …). Set only where omo's tool metadata surfaced it.
    */
   subagent?: string
   /** Category slug like `deep`, `quick`, `ultrabrain` when the
@@ -407,10 +389,10 @@ export type SessionRetryInfo = {
 }
 
 /**
- * Snapshot of live main-agent + subagent activity for the currently-active
+ * Snapshot of live subagent activity for the currently-active
  * conversation, driven by the host-side AgentTaskStore. The trace reads the
- * subagent tasks for its agent rows: which one waits on the user, which
- * failed, which still runs after its call returned (#796).
+ * tasks for its agent rows: which one waits on the user, which failed,
+ * which still runs after its call returned (#796).
  */
 export type AgentsStatusInfo = {
   running: number
@@ -596,7 +578,6 @@ export type Outbound =
   /** `mentions` and `conversationMentions` are what the text's `@` tokens stand for, as a sent message holds them. */
   | { type: "setComposerText"; text: string; mention?: string; mentions?: string[]; conversationMentions?: ConversationMention[] }
   | { type: "appendComposerText"; text: string; mention?: string }
-  | { type: "indexStatus"; status: IndexStatusInfo }
   | { type: "agentsStatus"; status: AgentsStatusInfo }
   | { type: "fileSearchResult"; requestID: number; hits: FileSearchHit[] }
   | { type: "listDirResult"; requestID: number; entries: DirEntry[] }
@@ -669,5 +650,3 @@ export type Inbound =
   | { type: "clearPermissionRules" }
   | { type: "questionReply"; id: string; answers: string[][] }
   | { type: "questionReject"; id: string }
-  | { type: "startIndex" }
-  | { type: "stopIndex" }

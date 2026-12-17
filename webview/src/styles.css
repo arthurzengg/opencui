@@ -1633,44 +1633,6 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   font-variant-numeric: tabular-nums;
 }
 
-/* Semantic-index status pill — sits in the status bar / header area. */
-.index-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 6px;
-  font-size: 11px;
-  border-radius: var(--radius-sm);
-  background: var(--vscode-editorWidget-background);
-  border: 1px solid var(--vscode-editorWidget-border, transparent);
-}
-.index-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: var(--vscode-descriptionForeground);
-}
-.index-status.state-ready    .index-status-dot { background: var(--vscode-charts-green); }
-.index-status.state-scanning .index-status-dot { background: var(--vscode-charts-yellow); }
-.index-status.state-error    .index-status-dot { background: var(--vscode-charts-red); }
-.index-status-label { opacity: 0.8; }
-.index-status-meta  { opacity: 0.6; }
-.index-status-action {
-  background: transparent;
-  border: 1px solid var(--vscode-editorWidget-border, transparent);
-  color: inherit;
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.index-status-action:hover { background: var(--hover-bg-icon); }
-.index-status-wrap {
-  display: flex;
-  justify-content: flex-end;
-  padding: 2px 8px 0;
-}
-
 
 /* Provider retry opencode is waiting on, shown where the thinking dots were (#611). */
 .retry-status {

@@ -2,7 +2,7 @@ import { createContext } from "react"
 import type { AgentsTaskInfo } from "./protocol"
 import type { TurnState } from "./agent-row"
 
-const NO_TASKS: AgentsTaskInfo[] = []
+export const NO_TASKS: AgentsTaskInfo[] = []
 
 /**
  * The open session's live subagent tasks. A context, not a prop: a task

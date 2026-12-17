@@ -3,7 +3,6 @@ import {
   AGENT_TASKS_KEY,
   AgentTaskStore,
   classifyTerminal,
-  mainTaskID,
   subagentTaskID,
   subagentTaskIDByChildSession,
   type AgentTask,
@@ -40,11 +39,10 @@ class FakeMemento implements Memento {
 
 function fixedTask(overrides: Partial<AgentTask> = {}): AgentTask {
   return {
-    id: "main:conv:sess",
-    kind: "main",
+    id: "subagent:sess:c0",
     conversationID: "conv",
     sessionID: "sess",
-    title: "Main",
+    title: "Explore",
     status: "running",
     startedAt: 1000,
     updatedAt: 1000,
@@ -60,11 +58,11 @@ describe("AgentTaskStore", () => {
   })
 
   it("loads tasks from workspace state on construction", () => {
-    const seed = [fixedTask(), fixedTask({ id: "subagent:sess:c1", kind: "subagent", callID: "c1" })]
+    const seed = [fixedTask(), fixedTask({ id: "subagent:sess:c1", callID: "c1" })]
     memento.setSeed(AGENT_TASKS_KEY, seed)
     const store = new AgentTaskStore(memento)
     expect(store.list().map((t) => t.id)).toEqual([
-      "main:conv:sess",
+      "subagent:sess:c0",
       "subagent:sess:c1",
     ])
   })
@@ -72,14 +70,25 @@ describe("AgentTaskStore", () => {
   it("drops malformed entries while loading", () => {
     memento.setSeed(AGENT_TASKS_KEY, [
       fixedTask(),
-      { id: 5, kind: "main", status: "running" },
+      { id: 5, status: "running" },
       null,
       "garbage",
-      { ...fixedTask(), kind: "bogus" },
+      { ...fixedTask({ id: "bogus" }), status: "bogus" },
     ])
     const store = new AgentTaskStore(memento)
-    expect(store.list()).toHaveLength(1)
-    expect(store.list()[0]!.kind).toBe("main")
+    expect(store.list().map((t) => t.id)).toEqual(["subagent:sess:c0"])
+  })
+
+  // Up to 2.1.2 every prompt saved a row for the main agent, and every row
+  // said which kind it was.
+  it("drops the main agent's rows an earlier version saved", () => {
+    memento.setSeed(AGENT_TASKS_KEY, [
+      { ...fixedTask({ id: "main:conv:sess:turn-1", status: "error", error: "boom" }), kind: "main" },
+      { ...fixedTask({ id: "subagent:child:ses_x", status: "completed" }), kind: "subagent" },
+    ])
+    const store = new AgentTaskStore(memento)
+    expect(store.list().map((t) => t.id)).toEqual(["subagent:child:ses_x"])
+    expect(store.list()[0]).not.toHaveProperty("kind")
   })
 
   it("settles active rows to cancelled at construction — no turn survives the extension host", async () => {
@@ -99,7 +108,6 @@ describe("AgentTaskStore", () => {
     expect(store.get("m3")!.updatedAt).toBe(2000)
     expect(store.get("m4")!.status).toBe("error")
     expect(store.get("m4")!.error).toBe("boom")
-    expect(store.hasRunning()).toBe(false)
     // The settlement persists so an early host exit can't resurrect them.
     await new Promise((r) => setTimeout(r, 0))
     const persisted = memento.get<AgentTask[]>(AGENT_TASKS_KEY)!
@@ -135,10 +143,10 @@ describe("AgentTaskStore", () => {
     await store.upsert(fixedTask({ updatedAt: 1000 }))
     let fires = 0
     store.onDidChange(() => (fires += 1))
-    await store.update("main:conv:sess", { updatedAt: 2000 })
+    await store.update("subagent:sess:c0", { updatedAt: 2000 })
     await store.upsert(fixedTask({ updatedAt: 3000 }))
     expect(fires).toBe(0)
-    expect(store.get("main:conv:sess")!.updatedAt).toBe(1000)
+    expect(store.get("subagent:sess:c0")!.updatedAt).toBe(1000)
     const persisted = memento.get<AgentTask[]>(AGENT_TASKS_KEY)
     expect(persisted?.[0]?.updatedAt).toBe(1000)
   })
@@ -147,7 +155,7 @@ describe("AgentTaskStore", () => {
     const store = new AgentTaskStore(memento)
     await store.upsert(fixedTask({ startedAt: 1000, updatedAt: 1000 }))
     await store.upsert(fixedTask({ startedAt: 9999, updatedAt: 2000, status: "completed" }))
-    const task = store.get("main:conv:sess")!
+    const task = store.get("subagent:sess:c0")!
     expect(task.startedAt).toBe(1000)
     expect(task.status).toBe("completed")
     expect(task.updatedAt).toBe(2000)
@@ -156,29 +164,10 @@ describe("AgentTaskStore", () => {
   it("running → completed updates status and persists", async () => {
     const store = new AgentTaskStore(memento)
     await store.upsert(fixedTask())
-    await store.update("main:conv:sess", { status: "completed", updatedAt: 2000 })
-    expect(store.get("main:conv:sess")!.status).toBe("completed")
+    await store.update("subagent:sess:c0", { status: "completed", updatedAt: 2000 })
+    expect(store.get("subagent:sess:c0")!.status).toBe("completed")
     const persisted = memento.get<AgentTask[]>(AGENT_TASKS_KEY)
     expect(persisted?.[0]?.status).toBe("completed")
-  })
-
-  it("running → error keeps the task visible to active()", async () => {
-    const store = new AgentTaskStore(memento)
-    await store.upsert(fixedTask())
-    await store.update("main:conv:sess", { status: "error", error: "boom" })
-    const active = store.active()
-    expect(active).toHaveLength(1)
-    expect(active[0]!.error).toBe("boom")
-  })
-
-  it("active() excludes completed and cancelled tasks", async () => {
-    const store = new AgentTaskStore(memento)
-    await store.upsert(fixedTask({ id: "main:conv:s1", status: "running" }))
-    await store.upsert(fixedTask({ id: "main:conv:s2", status: "completed", sessionID: "s2" }))
-    await store.upsert(fixedTask({ id: "main:conv:s3", status: "cancelled", sessionID: "s3" }))
-    await store.upsert(fixedTask({ id: "main:conv:s4", status: "error", sessionID: "s4" }))
-    const ids = store.active().map((t) => t.id).sort()
-    expect(ids).toEqual(["main:conv:s1", "main:conv:s4"])
   })
 
   it("once terminal, upsert cannot resurrect to running", async () => {
@@ -188,7 +177,7 @@ describe("AgentTaskStore", () => {
     store.onDidChange(() => (fires += 1))
     await store.upsert(fixedTask({ status: "running", updatedAt: 3000 }))
     expect(fires).toBe(0)
-    expect(store.get("main:conv:sess")!.status).toBe("completed")
+    expect(store.get("subagent:sess:c0")!.status).toBe("completed")
   })
 
   it("once cancelled, update cannot flip to error (preserves user-initiated Stop)", async () => {
@@ -199,10 +188,10 @@ describe("AgentTaskStore", () => {
     await store.upsert(fixedTask({ status: "cancelled", updatedAt: 2000 }))
     let fires = 0
     store.onDidChange(() => (fires += 1))
-    await store.update("main:conv:sess", { status: "error", error: "rate limit", updatedAt: 3000 })
+    await store.update("subagent:sess:c0", { status: "error", error: "rate limit", updatedAt: 3000 })
     expect(fires).toBe(0)
-    expect(store.get("main:conv:sess")!.status).toBe("cancelled")
-    expect(store.get("main:conv:sess")!.error).toBeUndefined()
+    expect(store.get("subagent:sess:c0")!.status).toBe("cancelled")
+    expect(store.get("subagent:sess:c0")!.error).toBeUndefined()
   })
 
   it("rejects every other terminal→other-terminal status flip", async () => {
@@ -225,7 +214,6 @@ describe("AgentTaskStore", () => {
     await store.upsert(
       fixedTask({
         id: "sub",
-        kind: "subagent",
         status: "completed",
         startedAt: 1000,
         updatedAt: 2000,
@@ -252,60 +240,32 @@ describe("AgentTaskStore", () => {
 
   it("clearForConversation drops every task — live or historical — for that conversation only", async () => {
     const store = new AgentTaskStore(memento)
-    await store.upsert(fixedTask({ id: "main:c1:s1", conversationID: "c1", sessionID: "s1", status: "running" }))
+    await store.upsert(fixedTask({ id: "subagent:s1:c0", conversationID: "c1", sessionID: "s1", status: "running" }))
     await store.upsert(
       fixedTask({
         id: "subagent:c1:done",
         conversationID: "c1",
         sessionID: "s1",
-        kind: "subagent",
         callID: "x",
         status: "completed",
       }),
     )
-    await store.upsert(fixedTask({ id: "main:c2:s2", conversationID: "c2", sessionID: "s2", status: "running" }))
+    await store.upsert(fixedTask({ id: "subagent:s2:c0", conversationID: "c2", sessionID: "s2", status: "running" }))
     await store.clearForConversation("c1")
-    expect(store.list().map((t) => t.id)).toEqual(["main:c2:s2"])
-  })
-
-  it("clearCompleted drops completed/cancelled but keeps running/error", async () => {
-    const store = new AgentTaskStore(memento)
-    await store.upsert(fixedTask({ id: "a", status: "running" }))
-    await store.upsert(fixedTask({ id: "b", status: "completed" }))
-    await store.upsert(fixedTask({ id: "c", status: "cancelled" }))
-    await store.upsert(fixedTask({ id: "d", status: "error" }))
-    await store.clearCompleted()
-    expect(store.list().map((t) => t.id).sort()).toEqual(["a", "d"])
-  })
-
-  it("markSessionIdle completes only the MAIN task — subagents are owned by SubagentTracker", async () => {
-    const store = new AgentTaskStore(memento)
-    await store.upsert(fixedTask({ id: "main:c:s1", sessionID: "s1", status: "running" }))
-    await store.upsert(
-      fixedTask({ id: "subagent:s1:c1", kind: "subagent", sessionID: "s1", callID: "c1", status: "running" }),
-    )
-    await store.upsert(fixedTask({ id: "main:c:s2", sessionID: "s2", status: "running" }))
-    await store.markSessionIdle("s1", 5000)
-    expect(store.get("main:c:s1")!.status).toBe("completed")
-    // Subagents must NOT be auto-completed when the parent goes idle:
-    // omo's `run_in_background=true` subagents keep working long after
-    // the parent's last assistant message lands. The child session's
-    // own idle event (routed via SubagentTracker) settles them.
-    expect(store.get("subagent:s1:c1")!.status).toBe("running")
-    expect(store.get("main:c:s2")!.status).toBe("running")
+    expect(store.list().map((t) => t.id)).toEqual(["subagent:s2:c0"])
   })
 
   it("cancelSessionTasks settles every active task for the session (used by user-initiated abort)", async () => {
     const store = new AgentTaskStore(memento)
-    await store.upsert(fixedTask({ id: "main:c:s1", sessionID: "s1", status: "running" }))
+    await store.upsert(fixedTask({ id: "subagent:s1:c0", sessionID: "s1", status: "running" }))
     await store.upsert(
-      fixedTask({ id: "subagent:s1:c1", kind: "subagent", sessionID: "s1", callID: "c1", status: "running" }),
+      fixedTask({ id: "subagent:s1:c1", sessionID: "s1", callID: "c1", status: "running" }),
     )
-    await store.upsert(fixedTask({ id: "main:c:s2", sessionID: "s2", status: "running" }))
+    await store.upsert(fixedTask({ id: "subagent:s2:c0", sessionID: "s2", status: "running" }))
     await store.cancelSessionTasks("s1", 5000)
-    expect(store.get("main:c:s1")!.status).toBe("cancelled")
+    expect(store.get("subagent:s1:c0")!.status).toBe("cancelled")
     expect(store.get("subagent:s1:c1")!.status).toBe("cancelled")
-    expect(store.get("main:c:s2")!.status).toBe("running")
+    expect(store.get("subagent:s2:c0")!.status).toBe("running")
   })
 
   it("fires onDidChange exactly once per mutation", async () => {
@@ -313,7 +273,7 @@ describe("AgentTaskStore", () => {
     const snapshots: AgentTask[][] = []
     store.onDidChange((tasks) => snapshots.push(tasks))
     await store.upsert(fixedTask())
-    await store.update("main:conv:sess", { status: "completed", updatedAt: 2000 })
+    await store.update("subagent:sess:c0", { status: "completed", updatedAt: 2000 })
     expect(snapshots).toHaveLength(2)
     expect(snapshots[0]!.length).toBe(1)
     expect(snapshots[1]!.length).toBe(1)
@@ -321,30 +281,8 @@ describe("AgentTaskStore", () => {
   })
 
   it("exposes stable id helpers", () => {
-    expect(mainTaskID("c", "s", "turn-1")).toBe("main:c:s:turn-1")
     expect(subagentTaskID("s", "call-1")).toBe("subagent:s:call-1")
     expect(subagentTaskIDByChildSession("ses_child_1")).toBe("subagent:child:ses_child_1")
-  })
-
-  it("main tasks are keyed per turn: a follow-up message creates a new row, prior row stays completed", async () => {
-    // Simulates two sequential user prompts in the same conversation /
-    // session. Each turn gets its own main task ID (ChatView mints a
-    // fresh turnID at recordMainTaskStart) so the popover shows BOTH
-    // rows — the prior one as completed history, the new one as live.
-    const store = new AgentTaskStore(memento)
-    const turn1 = mainTaskID("c", "s", "turn-1")
-    const turn2 = mainTaskID("c", "s", "turn-2")
-    await store.upsert(
-      fixedTask({ id: turn1, conversationID: "c", sessionID: "s", status: "running", startedAt: 1000, updatedAt: 1000 }),
-    )
-    await store.markSessionIdle("s", 2000)
-    expect(store.get(turn1)!.status).toBe("completed")
-    await store.upsert(
-      fixedTask({ id: turn2, conversationID: "c", sessionID: "s", status: "running", startedAt: 3000, updatedAt: 3000 }),
-    )
-    expect(store.get(turn1)!.status).toBe("completed")
-    expect(store.get(turn2)!.status).toBe("running")
-    expect(store.list().map((t) => t.id)).toEqual([turn1, turn2])
   })
 
   it("getByChildSession looks up a subagent by its child opencode sessionID", async () => {
@@ -352,7 +290,6 @@ describe("AgentTaskStore", () => {
     await store.upsert(
       fixedTask({
         id: subagentTaskIDByChildSession("ses_child_42"),
-        kind: "subagent",
         sessionID: "ses_parent",
         callID: "c1",
         childSessionID: "ses_child_42",
@@ -365,11 +302,9 @@ describe("AgentTaskStore", () => {
 
   it("activeSubagentsForSession scopes by parent session and active status", async () => {
     const store = new AgentTaskStore(memento)
-    await store.upsert(fixedTask({ id: "main:c:s1", kind: "main", sessionID: "s1" }))
     await store.upsert(
       fixedTask({
         id: "subagent:child:a",
-        kind: "subagent",
         sessionID: "s1",
         childSessionID: "a",
         status: "running",
@@ -378,7 +313,6 @@ describe("AgentTaskStore", () => {
     await store.upsert(
       fixedTask({
         id: "subagent:child:b",
-        kind: "subagent",
         sessionID: "s1",
         childSessionID: "b",
         status: "completed",
@@ -387,7 +321,6 @@ describe("AgentTaskStore", () => {
     await store.upsert(
       fixedTask({
         id: "subagent:child:c",
-        kind: "subagent",
         sessionID: "s2",
         childSessionID: "c",
         status: "running",
@@ -403,7 +336,6 @@ describe("AgentTaskStore", () => {
     const seed: AgentTask = {
       ...fixedTask({
         id: "subagent:child:ses_x",
-        kind: "subagent",
         callID: "c1",
         sessionID: "ses_parent",
       }),
@@ -423,17 +355,6 @@ describe("AgentTaskStore", () => {
     expect(got.category).toBe("deep")
     expect(got.model).toEqual({ providerID: "github-copilot", modelID: "claude-opus-4.5" })
     expect(got.runInBackground).toBe(true)
-  })
-
-  it("hasActive / hasRunning distinguish running vs error", async () => {
-    const store = new AgentTaskStore(memento)
-    expect(store.hasActive()).toBe(false)
-    expect(store.hasRunning()).toBe(false)
-    await store.upsert(fixedTask({ id: "a", status: "error" }))
-    expect(store.hasActive()).toBe(true)
-    expect(store.hasRunning()).toBe(false)
-    await store.upsert(fixedTask({ id: "b", status: "running" }))
-    expect(store.hasRunning()).toBe(true)
   })
 })
 
@@ -470,10 +391,10 @@ describe("AgentTaskStore.clearErrored", () => {
     memento = new FakeMemento()
   })
 
-  it("removes only the conversation's errored rows, any kind", async () => {
+  it("removes only the conversation's errored rows", async () => {
     const store = new AgentTaskStore(memento)
     await store.upsert(fixedTask({ id: "m1", status: "error", error: "boom" }))
-    await store.upsert(fixedTask({ id: "s1", kind: "subagent", status: "error", error: "boom" }))
+    await store.upsert(fixedTask({ id: "s1", status: "error", error: "boom" }))
     await store.upsert(fixedTask({ id: "m2", status: "running" }))
     await store.upsert(fixedTask({ id: "m3", status: "completed" }))
     await store.upsert(fixedTask({ id: "other", conversationID: "conv2", status: "error", error: "x" }))

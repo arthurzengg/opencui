@@ -12,8 +12,7 @@ const MAX_SYMBOLS_PER_FILE = 50
  * and the user's mentions to capture an outline of structure (function /
  * class / type names + line ranges). Symbol bodies are intentionally NOT
  * included — Phase 3's symbol pass is a navigation hint, not full
- * substitution for the file. Phase 6's semantic index can layer richer
- * symbol-aware retrieval on top.
+ * substitution for the file.
  */
 export async function collectSymbols(
   workspace: WorkspaceRoot,

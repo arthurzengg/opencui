@@ -17,7 +17,6 @@ import type {
   DirEntry,
   EditorContextRef,
   FileSearchHit,
-  IndexStatusInfo,
   ModelCatalogInfo,
   Outbound,
   QuestionInfo,
@@ -104,7 +103,6 @@ export type ChatState = {
   /** Workspace-level, not per conversation: survives `reset` and `clear` (#619). */
   permissionRules: PermissionRuleInfo[]
   pendingQuestion?: { id: string; questions: QuestionInfo[] }
-  indexStatus?: IndexStatusInfo
   agentsStatus?: AgentsStatusInfo
   /**
    * One-shot signal to set the live composer's text (host `/undo` restoring the
@@ -521,8 +519,6 @@ export function reducer(state: ChatState, action: Action): ChatState {
       return state.pendingQuestion?.id === action.id
         ? { ...state, pendingQuestion: undefined }
         : state
-    case "indexStatus":
-      return { ...state, indexStatus: action.status }
     case "agentsStatus":
       return { ...state, agentsStatus: action.status }
     case "messageRemoved": {
@@ -726,12 +722,6 @@ export function useChatState() {
     rejectQuestion(id: string) {
       vscode.post({ type: "questionReject", id })
       dispatch({ type: "clearQuestion", id })
-    },
-    startIndex() {
-      vscode.post({ type: "startIndex" })
-    },
-    stopIndex() {
-      vscode.post({ type: "stopIndex" })
     },
     openLink(url: string) {
       vscode.post({ type: "openExternal", url })

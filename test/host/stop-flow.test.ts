@@ -60,7 +60,6 @@ type ChatViewInternals = {
   turnActive: boolean
   view: unknown
   subagentTracker?: unknown
-  subagentDispatch: { recordMainTaskStart: (text: string) => Promise<void> }
   onMessage: (msg: Inbound) => Promise<void>
 }
 
@@ -77,7 +76,7 @@ function makeChatView(server: MockOpencodeServer, taskStore?: ReturnType<typeof 
     workspaceState: fakeMemento(),
     subscriptions: [],
   } as never
-  const chat = new ChatView(context, servers, prefs, {} as never, {} as never, taskStore as never)
+  const chat = new ChatView(context, servers, prefs, {} as never, taskStore as never)
   const posts: Outbound[] = []
   internals(chat).view = {
     webview: { postMessage: (m: Outbound) => (posts.push(m), Promise.resolve(true)) },
@@ -158,28 +157,16 @@ describe("Stop flow (webview abort → ChatView → opencode HTTP)", () => {
     expect(server.aborts).toContain("ses_main")
   })
 
-  it("settles the turn's Main task row to cancelled and cancels the session's store rows", async () => {
+  it("cancels the session's store rows", async () => {
     const taskStore = fakeTaskStore()
     const { chat } = makeChatView(server, taskStore)
     internals(chat).sessionID = "ses_main"
     internals(chat).turnActive = true
 
-    // A turn is in flight: the Agents popover has a running Main row.
-    await internals(chat).subagentDispatch.recordMainTaskStart("long prompt")
-    expect(taskStore.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "main", status: "running" }),
-    )
-    const mainID = (taskStore.upsert.mock.calls[0]![0] as { id: string }).id
-
     await stop(chat)
 
-    // The Main row must settle as cancelled (not error, not left running) …
-    expect(taskStore.update).toHaveBeenCalledWith(
-      mainID,
-      expect.objectContaining({ status: "cancelled" }),
-    )
-    // … and without a tracker attached, the store sweep is the fallback that
-    // settles subagent rows so the popover cannot show ghosts after Stop.
+    // Without a tracker attached, the store sweep is the fallback that
+    // settles subagent rows so none reads as running after Stop.
     expect(taskStore.cancelSessionTasks).toHaveBeenCalledWith("ses_main")
   })
 

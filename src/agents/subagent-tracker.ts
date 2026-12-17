@@ -175,7 +175,6 @@ export class SubagentTracker {
     if (update.status === "running" || update.status === "pending") {
       const next: AgentTask = {
         id: dispatch.taskID,
-        kind: "subagent",
         conversationID,
         sessionID: parentSessionID,
         messageID,
@@ -400,7 +399,6 @@ export class SubagentTracker {
     }
     await this.store.upsert({
       id: taskID,
-      kind: "subagent",
       conversationID,
       sessionID: parentSessionID,
       childSessionID: info.id,
@@ -424,15 +422,14 @@ export class SubagentTracker {
   }
 
   /**
-   * Find a `registerChildSession`-created placeholder task (kind=subagent,
-   * has childSessionID, no callID, still active) belonging to `parentSessionID`.
+   * Find a `registerChildSession`-created placeholder task (has
+   * childSessionID, no callID, still active) belonging to `parentSessionID`.
    * Used by `handleToolUpdate` to merge with a discovery placeholder rather
    * than creating a duplicate callID-keyed row.
    */
   private findOrphanChildSessionID(parentSessionID: string): string | undefined {
     const candidates = this.store.list().filter(
       (t) =>
-        t.kind === "subagent" &&
         t.sessionID === parentSessionID &&
         !!t.childSessionID &&
         !t.callID &&
@@ -454,13 +451,12 @@ export class SubagentTracker {
   async reconcile(backend: Backend, parentSessionID: string): Promise<void> {
     const conversationID = this.getConversationID()
     // Snapshot synchronously at attach time: rows a new turn creates AFTER
-    // this point (fresh Main row, fresh dispatches) are never candidates,
+    // this point (fresh dispatches) are never candidates,
     // so the late-resolving status fetch below can't wrongly settle them.
     const candidates = this.store
       .list()
       .filter(
         (t) =>
-          (t.kind === "subagent" || t.kind === "main") &&
           t.conversationID === conversationID &&
           t.sessionID === parentSessionID &&
           (t.status === "running" || t.status === "waiting"),
@@ -476,22 +472,10 @@ export class SubagentTracker {
     }
     const now = Date.now()
     for (const task of candidates) {
-      if (task.kind === "main") {
-        // A stale Main row only settles via its own session.idle — which a
-        // reload mid-turn may have swallowed. If the parent is idle (or
-        // forgotten), settle it here; if it's still busy, the live turn's
-        // session.idle will do it.
-        const parentStatus = statuses[parentSessionID]
-        if (!parentStatus || parentStatus.type === "idle") {
-          await this.store.update(task.id, { status: "completed", updatedAt: now })
-          log(`[subagent-tracker] reconcile ${task.id} main row, parent idle/absent → completed`)
-        }
-        continue
-      }
       if (!task.childSessionID) {
         // callID-keyed row from before the reload/switch. The in-memory
-        // dispatch map that could ever update it is gone, and markSessionIdle
-        // is main-only — nothing can settle it later. Close it out now.
+        // dispatch map that could ever update it is gone — nothing can
+        // settle it later. Close it out now.
         await this.store.update(task.id, { status: "completed", updatedAt: now })
         log(`[subagent-tracker] reconcile ${task.id} callID-keyed orphan → completed`)
         continue
@@ -540,10 +524,8 @@ export class SubagentTracker {
    *   - Forget the corresponding callIDs in `dispatches` so a fresh
    *     dispatch with a reused callID can register cleanly.
    *   - Delegate the actual status mutation to
-   *     `AgentTaskStore.cancelSessionTasks`, which handles both the
-   *     subagent rows we just cleaned up AND any main row for the
-   *     session (`recordMainTaskFinish` in `abortCurrent` usually
-   *     beats us here, but doing it again is idempotent).
+   *     `AgentTaskStore.cancelSessionTasks`, which settles the rows we
+   *     just cleaned up.
    *
    * Returns the list of child sessionIDs that were active at the
    * moment of teardown. `ChatView.abortCurrent` seeds its session-tree

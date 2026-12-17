@@ -9,8 +9,6 @@ export type AgentTaskStatus =
   | "error"
   | "cancelled"
 
-export type AgentTaskKind = "main" | "subagent"
-
 /**
  * Subset of opencode/omo metadata we mirror onto a task record so the
  * agent rows can show *what kind* of subagent is running and on
@@ -23,21 +21,19 @@ export type AgentTaskModel = {
   modelID: string
 }
 
+/** One subagent the open session started. The main agent has no row. */
 export type AgentTask = {
   id: string
-  kind: AgentTaskKind
   conversationID: string
   /**
-   * For a `main` task: the parent opencode sessionID.
-   * For a `subagent` task: the parent sessionID (kept so we can scope by
-   *   conversation). The subagent's *own* sessionID lives in
-   *   `childSessionID` and is populated as soon as omo's tool metadata
-   *   surfaces it (one or two SSE frames after the tool dispatch).
+   * The parent sessionID (kept so we can scope by conversation). The
+   * subagent's *own* sessionID lives in `childSessionID` and is populated
+   * as soon as omo's tool metadata surfaces it (one or two SSE frames after
+   * the tool dispatch).
    */
   sessionID: string
   messageID?: string
   callID?: string
-  parentTaskID?: string
   /**
    * The opencode sessionID of the subagent's own session. Populated from
    * `update.metadata.sessionId` (omo writes both `sessionId` and `taskId`
@@ -48,9 +44,8 @@ export type AgentTask = {
   childSessionID?: string
   /**
    * omo's internal BackgroundManager task id. Distinct from the
-   * opencode sessionID. We keep it so the QuickPick / popover can
-   * show it for debugging and so future "cancel background task"
-   * actions have a handle.
+   * opencode sessionID. Kept so a future "cancel background task"
+   * action has a handle.
    */
   backgroundTaskID?: string
   /** Subagent slug like `explore`, `librarian`, `oracle`, `hephaestus`. */
@@ -70,8 +65,8 @@ export type AgentTask = {
 
 /**
  * `running` and `waiting` are the statuses that mean opencode is still
- * doing work for this task. Consulted by `markSessionIdle` / abort paths
- * to decide which tasks to settle on session close.
+ * doing work for this task. Consulted by the abort paths to decide which
+ * tasks to settle.
  */
 export type ActiveStatus = "running" | "waiting"
 export const ACTIVE_STATUSES: ReadonlyArray<AgentTaskStatus> = ["running", "waiting"]
@@ -88,17 +83,6 @@ export const ATTENTION_STATUSES: ReadonlyArray<AgentTaskStatus> = ["running", "w
 
 export function isAttentionStatus(status: AgentTaskStatus): status is AttentionStatus {
   return ATTENTION_STATUSES.includes(status)
-}
-
-/**
- * One main task per user turn. `turnID` is minted by ChatView at prompt
- * submit time so a second message in the same conversation gets its own
- * row instead of trying to resurrect the previous (terminal) one. The
- * terminal-guard in `upsert` blocks revival by design, so we sidestep it
- * by issuing a fresh identity.
- */
-export function mainTaskID(conversationID: string, sessionID: string, turnID: string): string {
-  return `main:${conversationID}:${sessionID}:${turnID}`
 }
 
 /**
@@ -161,7 +145,7 @@ export type Memento = Pick<vscode.Memento, "get" | "update">
 
 /**
  * Workspace-scoped persistence + change broadcast for live agent-task state.
- * The status bar and submenu subscribe to `onDidChange`; the chat view writes
+ * The chat view subscribes to `onDidChange` and the subagent tracker writes
  * through `upsert` / `update`. The store does not assume any chat-view
  * internals — it just persists and broadcasts.
  *
@@ -207,27 +191,13 @@ export class AgentTaskStore {
     return [...this.tasks]
   }
 
-  active(): AgentTask[] {
-    return this.tasks.filter((task) => ATTENTION_STATUSES.includes(task.status))
-  }
-
-  hasActive(): boolean {
-    return this.tasks.some((task) => ATTENTION_STATUSES.includes(task.status))
-  }
-
-  hasRunning(): boolean {
-    return this.tasks.some((task) => task.status === "running")
-  }
-
   get(id: string): AgentTask | undefined {
     return this.tasks.find((task) => task.id === id)
   }
 
   /** Look up a subagent by its child opencode sessionID, if known. */
   getByChildSession(childSessionID: string): AgentTask | undefined {
-    return this.tasks.find(
-      (task) => task.kind === "subagent" && task.childSessionID === childSessionID,
-    )
+    return this.tasks.find((task) => task.childSessionID === childSessionID)
   }
 
   /**
@@ -239,10 +209,7 @@ export class AgentTaskStore {
    */
   activeSubagentsForSession(parentSessionID: string): AgentTask[] {
     return this.tasks.filter(
-      (task) =>
-        task.kind === "subagent" &&
-        task.sessionID === parentSessionID &&
-        ACTIVE_STATUSES.includes(task.status),
+      (task) => task.sessionID === parentSessionID && ACTIVE_STATUSES.includes(task.status),
     )
   }
 
@@ -291,16 +258,6 @@ export class AgentTaskStore {
     await this.persistAndEmit()
   }
 
-  /** Drop completed/cancelled tasks. Errors are preserved until cleared explicitly. */
-  async clearCompleted(): Promise<void> {
-    const next = this.tasks.filter(
-      (task) => task.status !== "completed" && task.status !== "cancelled",
-    )
-    if (next.length === this.tasks.length) return
-    this.tasks = next
-    await this.persistAndEmit()
-  }
-
   async clear(id: string): Promise<void> {
     if (!this.tasks.some((t) => t.id === id)) return
     this.tasks = this.tasks.filter((t) => t.id !== id)
@@ -321,9 +278,9 @@ export class AgentTaskStore {
   }
 
   /**
-   * Drop a conversation's errored rows. The popover keeps a failed task
-   * visible (see ATTENTION_STATUSES) only "until the user starts the next
-   * turn" — this is that clearing half, called from recordMainTaskStart.
+   * Drop a conversation's errored rows. A failed task stays on the wire
+   * (see ATTENTION_STATUSES) only "until the user starts the next turn" —
+   * this is that clearing half, called when a turn starts.
    * Removal rather than a status transition: `error` is terminal, so the
    * terminal-state guard (correctly) refuses to rewrite it, and without
    * removal the red row haunts the conversation forever.
@@ -338,32 +295,12 @@ export class AgentTaskStore {
   }
 
   /**
-   * Mark every still-running/waiting *main* task for a session as completed.
-   * Subagent tasks are NOT touched: their lifecycle is owned by the child
-   * session's own SSE events (via SubagentTracker) — completing them here
-   * would race against a background subagent that's still working after
-   * the parent's LLM is done. Stale subagent rows are cleaned up by
-   * `SubagentTracker.reconcile` on the next attach, by user-initiated
-   * abort (which propagates to children), or by conversation switch.
-   */
-  async markSessionIdle(sessionID: string, now: number = Date.now()): Promise<void> {
-    let changed = false
-    this.tasks = this.tasks.map((task) => {
-      if (task.sessionID !== sessionID) return task
-      if (task.kind !== "main") return task
-      if (!ACTIVE_STATUSES.includes(task.status)) return task
-      changed = true
-      return { ...task, status: "completed", updatedAt: now }
-    })
-    if (!changed) return
-    await this.persistAndEmit()
-  }
-
-  /**
    * Force every still-active task for a session to settle — used for
    * user-initiated abort, which opencode propagates to child sessions
-   * too. Unlike `markSessionIdle`, this DOES include subagents because
-   * the user explicitly cancelled the entire turn.
+   * too. Nothing else settles a session's rows as a whole: a subagent's
+   * lifecycle is owned by its child session's own SSE events (via
+   * SubagentTracker), and the parent going idle would race a background
+   * subagent that is still working.
    */
   async cancelSessionTasks(sessionID: string, now: number = Date.now()): Promise<void> {
     let changed = false
@@ -406,14 +343,12 @@ function sameTask(a: AgentTask, b: AgentTask): boolean {
     a.error === b.error &&
     a.messageID === b.messageID &&
     a.callID === b.callID &&
-    a.parentTaskID === b.parentTaskID &&
     a.childSessionID === b.childSessionID &&
     a.backgroundTaskID === b.backgroundTaskID &&
     a.subagent === b.subagent &&
     a.category === b.category &&
     a.runInBackground === b.runInBackground &&
     sameModel(a.model, b.model) &&
-    a.kind === b.kind &&
     a.conversationID === b.conversationID &&
     a.sessionID === b.sessionID &&
     a.startedAt === b.startedAt
@@ -431,19 +366,19 @@ function sanitize(raw: unknown): AgentTask[] {
   const out: AgentTask[] = []
   for (const item of raw) {
     if (!isPlainObject(item)) continue
+    // Up to 2.1.2 every prompt also saved a row for the main agent.
+    if (item.kind === "main") continue
     const id = typeof item.id === "string" ? item.id : undefined
-    const kind = item.kind === "main" || item.kind === "subagent" ? item.kind : undefined
     const status = isStatus(item.status) ? item.status : undefined
     const conversationID = typeof item.conversationID === "string" ? item.conversationID : undefined
     const sessionID = typeof item.sessionID === "string" ? item.sessionID : undefined
     const title = typeof item.title === "string" ? item.title : undefined
     const startedAt = typeof item.startedAt === "number" ? item.startedAt : undefined
     const updatedAt = typeof item.updatedAt === "number" ? item.updatedAt : undefined
-    if (!id || !kind || !status || !conversationID || !sessionID || !title) continue
+    if (!id || !status || !conversationID || !sessionID || !title) continue
     if (startedAt === undefined || updatedAt === undefined) continue
     out.push({
       id,
-      kind,
       conversationID,
       sessionID,
       title,
@@ -452,7 +387,6 @@ function sanitize(raw: unknown): AgentTask[] {
       updatedAt,
       messageID: typeof item.messageID === "string" ? item.messageID : undefined,
       callID: typeof item.callID === "string" ? item.callID : undefined,
-      parentTaskID: typeof item.parentTaskID === "string" ? item.parentTaskID : undefined,
       childSessionID: typeof item.childSessionID === "string" ? item.childSessionID : undefined,
       backgroundTaskID: typeof item.backgroundTaskID === "string" ? item.backgroundTaskID : undefined,
       subagent: typeof item.subagent === "string" ? item.subagent : undefined,
