@@ -2963,6 +2963,40 @@ describe("ChatView harness: a prompt the server refuses (#831)", () => {
     expect(replies().map((m) => m.error)).toEqual(["The request was refused by the scratch provider."])
   })
 
+  // Retry on a failed turn is an edit that changes nothing (#850). A prompt
+  // refused outright left no user message on the server to take back; a
+  // reply the provider refused left one.
+  const promptID = () => harness.posted.flatMap((m) => (m.type === "userMessage" ? [m.id] : []))[0]!
+  const transcript = () => savedConversations()[0]!.messages.map((m) => [m.role, m.error])
+
+  it("sends a refused prompt again when asked, and drops the failed reply", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hello" })
+    play(refused.v1.agent)
+    await until(() => idles() > 0)
+    await harness.chatView.flushPersist()
+    expect(transcript()).toHaveLength(2)
+
+    await harness.send({ type: "editMessage", id: promptID(), text: "say hello" })
+    expect(server.reverts).toEqual([])
+    expect(server.prompts).toHaveLength(2)
+    await harness.chatView.flushPersist()
+    expect(transcript()).toEqual([["user", undefined]])
+  })
+
+  it("takes back the turn the provider failed before sending its prompt again", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hello" })
+    play(refused.v1.provider)
+    await until(() => harness.posted.some((m) => m.type === "assistantDone") && idles() > 0)
+
+    await harness.send({ type: "editMessage", id: promptID(), text: "say hello" })
+    expect(server.reverts).toHaveLength(1)
+    expect(server.prompts).toHaveLength(2)
+    await harness.chatView.flushPersist()
+    expect(transcript()).toEqual([["user", undefined]])
+  })
+
   // A 2.x server closes the reply with its error first.
   it("leaves a reply that already carries its error as it is", async () => {
     await harness.send({ type: "mounted" })

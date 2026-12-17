@@ -2,13 +2,17 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react"
+import App from "../../webview/src/App"
 import { MessageView } from "../../webview/src/components/MessageView"
 import { waitText } from "../../webview/src/components/TurnStatus"
 import type { Message } from "../../webview/src/hooks/useChatState"
+import { vscode } from "../../webview/src/vscode"
+import { post } from "./host-messages"
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 const pending = { id: "a1", role: "assistant", blocks: [], pending: true } as unknown as Message
@@ -136,6 +140,32 @@ describe("a turn that ended short of done (#850)", () => {
     rerender(<MessageView message={stopped} processOpen={false} processOnly={false} onRetry={onRetry} />)
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     expect(onRetry).toHaveBeenCalledWith("a1")
+  })
+
+  it("offers Retry on a failed reply too, and not while a turn runs", () => {
+    const failed = { id: "a2", role: "assistant", blocks: [], error: "Provider is overloaded" } as unknown as Message
+    const onRetry = vi.fn()
+    const { rerender } = render(<MessageView message={failed} processOpen={false} processOnly={false} busy onRetry={onRetry} />)
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+    rerender(<MessageView message={failed} processOpen={false} processOnly={false} onRetry={onRetry} />)
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(onRetry).toHaveBeenCalledWith("a2")
+  })
+
+  it("sends a failed turn's prompt again as it was, files and all", async () => {
+    const posted = vi.spyOn(vscode, "post")
+    render(<App />)
+    await post(
+      { type: "userMessage", id: "u1", text: "Why does @src/chat/stream.ts retry?", mentions: ["src/chat/stream.ts"] },
+      { type: "assistantStart", id: "a1" },
+      { type: "assistantError", id: "a1", message: "Provider is overloaded" },
+      { type: "assistantDone", id: "a1" },
+      { type: "sessionIdle" },
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(posted.mock.calls.map(([msg]) => msg).filter((msg) => msg.type === "editMessage")).toEqual([
+      expect.objectContaining({ type: "editMessage", id: "u1", text: "Why does @src/chat/stream.ts retry?", mentions: ["src/chat/stream.ts"] }),
+    ])
   })
 
   it("puts what the turn cost at the end of the line's own row", () => {

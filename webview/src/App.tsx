@@ -160,10 +160,11 @@ export default function App() {
     if (openReviewChangeTimer.current) clearTimeout(openReviewChangeTimer.current)
   }, [])
 
-  // Retry a stopped assistant response: walk back to the user message that
-  // preceded it and re-run the edit flow with the same text / mentions /
-  // attachments. The host's editMessage handler does session.revert + send,
-  // so the partial assistant response is discarded and the LLM starts over.
+  // Retry a reply that was stopped or that failed: walk back to the user
+  // message that preceded it and re-run the edit flow with the same text /
+  // mentions / attachments. The host's editMessage handler does
+  // session.revert + send, so what there was of the reply is discarded and
+  // the turn starts over.
   const handleRetry = (assistantID: string) => {
     const idx = state.messages.findIndex((m) => m.id === assistantID)
     if (idx <= 0) return

@@ -146,11 +146,13 @@ function MessageViewComponent({
         // reads as finished and working at once.
         const usage = !busy && !processOnly ? (turnUsage ?? message.usage) : undefined
         const chip = usage ? <UsageChip usage={usage} /> : null
+        // Nothing can be sent again while a turn runs or is being stopped.
+        const again = onRetry && !busy ? () => onRetry(message.id) : undefined
         // Stopped outranks an error: a message can carry both, and an
         // `error: "Aborted"` saved by an old version is a stop too.
         const stopped = message.stopped || /^aborted$/i.test((message.error ?? "").trim())
-        if (stopped) return <EndLine kind="stopped" onRetry={onRetry && !busy ? () => onRetry(message.id) : undefined} side={chip} />
-        if (message.error) return <EndLine kind="failed" detail={message.error} side={chip} />
+        if (stopped) return <EndLine kind="stopped" onRetry={again} side={chip} />
+        if (message.error) return <EndLine kind="failed" detail={message.error} onRetry={again} side={chip} />
         return chip
       })()}
     </div>
