@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import type { SessionRetryInfo } from "../protocol"
 
 /** Whole seconds until `next`, re-evaluated once a second while mounted. */
@@ -93,6 +93,51 @@ export function RetryLine({ retry, onOpenLink }: { retry: SessionRetryInfo; onOp
           <span className="codicon codicon-link-external" aria-hidden="true" />
         </a>
       )}
+    </div>
+  )
+}
+
+/**
+ * How a turn that did not finish ended: the user stopped it, or it failed.
+ * One line under what was written: the word, the way on beside it, and what
+ * the turn cost at the far end. A stop is the user's own act and stays
+ * quiet; a failure carries the error colour on its word alone, so the
+ * message under it reads as text at any length.
+ */
+export function EndLine({
+  kind,
+  detail,
+  onRetry,
+  side,
+}: {
+  kind: "stopped" | "failed"
+  detail?: string
+  onRetry?: () => void
+  side?: ReactNode
+}) {
+  return (
+    <div className={`turn-status is-${kind}`}>
+      <div className="turn-status-row">
+        <span className="turn-status-glyph">
+          {kind === "stopped" ? (
+            // The Stop button's own square.
+            <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+              <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" fill="currentColor" />
+            </svg>
+          ) : (
+            <span className="codicon codicon-error" aria-hidden="true" />
+          )}
+        </span>
+        <span className="turn-status-label">{kind === "stopped" ? "Stopped" : "Failed"}</span>
+        {onRetry && (
+          <button type="button" className="turn-status-action" onClick={onRetry} title="Send the same prompt again">
+            <span className="codicon codicon-refresh" aria-hidden="true" />
+            Retry
+          </button>
+        )}
+        {side && <span className="turn-status-side">{side}</span>}
+      </div>
+      {detail && <div className="turn-status-detail">{detail}</div>}
     </div>
   )
 }

@@ -124,6 +124,27 @@ describe("a provider retry being waited out (#611, #850)", () => {
   })
 })
 
+describe("a turn that ended short of done (#850)", () => {
+  const stopped = { id: "a1", role: "assistant", blocks: [{ type: "text", text: "It clears the moment the session shows" }], stopped: true } as unknown as Message
+  const usage = { cost: 0.021, tokens: { input: 8200, output: 120, reasoning: 40 } }
+
+  it("offers Retry on a stopped reply once the chat is idle, for that reply", () => {
+    const onRetry = vi.fn()
+    const { rerender } = render(<MessageView message={stopped} processOpen={false} processOnly={false} busy onRetry={onRetry} />)
+    // Still stopping: the server has not confirmed, and nothing can be resent yet.
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+    rerender(<MessageView message={stopped} processOpen={false} processOnly={false} onRetry={onRetry} />)
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(onRetry).toHaveBeenCalledWith("a1")
+  })
+
+  it("puts what the turn cost at the end of the line's own row", () => {
+    const { container } = render(<MessageView message={stopped} processOpen={false} processOnly={false} turnUsage={usage} />)
+    expect(container.querySelectorAll(".msg-usage")).toHaveLength(1)
+    expect(container.querySelector(".turn-status-row .turn-status-side .msg-usage")).not.toBeNull()
+  })
+})
+
 describe("the status line's box (#850)", () => {
   it("is the thinking line's, so a wait beginning or ending moves nothing", () => {
     const margin = (text: string) => text.match(/margin:\s*([^;]+);/)?.[1]

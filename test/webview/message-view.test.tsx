@@ -871,7 +871,7 @@ describe("MessageView edit preserves mentions + attachments", () => {
     })
   })
 
-  it("renders a neutral grey Stopped badge for stopped assistant messages", () => {
+  it("renders a quiet Stopped line for a stopped reply", () => {
     const message: Message = {
       id: "a-stop",
       role: "assistant",
@@ -881,16 +881,15 @@ describe("MessageView edit preserves mentions + attachments", () => {
     const { container } = render(
       <MessageView message={message} processOpen={false} processOnly={false} />,
     )
-    const badge = container.querySelector(".msg-stopped")
-    expect(badge).not.toBeNull()
-    expect(badge!.textContent).toBe("Stopped")
-    // Should NOT render the red .msg-error block.
-    expect(container.querySelector(".msg-error")).toBeNull()
+    const line = container.querySelector(".turn-status.is-stopped")
+    expect(line).not.toBeNull()
+    expect(line!.textContent).toBe("Stopped")
+    expect(container.querySelector(".turn-status.is-failed")).toBeNull()
   })
 
   it("stopped overrides error: shows only Stopped when both fields are set", () => {
-    // Race-state message: it has both the new stopped flag AND an old "Aborted"
-    // error string. Should render exactly one Stopped badge, no red block.
+    // Race-state message: it has both the stopped flag and an "Aborted"
+    // error string. One Stopped line, and no failure.
     const message: Message = {
       id: "a-both",
       role: "assistant",
@@ -901,13 +900,13 @@ describe("MessageView edit preserves mentions + attachments", () => {
     const { container } = render(
       <MessageView message={message} processOpen={false} processOnly={false} />,
     )
-    expect(container.querySelectorAll(".msg-stopped")).toHaveLength(1)
-    expect(container.querySelector(".msg-error")).toBeNull()
+    expect(container.querySelectorAll(".turn-status")).toHaveLength(1)
+    expect(container.querySelector(".turn-status")!.classList.contains("is-stopped")).toBe(true)
   })
 
   it("legacy: error='Aborted' (without stopped flag) renders as Stopped", () => {
     // Persisted message from before the abort fix shipped: only carries the
-    // old red `error: "Aborted"` string. Treat it as Stopped.
+    // `error: "Aborted"` string. Treat it as Stopped.
     const message: Message = {
       id: "a-legacy",
       role: "assistant",
@@ -917,11 +916,11 @@ describe("MessageView edit preserves mentions + attachments", () => {
     const { container } = render(
       <MessageView message={message} processOpen={false} processOnly={false} />,
     )
-    expect(container.querySelector(".msg-stopped")).not.toBeNull()
-    expect(container.querySelector(".msg-error")).toBeNull()
+    expect(container.querySelector(".turn-status.is-stopped")).not.toBeNull()
+    expect(container.querySelector(".turn-status.is-failed")).toBeNull()
   })
 
-  it("real errors (not Aborted) still render in the red error block", () => {
+  it("a real error (not Aborted) is a Failed line with the message in full under it", () => {
     const message: Message = {
       id: "a-err",
       role: "assistant",
@@ -931,10 +930,11 @@ describe("MessageView edit preserves mentions + attachments", () => {
     const { container } = render(
       <MessageView message={message} processOpen={false} processOnly={false} />,
     )
-    expect(container.querySelector(".msg-stopped")).toBeNull()
-    const err = container.querySelector(".msg-error")
-    expect(err).not.toBeNull()
-    expect(err!.textContent).toBe("Network connection lost")
+    expect(container.querySelector(".turn-status.is-stopped")).toBeNull()
+    const line = container.querySelector(".turn-status.is-failed")
+    expect(line).not.toBeNull()
+    expect(line!.querySelector(".turn-status-label")!.textContent).toBe("Failed")
+    expect(line!.querySelector(".turn-status-detail")!.textContent).toBe("Network connection lost")
   })
 
   it("renders an attachment label as a chip in the read-only bubble too", () => {

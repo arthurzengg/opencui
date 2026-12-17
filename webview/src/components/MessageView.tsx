@@ -1,5 +1,5 @@
 import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
-import { RetryLine } from "./TurnStatus"
+import { EndLine, RetryLine } from "./TurnStatus"
 import { useSweepPhase } from "../hooks/useLivePhase"
 import type { Block, Message } from "../hooks/useChatState"
 import type { Attachment, ConversationMention, ConversationSummary, DirEntry, FileSearchHit, SessionRetryInfo } from "../protocol"
@@ -141,44 +141,18 @@ function MessageViewComponent({
       <TurnScope message={message}>{renderMessageBlocks(message, processOpen, processOnly, onReviewFile, !retry)}</TurnScope>
       {retry && message.pending && <RetryLine retry={retry} onOpenLink={onOpenLink} />}
       {(() => {
-        // Stopped state overrides error: a message can carry both
-        //   1) the new `stopped: true` flag (set by my reducer fix), OR
-        //   2) an `error: "Aborted"` string persisted from older sessions
-        //      that ran before the abort fix shipped.
-        // In either case render ONE neutral grey "Stopped" badge, not the red
-        // error block. Real failures (network, etc.) still render in red.
+        // The chip waits for the whole chat to settle and never shows on an
+        // intermediate step: a step's usage beside a panel still at work
+        // reads as finished and working at once.
+        const usage = !busy && !processOnly ? (turnUsage ?? message.usage) : undefined
+        const chip = usage ? <UsageChip usage={usage} /> : null
+        // Stopped outranks an error: a message can carry both, and an
+        // `error: "Aborted"` saved by an old version is a stop too.
         const stopped = message.stopped || /^aborted$/i.test((message.error ?? "").trim())
-        if (stopped) {
-          return (
-            <div className="msg-stopped">
-              <span>Stopped</span>
-              {onRetry && !busy && (
-                <button
-                  type="button"
-                  className="msg-retry"
-                  onClick={() => onRetry(message.id)}
-                  title="Resend the same prompt"
-                >
-                  Retry
-                </button>
-              )}
-            </div>
-          )
-        }
-        if (message.error) return <div className="msg-error">{message.error}</div>
-        return null
+        if (stopped) return <EndLine kind="stopped" onRetry={onRetry && !busy ? () => onRetry(message.id) : undefined} side={chip} />
+        if (message.error) return <EndLine kind="failed" detail={message.error} side={chip} />
+        return chip
       })()}
-      {/*
-        Show the per-message usage chip only when (a) the chat is idle
-        overall (`busy === false`) AND (b) this isn't an intermediate
-        sub-task panel (`processOnly === false`). Hephaestus-style agents
-        emit multi-step turns where every finished sub-task carries its own
-        usage; rendering them mid-flight makes "done" artefacts sit next to
-        the still-running ProcessPanel and the chat looks both finished and
-        working at the same time. Once the conversation settles, the chips
-        all appear at once for review.
-      */}
-      {!busy && !processOnly && (turnUsage ?? message.usage) && <UsageChip usage={(turnUsage ?? message.usage)!} />}
     </div>
   )
 }
