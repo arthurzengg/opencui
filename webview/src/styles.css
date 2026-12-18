@@ -1053,9 +1053,16 @@ button:focus-visible {
   /* Firefox: thin transparent scrollbar that brightens on hover. */
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
-  transition: scrollbar-color 0.18s ease;
+  /* No transition: .messages:hover changes an inherited property, and
+     animating it would recalc style for every turn and code block per frame. */
+  transition: none;
 }
 .messages:hover {
+  scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
+}
+/* Pin the descendants' inherited value so hovering .messages only changes the
+   transcript's own bar instead of invalidating every turn and code block. */
+.messages > * {
   scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
 }
 
