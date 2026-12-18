@@ -512,20 +512,30 @@ button:focus-visible {
 /* Same fade-in-on-hover scrollbar as .mention-popover — a permanently
    visible thumb reads as chrome, not content. Every scroller on a glass
    surface shares it: left to the webview's default, one draws an opaque track
-   in the editor colour down the glass (#807). Chromium gets the thumb through
-   ::-webkit-scrollbar below: scrollbar-color is inherited, so changing it on
-   :hover forces every descendant to recalc style. */
-.model-picker-list::-webkit-scrollbar,
-.history-list::-webkit-scrollbar,
-.question::-webkit-scrollbar,
-.review-files::-webkit-scrollbar {
+   in the editor colour down the glass (#807). */
+.model-picker-list,
+.history-list,
+.question,
+.review-files {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.18s ease;
+}
+.model-picker-list:hover,
+.model-picker-list:focus-within,
+.history-list:hover,
+.history-list:focus-within,
+.question:hover,
+.question:focus-within,
+.review-files:hover,
+.review-files:focus-within {
+  scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
+}
+.model-picker-list::-webkit-scrollbar {
   width: 8px;
   background: transparent;
 }
-.model-picker-list::-webkit-scrollbar-thumb,
-.history-list::-webkit-scrollbar-thumb,
-.question::-webkit-scrollbar-thumb,
-.review-files::-webkit-scrollbar-thumb {
+.model-picker-list::-webkit-scrollbar-thumb {
   background: transparent;
   border: 2px solid transparent;
   border-radius: 5px;
@@ -533,36 +543,8 @@ button:focus-visible {
   transition: background-color 0.18s ease;
 }
 .model-picker-list:hover::-webkit-scrollbar-thumb,
-.model-picker-list:focus-within::-webkit-scrollbar-thumb,
-.history-list:hover::-webkit-scrollbar-thumb,
-.history-list:focus-within::-webkit-scrollbar-thumb,
-.question:hover::-webkit-scrollbar-thumb,
-.question:focus-within::-webkit-scrollbar-thumb,
-.review-files:hover::-webkit-scrollbar-thumb,
-.review-files:focus-within::-webkit-scrollbar-thumb {
+.model-picker-list:focus-within::-webkit-scrollbar-thumb {
   background-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb));
-}
-/* Firefox fallback: the standard scrollbar properties on engines without
-   ::-webkit-scrollbar. Kept out of Chromium so a hover never mutates an
-   inherited property across the subtree. */
-@supports not selector(::-webkit-scrollbar) {
-  .model-picker-list,
-  .history-list,
-  .question,
-  .review-files {
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-  }
-  .model-picker-list:hover,
-  .model-picker-list:focus-within,
-  .history-list:hover,
-  .history-list:focus-within,
-  .question:hover,
-  .question:focus-within,
-  .review-files:hover,
-  .review-files:focus-within {
-    scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
-  }
 }
 .model-picker-section {
   padding: var(--space-3) var(--space-3) 3px;
@@ -1068,19 +1050,20 @@ button:focus-visible {
   /* Bottom: the dock's measured height plus the blur ramp above it, so the
      last line scrolls clear of the glass instead of dissolving under it. */
   padding: var(--messages-pad-top) 12px calc(4px + var(--bottom-dock-fade) + var(--bottom-dock-height, 0px));
-  /* No scrollbar-color here: it is inherited, so changing it on :hover would
-     recalc style for the whole transcript — every row and code block — on each
-     hover animation frame. Chromium uses the pseudo-element rules below. */
+  /* Firefox: thin transparent scrollbar that brightens on hover. */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  /* No transition: .messages:hover changes an inherited property, and
+     animating it would recalc style for every turn and code block per frame. */
+  transition: none;
 }
-/* Firefox fallback: thin transparent scrollbar that brightens on hover. */
-@supports not selector(::-webkit-scrollbar) {
-  .messages {
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-  }
-  .messages:hover {
-    scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
-  }
+.messages:hover {
+  scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
+}
+/* Pin the descendants' inherited value so hovering .messages only changes the
+   transcript's own bar instead of invalidating every turn and code block. */
+.messages > * {
+  scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
 }
 
 /* Per-turn container: each user message + its following assistant messages
@@ -1283,14 +1266,13 @@ button:focus-visible {
 /* Chromium / WebKit: keep the in-bubble scrollbar invisible until hover /
    focus / active scroll — same pattern as .messages and the textarea, so
    short messages stay free of visual clutter. */
-@supports not selector(::-webkit-scrollbar) {
-  .msg.role-user .user-text {
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-  }
-  .msg.role-user .user-text:hover {
-    scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
-  }
+.msg.role-user .user-text {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.18s ease;
+}
+.msg.role-user .user-text:hover {
+  scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
 }
 .msg.role-user .user-text::-webkit-scrollbar {
   width: 8px;
@@ -2627,7 +2609,8 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
 .question {
   max-height: 60vh;
   overflow-y: auto;
-  transition: border-color 0.12s ease;
+  /* The cards' shared `transition` would otherwise replace the scrollbar's. */
+  transition: border-color 0.12s ease, scrollbar-color 0.18s ease;
 }
 .question-body { display: flex; flex-direction: column; gap: 14px; margin-bottom: 10px; }
 .question-item { display: flex; flex-direction: column; gap: 6px; }
@@ -3285,16 +3268,14 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   z-index: var(--z-base);
   box-sizing: border-box;
   display: block;
+  /* Firefox: thin scrollbar that brightens on hover, matching .messages. */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.18s ease;
 }
-@supports not selector(::-webkit-scrollbar) {
-  .promptbox textarea {
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-  }
-  .promptbox textarea:hover,
-  .promptbox textarea:focus {
-    scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
-  }
+.promptbox textarea:hover,
+.promptbox textarea:focus {
+  scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
 }
 /* Chromium / WebKit: same pattern as .messages — thumb invisible at rest,
    appears on hover / focus / active scroll. */
@@ -3892,16 +3873,13 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   border-radius: var(--radius);
   box-shadow: var(--shadow-popover);
   z-index: var(--z-popover);
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.18s ease;
 }
-@supports not selector(::-webkit-scrollbar) {
-  .mention-popover {
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-  }
-  .mention-popover:hover,
-  .mention-popover:focus-within {
-    scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
-  }
+.mention-popover:hover,
+.mention-popover:focus-within {
+  scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
 }
 .mention-popover::-webkit-scrollbar {
   width: 8px;
