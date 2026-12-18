@@ -3,6 +3,7 @@ import type { ChatMessage, ConversationSummary, ReviewHunkState } from "../proto
 import {
   ACTIVE_CONVERSATION_KEY,
   CONVERSATIONS_KEY,
+  CONVERSATION_INDEX_KEY,
   ConversationFileStore,
   MESSAGES_PER_CHUNK,
   attachmentStorageIDs,
@@ -42,6 +43,13 @@ function isLegacyConversation(entry: PersistedEntry): entry is SavedConversation
   return Array.isArray((entry as SavedConversation).messages)
 }
 
+/** Normalize a stored message without copying one that is already settled. */
+function viewMessage(message: ChatMessage): ChatMessage {
+  const normalized = normalizeConversationMentions(message)
+  if (normalized === message && !message.pending) return message
+  return { ...normalized, pending: false }
+}
+
 /**
  * Workspace-state-backed list of saved conversations. Owns the
  * conversation array, the active-conversation-id pointer, and the
@@ -65,20 +73,26 @@ export class ConversationManager {
   /** Metadata snapshot last written to workspaceState (file-backed mode). */
   private persistedMetadataJSON?: string
   private loadedMessages = new Set<string>()
+  private failedLoads = new Set<string>()
   private messageCounts = new Map<string, number>()
   private persistedMessages = new Map<string, ChatMessage[]>()
   private persistedChunks = new Map<string, number>()
   private removedChunks = new Map<string, number>()
+  private legacyConversationsToClear = false
+  private persistTail: Promise<void> = Promise.resolve()
 
   constructor(private context: vscode.ExtensionContext) {
     const base = context.storageUri ?? context.globalStorageUri
     this.files = base ? new ConversationFileStore(base) : undefined
-    const stored = context.workspaceState.get<PersistedEntry[]>(CONVERSATIONS_KEY)
+    const storedIndex = context.workspaceState.get<PersistedEntry[]>(CONVERSATION_INDEX_KEY)
+    const legacyStored = context.workspaceState.get<PersistedEntry[]>(CONVERSATIONS_KEY)
+    const stored = storedIndex ?? legacyStored
+    this.legacyConversationsToClear = legacyStored !== undefined
     this.activeID = context.workspaceState.get<string>(ACTIVE_CONVERSATION_KEY) ?? ""
     this.persistedActiveID = this.activeID
 
     if (!this.files) {
-      const legacy = stored as SavedConversation[] | undefined
+      const legacy = legacyStored as SavedConversation[] | undefined
       this.conversations = legacy ?? []
       this.persistedConversations = legacy
     } else {
@@ -94,7 +108,7 @@ export class ConversationManager {
         return { ...entry, messages: [] } as SavedConversation
       })
       this.persistedMetadataJSON =
-        sawLegacy || !stored
+        sawLegacy || storedIndex === undefined
           ? undefined
           : JSON.stringify(
               this.conversations.map((c) =>
@@ -116,18 +130,27 @@ export class ConversationManager {
    * migrated to chunk files on the next persist.
    */
   async load(): Promise<void> {
-    if (!this.files) return
+    const files = this.files
+    if (!files) return
+    const ids = this.conversations.map((c) => c.id)
     await Promise.all(
-      this.conversations.map(async (conversation) => {
-        if (this.loadedMessages.has(conversation.id)) return
-        const count = this.messageCounts.get(conversation.id) ?? 0
-        const messages = await this.files!.readMessages(conversation.id, count)
-        if (!messages) return
-        conversation.messages = messages
-        this.loadedMessages.add(conversation.id)
-        this.persistedMessages.set(conversation.id, messages)
-        this.persistedChunks.set(conversation.id, this.files!.chunkCount(count))
-        this.messageCounts.set(conversation.id, messages.length)
+      ids.map(async (id) => {
+        if (this.loadedMessages.has(id)) return
+        const count = this.messageCounts.get(id) ?? 0
+        const loaded = await files.readMessages(id, count)
+        if (!loaded) {
+          this.failedLoads.add(id)
+          return
+        }
+        const current = this.conversations.find((c) => c.id === id)
+        if (!current || this.loadedMessages.has(id)) return
+        const messages = loaded.map(viewMessage)
+        current.messages = messages
+        this.loadedMessages.add(id)
+        this.failedLoads.delete(id)
+        this.persistedMessages.set(id, messages)
+        this.persistedChunks.set(id, files.chunkCount(messages.length))
+        this.messageCounts.set(id, messages.length)
       }),
     )
   }
@@ -249,7 +272,7 @@ export class ConversationManager {
     const c = this.active()
     return {
       sessionID: c.sessionID,
-      messages: c.messages.map((m) => normalizeConversationMentions({ ...m, pending: false })),
+      messages: c.messages.map(viewMessage),
       reviewHunks: c.reviewHunks ?? {},
     }
   }
@@ -274,6 +297,7 @@ export class ConversationManager {
         Math.ceil((this.messageCounts.get(id) ?? 0) / MESSAGES_PER_CHUNK)
       this.removedChunks.set(id, chunks)
       this.loadedMessages.delete(id)
+      this.failedLoads.delete(id)
       this.messageCounts.delete(id)
       this.persistedMessages.delete(id)
       this.persistedChunks.delete(id)
@@ -301,8 +325,7 @@ export class ConversationManager {
   updateActive(fn: (c: SavedConversation) => SavedConversation): void {
     const previous = this.active()
     const next = fn(previous)
-    if (this.files && next.messages !== previous.messages) {
-      this.loadedMessages.add(next.id)
+    if (this.files && next.messages !== previous.messages && this.loadedMessages.has(next.id)) {
       this.messageCounts.set(next.id, next.messages.length)
     }
     this.conversations = [next, ...this.conversations.filter((c) => c.id !== next.id)]
@@ -313,7 +336,6 @@ export class ConversationManager {
    * called from many sites in ChatView.
    */
   saveActiveSnapshot(snapshot: ActiveSnapshot): void {
-    const activeID = this.activeID
     this.updateActive((c) => ({
       ...c,
       sessionID: snapshot.sessionID,
@@ -321,10 +343,6 @@ export class ConversationManager {
       reviewHunks: snapshot.reviewHunks,
       updatedAt: Date.now(),
     }))
-    if (this.files) {
-      this.loadedMessages.add(activeID)
-      this.messageCounts.set(activeID, snapshot.messages.length)
-    }
   }
 
   /**
@@ -349,51 +367,50 @@ export class ConversationManager {
    * marker moves only after the write resolved, so a rejected write is
    * retried by the next persist (#599).
    */
-  async persist(): Promise<void> {
+  persist(): Promise<void> {
+    const run = this.persistTail.then(() => this.persistNow())
+    this.persistTail = run.catch(() => {})
+    return run
+  }
+
+  private async persistNow(): Promise<void> {
     if (!this.files) {
       await this.persistInWorkspaceState()
       return
     }
+    const files = this.files
+    const writes: Promise<void>[] = []
+    const plans: Array<{ id: string; messages: ChatMessage[]; chunks: number; stale: number[] }> = []
     for (const conversation of this.conversations) {
       if (!this.loadedMessages.has(conversation.id)) continue
       const messages = conversation.messages
+      const chunks = files.chunkCount(messages.length)
       const previous = this.persistedMessages.get(conversation.id)
-      if (previous === messages) {
-        this.messageCounts.set(conversation.id, messages.length)
-        continue
-      }
-      const chunks = this.files.chunkCount(messages.length)
       const previousChunks =
-        this.persistedChunks.get(conversation.id) ??
-        (previous ? this.files.chunkCount(previous.length) : 0)
-      const previousLength = previous?.length ?? 0
-      const writes: Promise<void>[] = []
-      for (let index = 0; index < chunks; index++) {
-        const start = index * MESSAGES_PER_CHUNK
-        const end = Math.min(start + MESSAGES_PER_CHUNK, messages.length)
-        const previousEnd = Math.min(start + MESSAGES_PER_CHUNK, previousLength)
-        let same = previous !== undefined && end === previousEnd
-        if (same) {
-          for (let i = start; i < end; i++) {
-            if (previous![i] !== messages[i]) {
-              same = false
-              break
+        this.persistedChunks.get(conversation.id) ?? (previous ? files.chunkCount(previous.length) : 0)
+      if (previous !== messages) {
+        const previousLength = previous?.length ?? 0
+        for (let index = 0; index < chunks; index++) {
+          const start = index * MESSAGES_PER_CHUNK
+          const end = Math.min(start + MESSAGES_PER_CHUNK, messages.length)
+          const previousEnd = Math.min(start + MESSAGES_PER_CHUNK, previousLength)
+          let same = previous !== undefined && end === previousEnd
+          if (same) {
+            for (let i = start; i < end; i++) {
+              if (previous![i] !== messages[i]) {
+                same = false
+                break
+              }
             }
           }
+          if (!same) writes.push(files.writeChunk(conversation.id, index, messages.slice(start, end)))
         }
-        if (!same) writes.push(this.files.writeChunk(conversation.id, index, messages.slice(start, end)))
       }
-      for (let index = chunks; index < previousChunks; index++) {
-        writes.push(this.files.deleteChunk(conversation.id, index))
-      }
-      if (writes.length) await Promise.all(writes)
-      this.persistedMessages.set(conversation.id, messages)
-      this.persistedChunks.set(conversation.id, chunks)
-      this.messageCounts.set(conversation.id, messages.length)
+      const stale: number[] = []
+      for (let index = chunks; index < previousChunks; index++) stale.push(index)
+      plans.push({ id: conversation.id, messages, chunks, stale })
     }
-
-    for (const [id, chunks] of this.removedChunks) await this.files.deleteChunks(id, chunks)
-    this.removedChunks.clear()
+    if (writes.length) await Promise.all(writes)
 
     const metadata = this.conversations.map((c) =>
       toStoredConversation(
@@ -403,7 +420,7 @@ export class ConversationManager {
     )
     const metadataJSON = JSON.stringify(metadata)
     if (metadataJSON !== this.persistedMetadataJSON) {
-      await this.context.workspaceState.update(CONVERSATIONS_KEY, metadata)
+      await this.context.workspaceState.update(CONVERSATION_INDEX_KEY, metadata)
       this.persistedMetadataJSON = metadataJSON
     }
     const activeID = this.activeID
@@ -411,6 +428,21 @@ export class ConversationManager {
       await this.context.workspaceState.update(ACTIVE_CONVERSATION_KEY, activeID)
       this.persistedActiveID = activeID
     }
+    if (this.legacyConversationsToClear) {
+      await this.context.workspaceState.update(CONVERSATIONS_KEY, undefined)
+      this.legacyConversationsToClear = false
+    }
+
+    // Delete stale chunks only after the new metadata is durable: if the
+    // metadata write fails, the old count still names chunks that exist.
+    for (const plan of plans) {
+      for (const index of plan.stale) await files.deleteChunk(plan.id, index)
+      this.persistedMessages.set(plan.id, plan.messages)
+      this.persistedChunks.set(plan.id, plan.chunks)
+      this.messageCounts.set(plan.id, plan.messages.length)
+    }
+    for (const [id, chunks] of this.removedChunks) await files.deleteChunks(id, chunks)
+    this.removedChunks.clear()
   }
 
   private async persistInWorkspaceState(): Promise<void> {

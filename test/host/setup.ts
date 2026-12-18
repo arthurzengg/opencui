@@ -150,6 +150,15 @@ vi.mock("vscode", () => {
         writeFile: vi.fn(async (uri: Uri, content: Uint8Array) => {
           fsFiles.set(uri.toString(), content)
         }),
+        rename: vi.fn(async (source: Uri, target: Uri, options?: { overwrite?: boolean }) => {
+          const bytes = fsFiles.get(source.toString())
+          if (!bytes) throw new Error(`missing source ${source.toString()}`)
+          if (fsFiles.has(target.toString()) && options?.overwrite === false) {
+            throw new Error(`target exists ${target.toString()}`)
+          }
+          fsFiles.set(target.toString(), bytes)
+          fsFiles.delete(source.toString())
+        }),
         createDirectory: vi.fn(async () => {}),
         delete: vi.fn(async (uri: Uri) => {
           fsFiles.delete(uri.toString())

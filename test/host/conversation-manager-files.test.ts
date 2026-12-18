@@ -4,6 +4,7 @@ import { ConversationManager } from "../../src/chat/conversation-manager"
 import {
   ACTIVE_CONVERSATION_KEY,
   CONVERSATIONS_KEY,
+  CONVERSATION_INDEX_KEY,
   MESSAGES_PER_CHUNK,
   type SavedConversation,
   type StoredConversation,
@@ -64,10 +65,11 @@ describe("ConversationManager file-backed transcripts", () => {
     manager.saveActiveSnapshot(snap(messages))
     await manager.flushPersist()
 
-    const stored = seed.get(CONVERSATIONS_KEY) as StoredConversation[]
+    const stored = seed.get(CONVERSATION_INDEX_KEY) as StoredConversation[]
     const meta = stored.find((c) => c.id === id)!
     expect(meta.messageCount).toBe(messages.length)
     expect("messages" in meta).toBe(false)
+    expect(seed.has(CONVERSATIONS_KEY)).toBe(false)
     expect(readChunk(storage, id, 0)).toEqual(messages.slice(0, MESSAGES_PER_CHUNK))
     expect(readChunk(storage, id, 1)).toEqual(messages.slice(MESSAGES_PER_CHUNK))
     expect(workspaceState.update).toHaveBeenCalled()
@@ -126,7 +128,7 @@ describe("ConversationManager file-backed transcripts", () => {
     expect(String(chunkWrites[0]![0])).toContain(`/conversations/${id}/40.json`)
     expect(chunkWrites[0]![1].byteLength).toBeLessThan(historyBytes / 10)
 
-    const metadataWrites = workspaceState.update.mock.calls.filter((c) => c[0] === CONVERSATIONS_KEY)
+    const metadataWrites = workspaceState.update.mock.calls.filter((c) => c[0] === CONVERSATION_INDEX_KEY)
     expect(metadataWrites).toHaveLength(1)
     const metadata = JSON.stringify(metadataWrites[0]![1])
     expect(metadata).not.toContain("streamed")
@@ -153,9 +155,10 @@ describe("ConversationManager file-backed transcripts", () => {
     expect(manager.loadActiveSnapshot().messages).toHaveLength(2)
 
     await manager.flushPersist()
-    const stored = seed.get(CONVERSATIONS_KEY) as StoredConversation[]
+    const stored = seed.get(CONVERSATION_INDEX_KEY) as StoredConversation[]
     expect(stored[0]!.messageCount).toBe(2)
     expect("messages" in stored[0]!).toBe(false)
+    expect(seed.has(CONVERSATIONS_KEY)).toBe(false)
     expect(readChunk(storage, "conv_legacy", 0)).toHaveLength(2)
 
     const reloaded = new ConversationManager(context)
@@ -176,5 +179,167 @@ describe("ConversationManager file-backed transcripts", () => {
     manager.remove(id)
     await manager.flushPersist()
     expect(fsFiles.has(`file://${storage}/conversations/${id}/0.json`)).toBe(false)
+  })
+
+  it("does not overwrite a conversation whose chunk failed to load", async () => {
+    const storage = "/test-conv-files/failed-load"
+    clearStorage(storage)
+    const { context, seed } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    const messages = Array.from({ length: MESSAGES_PER_CHUNK + 4 }, (_, i) => message(`m${i}`))
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+    const chunk1 = `file://${storage}/conversations/${id}/1.json`
+    fsFiles.set(chunk1, new TextEncoder().encode("{broken"))
+
+    const reloaded = new ConversationManager(context)
+    await reloaded.load()
+    expect(reloaded.loadActiveSnapshot().messages).toEqual([])
+    reloaded.saveActiveSnapshot(snap([message("new")]))
+    await reloaded.flushPersist()
+
+    expect(readChunk(storage, id, 0)).toEqual(messages.slice(0, MESSAGES_PER_CHUNK))
+    expect(new TextDecoder().decode(fsFiles.get(chunk1))).toBe("{broken")
+    const meta = (seed.get(CONVERSATION_INDEX_KEY) as StoredConversation[]).find((c) => c.id === id)!
+    expect(meta.messageCount).toBe(messages.length)
+  })
+
+  it("writes chunks atomically and leaves the old chunk intact if a write fails", async () => {
+    const storage = "/test-conv-files/atomic"
+    clearStorage(storage)
+    const { context } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    const messages = [message("m1", "before")]
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+    const before = readChunk(storage, id, 0)!
+
+    const changed = [message("m1", "after")]
+    manager.saveActiveSnapshot(snap(changed))
+    vi.mocked(vscode.workspace.fs.rename).mockRejectedValueOnce(new Error("rename failed"))
+    await expect(manager.flushPersist()).rejects.toThrow("rename failed")
+    expect(readChunk(storage, id, 0)).toEqual(before)
+    expect(fsFiles.has(`file://${storage}/conversations/${id}/0.json.tmp`)).toBe(false)
+
+    await manager.flushPersist()
+    expect(readChunk(storage, id, 0)).toEqual(changed)
+  })
+
+  it("does not rewrite every chunk on the first save after loading", async () => {
+    const storage = "/test-conv-files/first-save"
+    clearStorage(storage)
+    const { context } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const messages = Array.from({ length: MESSAGES_PER_CHUNK * 2 + 2 }, (_, i) => message(`m${i}`))
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+
+    const reloaded = new ConversationManager(context)
+    await reloaded.load()
+    vi.mocked(vscode.workspace.fs.writeFile).mockClear()
+    reloaded.saveActiveSnapshot(reloaded.loadActiveSnapshot())
+    await reloaded.flushPersist()
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled()
+  })
+
+  it("keeps a chunk whose loader is replaced while the read is pending", async () => {
+    const storage = "/test-conv-files/load-race"
+    clearStorage(storage)
+    const { context } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    const messages = Array.from({ length: MESSAGES_PER_CHUNK + 2 }, (_, i) => message(`m${i}`))
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+
+    const read = vi.mocked(vscode.workspace.fs.readFile)
+    const original = read.getMockImplementation()!
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    read.mockImplementationOnce(async (uri) => {
+      await gate
+      return original(uri)
+    })
+    const reloaded = new ConversationManager(context)
+    const loading = reloaded.load()
+    reloaded.trackSpend(id, 1.12)
+    release()
+    await loading
+    reloaded.dispose()
+    expect(reloaded.loadActiveSnapshot().messages.map((m) => m.id)).toEqual(messages.map((m) => m.id))
+  })
+
+  it("keeps surplus chunks when metadata fails, then deletes them after retry", async () => {
+    const storage = "/test-conv-files/delete-order"
+    clearStorage(storage)
+    const { context, seed, workspaceState } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    const messages = Array.from({ length: MESSAGES_PER_CHUNK * 2 + 8 }, (_, i) => message(`m${i}`))
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+    const chunk1 = `file://${storage}/conversations/${id}/1.json`
+    const chunk2 = `file://${storage}/conversations/${id}/2.json`
+
+    const changed = messages.slice(0, 10)
+    manager.saveActiveSnapshot(snap(changed))
+    workspaceState.update.mockRejectedValueOnce(new Error("metadata failed"))
+    await expect(manager.flushPersist()).rejects.toThrow("metadata failed")
+    expect(fsFiles.has(chunk1)).toBe(true)
+    expect(fsFiles.has(chunk2)).toBe(true)
+    expect(
+      (seed.get(CONVERSATION_INDEX_KEY) as StoredConversation[]).find((c) => c.id === id)!.messageCount,
+    ).toBe(messages.length)
+
+    await manager.flushPersist()
+    expect(fsFiles.has(chunk1)).toBe(false)
+    expect(fsFiles.has(chunk2)).toBe(false)
+    expect(readChunk(storage, id, 0)).toEqual(changed)
+    expect(
+      (seed.get(CONVERSATION_INDEX_KEY) as StoredConversation[]).find((c) => c.id === id)!.messageCount,
+    ).toBe(10)
+  })
+
+  it("serializes overlapping persists so an older write cannot land last", async () => {
+    const storage = "/test-conv-files/persist-queue"
+    clearStorage(storage)
+    const { context } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    const messages = [message("m0"), message("m1")]
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+
+    const write = vi.mocked(vscode.workspace.fs.writeFile)
+    const original = write.getMockImplementation()!
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    write.mockClear()
+    write.mockImplementationOnce(async (uri, content) => {
+      await gate
+      return original(uri, content)
+    })
+
+    const older = messages.slice()
+    older[1] = message("m1", "older")
+    manager.saveActiveSnapshot(snap(older))
+    const first = manager.flushPersist()
+    await Promise.resolve()
+    expect(write).toHaveBeenCalledTimes(1)
+    const newer = older.concat(message("m2"))
+    manager.saveActiveSnapshot(snap(newer))
+    const second = manager.flushPersist()
+    await Promise.resolve()
+    expect(write).toHaveBeenCalledTimes(1)
+    release()
+    await Promise.all([first, second])
+
+    expect(readChunk(storage, id, 0)!.map((m) => m.id)).toEqual(["m0", "m1", "m2"])
   })
 })

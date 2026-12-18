@@ -2,7 +2,9 @@ import * as vscode from "vscode"
 import type { ChatMessage, ConversationMention, ConversationSummary, ReviewHunkState } from "../protocol"
 import type { Spend } from "./session-cost"
 
+/** Legacy/full conversations key; file-backed metadata uses its own key so a downgrade doesn't crash. */
 export const CONVERSATIONS_KEY = "opencui.conversations"
+export const CONVERSATION_INDEX_KEY = "opencui.conversationIndex"
 export const ACTIVE_CONVERSATION_KEY = "opencui.activeConversation"
 export const MIGRATED_TO_WORKSPACE_KEY = "opencui.migratedToWorkspaceState"
 
@@ -84,15 +86,18 @@ export class ConversationFileStore {
         Array.from({ length: chunks }, async (_, index) => {
           const uri = this.chunkUri(id, index)!
           const bytes = await vscode.workspace.fs.readFile(uri)
-          return JSON.parse(decoder.decode(bytes)) as unknown
+          const result = JSON.parse(decoder.decode(bytes)) as unknown
+          const expected =
+            index === chunks - 1 ? count - index * MESSAGES_PER_CHUNK : MESSAGES_PER_CHUNK
+          if (!Array.isArray(result) || result.length !== expected) {
+            throw new Error("conversation chunk does not match its metadata")
+          }
+          return result as ChatMessage[]
         }),
       )
       const messages: ChatMessage[] = []
-      for (const result of results) {
-        if (!Array.isArray(result)) return undefined
-        messages.push(...(result as ChatMessage[]))
-      }
-      return messages.slice(0, count)
+      for (const result of results) messages.push(...result)
+      return messages
     } catch {
       return undefined
     }
@@ -107,7 +112,18 @@ export class ConversationFileStore {
       this.ensuredDirs.add(id)
     }
     const payload = JSON.stringify(messages.map(stripAttachmentDataFromMessage))
-    await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(payload))
+    const temp = vscode.Uri.joinPath(dir, `${index}.json.tmp`)
+    try {
+      await vscode.workspace.fs.writeFile(temp, new TextEncoder().encode(payload))
+      await vscode.workspace.fs.rename(temp, uri, { overwrite: true })
+    } catch (e) {
+      try {
+        await vscode.workspace.fs.delete(temp)
+      } catch {
+        // Best-effort cleanup; the target chunk remains intact.
+      }
+      throw e
+    }
   }
 
   async deleteChunk(id: string, index: number): Promise<void> {

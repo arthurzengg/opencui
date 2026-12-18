@@ -1,10 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import * as vscode from "vscode"
 import { ConversationManager } from "../../src/chat/conversation-manager"
-import { ACTIVE_CONVERSATION_KEY, CONVERSATIONS_KEY } from "../../src/chat/conversation-store"
+import {
+  ACTIVE_CONVERSATION_KEY,
+  CONVERSATION_INDEX_KEY,
+  MESSAGES_PER_CHUNK,
+  type StoredConversation,
+} from "../../src/chat/conversation-store"
 
 type Store = Map<string, unknown>
 
+const fsFiles = (vscode as unknown as { __fsFiles: Map<string, Uint8Array> }).__fsFiles
+let storageCounter = 0
+
 function fakeContext() {
+  const storage = `/test-persist-${++storageCounter}`
   const store: Store = new Map()
   const update = vi.fn((key: string, value: unknown) => {
     if (value === undefined) store.delete(key)
@@ -16,7 +26,12 @@ function fakeContext() {
     update,
     keys: () => [...store.keys()],
   }
-  return { context: { workspaceState } as never, store, update }
+  return {
+    context: { workspaceState, storageUri: vscode.Uri.file(storage) } as never,
+    store,
+    update,
+    storage,
+  }
 }
 
 type Snapshot = Parameters<ConversationManager["saveActiveSnapshot"]>[0]
@@ -32,23 +47,43 @@ function snap(count: number, pending = false): Snapshot {
   return { sessionID: "s1", messages, reviewHunks: {} } as unknown as Snapshot
 }
 
-function activeMessages(store: Store): Array<{ id: string }> {
-  const conversations = store.get(CONVERSATIONS_KEY) as Array<{ messages: Array<{ id: string }> }>
-  return conversations[0]!.messages
+function activeMessages(store: Store, storage: string): Array<{ id: string }> {
+  const conversations = (store.get(CONVERSATION_INDEX_KEY) ?? []) as StoredConversation[]
+  const activeID = store.get(ACTIVE_CONVERSATION_KEY) as string | undefined
+  const meta = conversations.find((c) => c.id === activeID) ?? conversations[0]
+  if (!meta) return []
+  const chunks = Math.ceil(meta.messageCount / MESSAGES_PER_CHUNK)
+  const decoder = new TextDecoder()
+  const messages: Array<{ id: string }> = []
+  for (let index = 0; index < chunks; index++) {
+    const bytes = fsFiles.get(`file://${storage}/conversations/${meta.id}/${index}.json`)
+    if (!bytes) throw new Error(`missing chunk ${index}`)
+    messages.push(...(JSON.parse(decoder.decode(bytes)) as Array<{ id: string }>))
+  }
+  return messages.slice(0, meta.messageCount)
+}
+
+function stored(id: string): StoredConversation {
+  return { id, title: id, createdAt: 1, updatedAt: 1, messageCount: 0 }
 }
 
 describe("ConversationManager debounced persistence", () => {
-  beforeEach(() => vi.useFakeTimers())
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(vscode.workspace.fs.writeFile).mockClear()
+    vi.mocked(vscode.workspace.fs.rename).mockClear()
+  })
   afterEach(() => vi.useRealTimers())
 
   it("constructing the manager does not write to disk", () => {
     const { context, update } = fakeContext()
     new ConversationManager(context)
     expect(update).not.toHaveBeenCalled()
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled()
   })
 
   it("coalesces rapid schedulePersist calls into a single write of the latest state", async () => {
-    const { context, store, update } = fakeContext()
+    const { context, store, update, storage } = fakeContext()
     const manager = new ConversationManager(context)
 
     for (let i = 1; i <= 50; i++) {
@@ -64,7 +99,7 @@ describe("ConversationManager debounced persistence", () => {
     // and made it active, so both changed since they were read.
     expect(update).toHaveBeenCalledTimes(2)
     // The single coalesced write holds the latest state, not a stale prefix.
-    const messages = activeMessages(store)
+    const messages = activeMessages(store, storage)
     expect(messages).toHaveLength(50)
     expect(messages.at(-1)!.id).toBe("m49")
   })
@@ -119,8 +154,9 @@ describe("ConversationManager debounced persistence", () => {
     }
     await manager.flushPersist() // stands in for the sessionIdle / boundary flush
 
-    // A fresh manager hydrates exactly what was persisted, with pending cleared.
+    // A fresh manager must load the chunks before restoring.
     const reloaded = new ConversationManager(context)
+    await reloaded.load()
     const restored = reloaded.loadActiveSnapshot()
     expect(restored.messages.map((m) => m.id)).toEqual(["m0", "m1", "m2", "m3", "m4"])
     expect(restored.messages.every((m) => m.pending === false)).toBe(true)
@@ -131,12 +167,12 @@ describe("ConversationManager debounced persistence", () => {
 // writes a key only when its value changed since it was last read or written
 // (#599).
 describe("ConversationManager persist writes only changed keys", () => {
-  beforeEach(() => vi.useFakeTimers())
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(vscode.workspace.fs.writeFile).mockClear()
+    vi.mocked(vscode.workspace.fs.rename).mockClear()
+  })
   afterEach(() => vi.useRealTimers())
-
-  function conversation(id: string) {
-    return { id, title: id, createdAt: 1, updatedAt: 1, messages: [], reviewHunks: {} }
-  }
 
   function writtenKeys(update: ReturnType<typeof fakeContext>["update"]) {
     return update.mock.calls.map((c) => c[0])
@@ -153,7 +189,7 @@ describe("ConversationManager persist writes only changed keys", () => {
       manager.schedulePersist()
     }
     await vi.advanceTimersByTimeAsync(1000)
-    expect(writtenKeys(update)).toEqual([CONVERSATIONS_KEY])
+    expect(writtenKeys(update)).toEqual([CONVERSATION_INDEX_KEY])
   })
 
   it("a flush with nothing changed writes nothing", async () => {
@@ -161,14 +197,16 @@ describe("ConversationManager persist writes only changed keys", () => {
     const manager = new ConversationManager(context)
     await manager.flushPersist()
     update.mockClear()
+    vi.mocked(vscode.workspace.fs.writeFile).mockClear()
 
     await manager.flushPersist()
     expect(update).not.toHaveBeenCalled()
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled()
   })
 
   it("constructing over an intact store makes the first persist a no-op", async () => {
     const { context, store, update } = fakeContext()
-    store.set(CONVERSATIONS_KEY, [conversation("c1"), conversation("c2")])
+    store.set(CONVERSATION_INDEX_KEY, [stored("c1"), stored("c2")])
     store.set(ACTIVE_CONVERSATION_KEY, "c1")
     const manager = new ConversationManager(context)
 
@@ -178,7 +216,7 @@ describe("ConversationManager persist writes only changed keys", () => {
 
   it("only the active id is written when only it changed", async () => {
     const { context, store, update } = fakeContext()
-    store.set(CONVERSATIONS_KEY, [conversation("c1"), conversation("c2")])
+    store.set(CONVERSATION_INDEX_KEY, [stored("c1"), stored("c2")])
     store.set(ACTIVE_CONVERSATION_KEY, "c1")
     const manager = new ConversationManager(context)
 
@@ -188,7 +226,7 @@ describe("ConversationManager persist writes only changed keys", () => {
 
     // A stale stored id is corrected on the first persist the same way.
     const other = fakeContext()
-    other.store.set(CONVERSATIONS_KEY, [conversation("c1")])
+    other.store.set(CONVERSATION_INDEX_KEY, [stored("c1")])
     other.store.set(ACTIVE_CONVERSATION_KEY, "gone")
     await new ConversationManager(other.context).persist()
     expect(other.update.mock.calls).toEqual([[ACTIVE_CONVERSATION_KEY, "c1"]])
@@ -200,10 +238,10 @@ describe("ConversationManager persist writes only changed keys", () => {
     update.mockRejectedValueOnce(new Error("disk"))
 
     await expect(manager.persist()).rejects.toThrow("disk")
-    expect(store.has(CONVERSATIONS_KEY)).toBe(false)
+    expect(store.has(CONVERSATION_INDEX_KEY)).toBe(false)
 
     await manager.persist()
-    expect(store.has(CONVERSATIONS_KEY)).toBe(true)
+    expect(store.has(CONVERSATION_INDEX_KEY)).toBe(true)
     expect(store.get(ACTIVE_CONVERSATION_KEY)).toBe(manager.getActiveID())
   })
 })

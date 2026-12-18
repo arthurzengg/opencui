@@ -8,6 +8,7 @@ import { DEFAULT_MENTION_MAX_BYTES } from "../../src/chat/prompt-builder"
 import {
   ACTIVE_CONVERSATION_KEY,
   CONVERSATIONS_KEY,
+  CONVERSATION_INDEX_KEY,
   MESSAGES_PER_CHUNK,
   type SavedConversation,
 } from "../../src/chat/conversation-store"
@@ -184,7 +185,9 @@ afterEach(async () => {
 
 function savedConversations(storageBase = "/storage"): SavedConversation[] {
   const fsFiles = (vscode as unknown as { __fsFiles: Map<string, Uint8Array> }).__fsFiles
-  const stored = (harness.workspaceState.get(CONVERSATIONS_KEY) ?? []) as Array<Record<string, unknown>>
+  const stored = (harness.workspaceState.get(CONVERSATION_INDEX_KEY) ??
+    harness.workspaceState.get(CONVERSATIONS_KEY) ??
+    []) as Array<Record<string, unknown>>
   return stored.map((meta) => {
     if (Array.isArray(meta.messages)) return meta as unknown as SavedConversation
     const id = meta.id as string
@@ -877,7 +880,7 @@ describe("ChatView harness: attachment storage", () => {
     // Persisted state is stripped, and the bytes are on disk.
     await fresh.chatView.flushPersist()
     const persisted = (() => {
-      const meta = (fresh.workspaceState.get(CONVERSATIONS_KEY) as Array<Record<string, unknown>>)[0]!
+      const meta = (fresh.workspaceState.get(CONVERSATION_INDEX_KEY) as Array<Record<string, unknown>>)[0]!
       const bytes = fsFiles.get("file:///storeC/conversations/conv_seed/0.json")!
       const messages = JSON.parse(new TextDecoder().decode(bytes)) as SavedConversation["messages"]
       return { ...(meta as unknown as SavedConversation), messages }
