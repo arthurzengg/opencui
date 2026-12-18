@@ -8,6 +8,8 @@ import { DEFAULT_MENTION_MAX_BYTES } from "../../src/chat/prompt-builder"
 import {
   ACTIVE_CONVERSATION_KEY,
   CONVERSATIONS_KEY,
+  CONVERSATION_INDEX_KEY,
+  MESSAGES_PER_CHUNK,
   type SavedConversation,
 } from "../../src/chat/conversation-store"
 import { getOutputChannel } from "../../src/output"
@@ -181,8 +183,24 @@ afterEach(async () => {
   await server.close()
 })
 
-function savedConversations(): SavedConversation[] {
-  return (harness.workspaceState.get(CONVERSATIONS_KEY) ?? []) as SavedConversation[]
+function savedConversations(storageBase = "/storage"): SavedConversation[] {
+  const fsFiles = (vscode as unknown as { __fsFiles: Map<string, Uint8Array> }).__fsFiles
+  const stored = (harness.workspaceState.get(CONVERSATION_INDEX_KEY) ??
+    harness.workspaceState.get(CONVERSATIONS_KEY) ??
+    []) as Array<Record<string, unknown>>
+  return stored.map((meta) => {
+    if (Array.isArray(meta.messages)) return meta as unknown as SavedConversation
+    const id = meta.id as string
+    const count = typeof meta.messageCount === "number" ? meta.messageCount : 0
+    const chunks = Math.ceil(count / MESSAGES_PER_CHUNK)
+    const messages = []
+    const decoder = new TextDecoder()
+    for (let index = 0; index < chunks; index++) {
+      const bytes = fsFiles.get(`file://${storageBase}/conversations/${id}/${index}.json`)
+      if (bytes) messages.push(...(JSON.parse(decoder.decode(bytes)) as unknown[]))
+    }
+    return { ...(meta as unknown as SavedConversation), messages: messages.slice(0, count) as SavedConversation["messages"] }
+  })
 }
 
 /** The open conversation, as the webview was last told. */
@@ -861,7 +879,12 @@ describe("ChatView harness: attachment storage", () => {
 
     // Persisted state is stripped, and the bytes are on disk.
     await fresh.chatView.flushPersist()
-    const persisted = (fresh.workspaceState.get(CONVERSATIONS_KEY) as SavedConversation[])[0]!
+    const persisted = (() => {
+      const meta = (fresh.workspaceState.get(CONVERSATION_INDEX_KEY) as Array<Record<string, unknown>>)[0]!
+      const bytes = fsFiles.get("file:///storeC/conversations/conv_seed/0.json")!
+      const messages = JSON.parse(new TextDecoder().decode(bytes)) as SavedConversation["messages"]
+      return { ...(meta as unknown as SavedConversation), messages }
+    })()
     const block = persisted.messages[0]!.blocks[0]! as { storageID?: string; dataUrl?: string }
     expect(block.storageID).toBe(restored.storageID)
     expect(block.dataUrl).toBeUndefined()

@@ -471,6 +471,12 @@ export class ChatView implements vscode.WebviewViewProvider {
   async resolveWebviewView(view: vscode.WebviewView) {
     log("ChatView.resolveWebviewView called")
     this.view = view
+    try {
+      await this.manager.load()
+    } catch (e) {
+      log("conversation load failed", e)
+    }
+    this.applyActiveSnapshot()
     view.webview.options = {
       enableScripts: true,
       localResourceRoots: [
