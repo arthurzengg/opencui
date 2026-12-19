@@ -4202,6 +4202,131 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
 .btn.link:hover { color: var(--vscode-textLink-activeForeground); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 
+/* ===== Start page (#858) =====
+   A new conversation's empty space: the mark, the name, one line about what
+   the panel does. It sits in the transcript's scroller, a little above the
+   middle of what is left under the composer, and is that conversation's
+   placeholder: shown while the composer's own placeholder shows and no header
+   popover is open over it. Nothing on it takes a click. */
+.start-page {
+  box-sizing: border-box;
+  /* The panel's width less the scroller's side padding, so the page centres
+     under the composer whether or not a scrollbar's gutter is reserved. */
+  width: calc(100vw - 24px);
+  /* The glass rules put a strip of this height at the scroller's top. */
+  min-height: calc(100% - var(--messages-pad-top));
+  display: grid;
+  place-items: center;
+  padding-bottom: 7vh;
+  user-select: none;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease, visibility 0s linear 0.12s;
+}
+/* Anchored on the empty-state composer, which only an empty conversation has:
+   a transcript is never searched for it. The page comes back a beat after the
+   composer empties, because a sent prompt empties it too and its message is on
+   screen before the beat is over. */
+.promptbox--top:has(textarea:placeholder-shown) ~ .messages .start-page:not(.is-covered) {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.2s ease 0.12s, visibility 0s linear 0.12s;
+}
+.start-page-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.start-mark {
+  width: 56px;
+  height: 56px;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.start-mark-frame {
+  stroke: color-mix(in srgb, var(--vscode-foreground) 36%, transparent);
+  stroke-width: 1.25px;
+  vector-effect: non-scaling-stroke;
+}
+.start-mark-block {
+  fill: var(--vscode-foreground);
+  opacity: 0.85;
+}
+.start-name {
+  margin-top: 16px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--vscode-foreground);
+}
+.start-line {
+  margin-top: 3px;
+  max-width: 250px;
+  /* Two lines whatever the line says, so the mark stands at one height in
+     every conversation. */
+  min-height: 36px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--vscode-descriptionForeground);
+  text-wrap: balance;
+}
+.start-line kbd {
+  box-sizing: border-box;
+  display: inline-block;
+  min-width: 16px;
+  height: 16px;
+  margin: 0 1px;
+  padding: 0 3px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  font: 10.5px/14px var(--vscode-font-family);
+  text-align: center;
+  vertical-align: 1px;
+  color: color-mix(in srgb, var(--vscode-foreground) 82%, transparent);
+}
+/* Nothing is dimmed where every surface is told by its border. */
+body.vscode-high-contrast .start-mark-frame,
+body.vscode-high-contrast-light .start-mark-frame {
+  stroke: var(--vscode-foreground);
+}
+body.vscode-high-contrast .start-line,
+body.vscode-high-contrast-light .start-line,
+body.vscode-high-contrast .start-line kbd,
+body.vscode-high-contrast-light .start-line kbd {
+  color: var(--vscode-foreground);
+}
+@keyframes start-caret {
+  50% { opacity: 0.15; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .start-page-body {
+    animation: dock-card-in 0.2s ease-out;
+  }
+  /* The block is a caret for a moment: twice, then it rests. */
+  .start-mark-block {
+    animation: start-caret 1.1s ease-in-out 0.4s 2;
+  }
+}
+/* The beat stays, the fade goes. */
+@media (prefers-reduced-motion: reduce) {
+  .start-page {
+    transition: none;
+  }
+  .promptbox--top:has(textarea:placeholder-shown) ~ .messages .start-page:not(.is-covered) {
+    transition: opacity 0s linear 0.12s, visibility 0s linear 0.12s;
+  }
+}
+/* A short panel has no room under its composer and its pickers. */
+@media (max-height: 340px) {
+  .start-page {
+    display: none;
+  }
+}
+
 /* ===== Glass surfaces (#790) =====
    Every surface that floats over the transcript is glass: a translucent tint
    of its own colour over the blurred, saturated backdrop, a thin edge and a
