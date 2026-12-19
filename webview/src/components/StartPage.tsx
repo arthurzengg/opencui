@@ -49,8 +49,9 @@ export function StartPage({ conversationID, covered }: { conversationID: string;
       <div className="start-page-body">
         {/* The extension's icon: a window, its side bar, and the block in the editor. */}
         <svg className="start-mark" viewBox="0 0 24 24" aria-hidden="true">
-          <rect className="start-mark-frame" x="3" y="4" width="18" height="16" rx="3" />
-          <path className="start-mark-frame" d="M9.5 4v16" />
+          {/* A path one unit long is drawn by one dash as it arrives. */}
+          <rect className="start-mark-frame" pathLength={1} x="3" y="4" width="18" height="16" rx="3" />
+          <path className="start-mark-frame start-mark-divider" pathLength={1} d="M9.5 4v16" />
           <rect className="start-mark-block" x="13" y="10.5" width="4" height="5.5" rx="0.8" />
         </svg>
         <div className="start-name">OpenCUI</div>

@@ -104,11 +104,25 @@ describe("the start page of a new conversation", () => {
   })
 
   it("moves only where motion is welcome", () => {
-    const moving = [...css.matchAll(/^([^\n{}]*\.start-[^\n{}]*)\{[^{}]*\}/gm)].filter((m) => /animation:/.test(m[0]))
-    const block = css.match(/@media \(prefers-reduced-motion: no-preference\) \{\n {2}\.start-page-body \{\n((?: {2}[^\n]*\n|\n)*)\}/)
-    expect(block).not.toBeNull()
-    expect(moving).toHaveLength(2)
-    for (const rule of moving) expect(block![0]).toContain(rule[0])
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "")
+    const moving = [...plain.matchAll(/^([^\n{}]*\.start-[^\n{}]*)\{[^{}]*\}/gm)].filter((m) => /animation(-[a-z]+)?:/.test(m[0]))
+    const welcome = plain.match(/@media \(prefers-reduced-motion: no-preference\) \{\n {2}\.start-mark-frame \{\n((?: {2}[^\n]*\n|\n)*)\}/)
+    expect(welcome).not.toBeNull()
+    expect(moving.length).toBeGreaterThanOrEqual(5)
+    for (const rule of moving) expect(welcome![0]).toContain(rule[0])
+  })
+
+  // #860: each line of the mark is drawn by one dash as long as its path. A
+  // stroke that does not scale measures its dashes on the screen instead, and
+  // the drawing comes out in pieces.
+  it("draws the mark's lines with one dash each as it arrives", () => {
+    const section = css.slice(css.indexOf("/* ===== Start page"), css.indexOf("/* ===== Glass surfaces"))
+    expect(section).toMatch(/@keyframes start-draw \{\n {2}from \{ stroke-dasharray: 1 2; stroke-dashoffset: 1\.04; \}\n {2}to \{ stroke-dasharray: 1 2; stroke-dashoffset: 0; \}/)
+    expect(section).not.toMatch(/^ {2}vector-effect:/m)
+    const { container } = render(<StartPage conversationID="c0" covered={false} />)
+    const lines = [...container.querySelectorAll(".start-mark-frame")]
+    expect(lines).toHaveLength(2)
+    for (const line of lines) expect(line.getAttribute("pathLength")).toBe("1")
   })
 })
 
