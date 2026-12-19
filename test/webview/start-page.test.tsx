@@ -131,6 +131,31 @@ describe("the start page of a new conversation", () => {
     expect(container.querySelector(outline!)).toBeNull()
   })
 
+  // #860. jsdom has no animations, so here the cursor moves with nothing in
+  // the air, as it does in a panel that asks for reduced motion.
+  it("takes one click, on the mark, which puts the cursor in the composer", async () => {
+    const hit = plain.match(/^\.start-mark-hit \{\n((?: *[^\n]*\n)*?)\}/m)?.[1] ?? ""
+    expect(hit).toMatch(/^ {2}pointer-events: auto;$/m)
+    // The block leaves the mark at once: what travels starts where it stood.
+    const leaving = plain.match(/^\.start-mark-hit\.is-handing \.start-mark-block \{\n((?: *[^\n]*\n)*?)\}/m)?.[1] ?? ""
+    expect(leaving).toMatch(/^ {2}opacity: 0 !important;$/m)
+    expect(leaving).toMatch(/^ {2}transition: none;$/m)
+
+    const { container } = render(<App />)
+    await post(list("new"), { type: "restore", conversationID: "new", messages: [] })
+    const mark = container.querySelector(".start-mark-hit") as HTMLElement
+    const textarea = container.querySelector(".promptbox--top textarea") as HTMLTextAreaElement
+    // The mark is no stop for the keyboard: its one job is to send the cursor on.
+    expect(mark.getAttribute("aria-hidden")).toBe("true")
+    expect(container.querySelectorAll(".start-page [tabindex], .start-page button, .start-page a")).toHaveLength(0)
+
+    fireEvent.mouseDown(mark, { button: 2 })
+    expect(document.activeElement).not.toBe(textarea)
+    // The press is cancelled: left alone it takes the cursor away again.
+    expect(fireEvent.mouseDown(mark, { button: 0 })).toBe(false)
+    expect(document.activeElement).toBe(textarea)
+  })
+
   it("moves only where motion is welcome", () => {
     const moving = [...plain.matchAll(/^([^\n{}]*\.start-[^\n{}]*)\{[^{}]*\}/gm)].filter((m) => /animation(-[a-z]+)?:/.test(m[0]))
     const welcome = plain.match(/@media \(prefers-reduced-motion: no-preference\) \{\n {2}\.start-mark-frame \{\n((?: {2}[^\n]*\n|\n)*)\}/)

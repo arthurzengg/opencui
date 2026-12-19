@@ -4207,7 +4207,7 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
    the panel does. It sits in the transcript's scroller, a little above the
    middle of what is left under the composer, and is that conversation's
    placeholder: shown while the composer's own placeholder shows and no header
-   popover is open over it. Nothing on it takes a click. */
+   popover is open over it. Only the mark takes a click. */
 .start-page {
   box-sizing: border-box;
   /* The panel's width less the scroller's side padding, so the page centres
@@ -4239,7 +4239,18 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   align-items: center;
   text-align: center;
 }
+/* The mark's click puts the cursor in the composer, and the block carries it
+   there (#860, start-motion.ts). A little more to aim at than the drawing. */
+.start-mark-hit {
+  display: block;
+  padding: 8px;
+  margin: -8px;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.3, 0, 0.2, 1);
+}
 .start-mark {
+  display: block;
   width: 56px;
   height: 56px;
   fill: none;
@@ -4253,6 +4264,15 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
      not scale measures its dashes on the screen, and the arrival draws each
      line with one. */
   stroke-width: 0.5357;
+  transition: stroke 0.14s ease;
+}
+/* The frame answers the pointer only while a click would do something: the
+   composer does not have the cursor yet. */
+.promptbox--top:not(:has(textarea:focus)) ~ .messages .start-mark-hit:hover .start-mark-frame {
+  stroke: color-mix(in srgb, var(--vscode-foreground) 62%, transparent);
+}
+.promptbox--top:has(textarea:focus) ~ .messages .start-mark-hit {
+  cursor: default;
 }
 .start-mark-block {
   fill: var(--vscode-foreground);
@@ -4274,6 +4294,11 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
 }
 .promptbox--top:has(textarea:focus) ~ .messages .start-mark-ghost {
   opacity: 1;
+}
+/* The block leaves at once: what travels starts where it stood. */
+.start-mark-hit.is-handing .start-mark-block {
+  opacity: 0 !important;
+  transition: none;
 }
 .start-name {
   margin-top: 16px;
@@ -4312,7 +4337,9 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
 body.vscode-high-contrast .start-mark-frame,
 body.vscode-high-contrast-light .start-mark-frame,
 body.vscode-high-contrast .start-mark-ghost,
-body.vscode-high-contrast-light .start-mark-ghost {
+body.vscode-high-contrast-light .start-mark-ghost,
+body.vscode-high-contrast .promptbox--top ~ .messages .start-mark-hit:hover .start-mark-frame,
+body.vscode-high-contrast-light .promptbox--top ~ .messages .start-mark-hit:hover .start-mark-frame {
   stroke: var(--vscode-foreground);
 }
 body.vscode-high-contrast .start-line,
@@ -4359,10 +4386,16 @@ body.vscode-high-contrast-light .start-line kbd {
   .start-line {
     animation: start-rise 0.24s ease-out 0.3s backwards;
   }
+  /* The press is felt before anything travels. */
+  .start-mark-hit:active {
+    transform: scale(0.95);
+  }
 }
 /* The beat stays, the fade goes. */
 @media (prefers-reduced-motion: reduce) {
   .start-page,
+  .start-mark-hit,
+  .start-mark-frame,
   .start-mark-block,
   .start-mark-ghost {
     transition: none;
