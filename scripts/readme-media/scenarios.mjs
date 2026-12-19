@@ -122,6 +122,35 @@ case "textDelta":
 
 export const SCENARIOS = [
   {
+    // A new conversation: the mark is drawn, and a click on it sends its
+    // block to the composer as the caret. The flight is a transform, so
+    // every frame is recorded, at a rate that shows a 0.4s flight.
+    name: "start-page",
+    file: "start-page.gif",
+    width: 340,
+    height: 440,
+    fps: 25,
+    async run(page) {
+      // The id picks the page's line: this one shows the review in the editor.
+      const fresh = { id: "n7", title: "New conversation", updatedAt: NOW }
+      await seed(page, { conversations: [fresh, ...CONVERSATIONS] })
+      await page.startRecording({ everyFrame: true })
+      await page.wait(350)
+      await page.host({ type: "restore", conversationID: fresh.id, messages: [] })
+      // The mark is drawn and its block blinks.
+      await page.wait(2700)
+      // Beside the block, so the pointer does not cover what leaves.
+      const mark = await page.rect(".start-mark")
+      await page.move(mark.x + mark.w / 2 + 15, mark.y + mark.h / 2 + 13, 560)
+      await page.wait(450)
+      await page.clickHere()
+      await page.wait(1400)
+      await page.type("Explain the abort flow", 55)
+      await page.wait(700)
+      return { frames: await page.stopRecording() }
+    },
+  },
+  {
     name: "panel-overview",
     file: "panel-overview.gif",
     width: 340,
