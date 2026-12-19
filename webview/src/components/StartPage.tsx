@@ -52,6 +52,8 @@ export function StartPage({ conversationID, covered }: { conversationID: string;
           {/* A path one unit long is drawn by one dash as it arrives. */}
           <rect className="start-mark-frame" pathLength={1} x="3" y="4" width="18" height="16" rx="3" />
           <path className="start-mark-frame start-mark-divider" pathLength={1} d="M9.5 4v16" />
+          {/* The block's place, drawn while the composer has the cursor. */}
+          <rect className="start-mark-ghost" x="13.27" y="10.77" width="3.46" height="4.96" rx="0.55" />
           <rect className="start-mark-block" x="13" y="10.5" width="4" height="5.5" rx="0.8" />
         </svg>
         <div className="start-name">OpenCUI</div>

@@ -8,6 +8,7 @@ import type { ChatMessage } from "../../webview/src/protocol"
 import { post } from "./host-messages"
 
 const css = readFileSync(path.resolve(__dirname, "../../webview/src/styles.css"), "utf8")
+const plain = css.replace(/\/\*[\s\S]*?\*\//g, "")
 const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../package.json"), "utf8"))
 
 afterEach(() => {
@@ -92,19 +93,45 @@ describe("the start page of a new conversation", () => {
   })
 
   // #857: a :has() on the app or the scroller is matched against the whole
-  // transcript. The page's only one sits on the composer an empty
-  // conversation has.
+  // transcript. Each of the page's sits on the composer an empty conversation
+  // has, and looks no further than its textarea.
   it("never asks the stylesheet to search the transcript", () => {
-    const selectors = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/^([^\n{}@]*\.start-[^\n{}]*)[,{]\s*$/gm)].map((m) => m[1]!.trim())
+    const selectors = [...plain.matchAll(/^([^\n{}@]*\.start-[^\n{}]*)[,{]\s*$/gm)].map((m) => m[1]!.trim())
     expect(selectors.length).toBeGreaterThan(5)
-    for (const selector of selectors.filter((s) => s.includes(":has("))) {
-      expect(selector).toMatch(/^\.promptbox--top:has\(textarea:placeholder-shown\) ~ /)
+    const asking = selectors.filter((s) => s.includes(":has("))
+    expect(asking.length).toBeGreaterThan(2)
+    for (const selector of asking) {
+      expect(selector).toMatch(/^\.promptbox--top(?::has\(textarea:[a-z-]+\)|:not\(:has\(textarea:[a-z-]+\)\)) ~ /)
       expect(selector.match(/:has\(/g)).toHaveLength(1)
     }
   })
 
+  // #860: the block is the cursor. While the composer has it, the mark shows
+  // the block's outline.
+  it("gives the block's place to its outline while the composer has the cursor", async () => {
+    const away = plain.match(/^(\.promptbox--top:has\(textarea:focus\) ~ \.messages \.start-mark-block) \{\n((?: *[^\n]*\n)*?)\}/m)
+    const outline = plain.match(/^(\.promptbox--top:has\(textarea:focus\) ~ \.messages \.start-mark-ghost) \{\n {2}opacity: 1;/m)?.[1]
+    expect(outline).toBeTruthy()
+    // The arrival animates the block's opacity, and an animation outranks a
+    // plain declaration. Switching the animation off instead would start it
+    // again each time the cursor leaves.
+    expect(away?.[2]).toMatch(/^ {2}opacity: 0 !important;$/m)
+    expect(away?.[2]).not.toMatch(/animation/)
+
+    const { container } = render(<App />)
+    await post(list("new"), { type: "restore", conversationID: "new", messages: [] })
+    expect(container.querySelector(away![1]!)).toBeNull()
+    expect(container.querySelector(outline!)).toBeNull()
+
+    const textarea = container.querySelector(".promptbox--top textarea") as HTMLTextAreaElement
+    textarea.focus()
+    expect(container.querySelector(away![1]!)).not.toBeNull()
+    expect(container.querySelector(outline!)).not.toBeNull()
+    textarea.blur()
+    expect(container.querySelector(outline!)).toBeNull()
+  })
+
   it("moves only where motion is welcome", () => {
-    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "")
     const moving = [...plain.matchAll(/^([^\n{}]*\.start-[^\n{}]*)\{[^{}]*\}/gm)].filter((m) => /animation(-[a-z]+)?:/.test(m[0]))
     const welcome = plain.match(/@media \(prefers-reduced-motion: no-preference\) \{\n {2}\.start-mark-frame \{\n((?: {2}[^\n]*\n|\n)*)\}/)
     expect(welcome).not.toBeNull()
