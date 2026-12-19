@@ -12,6 +12,7 @@ import { StatusBar, type HeaderPopoverID } from "./components/StatusBar"
 import { PermissionDialog } from "./components/PermissionDialog"
 import { QuestionDialog } from "./components/QuestionDialog"
 import { ReviewPanel } from "./components/ReviewPanel"
+import { StartPage } from "./components/StartPage"
 import { promptHistory } from "./prompt-history"
 import { turnUsage } from "./usage-format"
 import { AgentTasksContext, NO_TASKS, TurnStartContext } from "./trace-context"
@@ -402,6 +403,9 @@ export default function App() {
           }
         }}
       >
+        {state.messages.length === 0 && state.transcriptID && (
+          <StartPage conversationID={state.transcriptID} covered={activeHeaderPopover !== null} />
+        )}
         {turns.map((turn) => (
           <div className="turn" key={turn.key}>
             {turn.user && (

@@ -79,6 +79,12 @@ export type ChatState = {
   conversations: ConversationSummary[]
   externalSessions: ExternalSessionSummary[]
   conversationID?: string
+  /**
+   * The conversation `messages` belongs to: the id of the last `restore`.
+   * `conversationID` moves first, with the list, so what an empty
+   * conversation draws of its own reads this one (#858).
+   */
+  transcriptID?: string
   contextUsage?: ContextUsage
   /** Workspace opencode commands for the `/` picker (pushed by the host). */
   commands: CommandInfo[]
@@ -269,6 +275,7 @@ export function reducer(state: ChatState, action: Action): ChatState {
         continuationPending: false,
         contextUsage: undefined,
         conversationID: action.conversationID,
+        transcriptID: action.conversationID,
         messages: action.messages,
         reviewHunks: action.reviewHunks ?? {},
         // The host sends the conversation's own right after.
