@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render } from "@testing-library/react"
 import App from "../../webview/src/App"
 import { StartPage, startLineIndex, startLines } from "../../webview/src/components/StartPage"
 import type { ChatMessage } from "../../webview/src/protocol"
+import { fakeAnimations } from "./fake-animations"
 import { post } from "./host-messages"
 
 const css = readFileSync(path.resolve(__dirname, "../../webview/src/styles.css"), "utf8")
@@ -154,6 +155,59 @@ describe("the start page of a new conversation", () => {
     // The press is cancelled: left alone it takes the cursor away again.
     expect(fireEvent.mouseDown(mark, { button: 0 })).toBe(false)
     expect(document.activeElement).toBe(textarea)
+  })
+
+  // The owner's call (#860): the block flies for a press in the composer as
+  // it does for one on the mark. Animations are faked here so that a flight
+  // is something to see: a layer in the air.
+  describe("a press in the composer itself", () => {
+    const inTheAir = () => document.querySelectorAll(".start-flight").length
+    let animations: ReturnType<typeof fakeAnimations>
+    beforeEach(() => {
+      animations = fakeAnimations()
+    })
+    afterEach(() => {
+      // Losing the cursor ends a flight and takes its layer away.
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      animations.remove()
+    })
+    const open = async () => {
+      const { container } = render(<App />)
+      await post(list("new"), { type: "restore", conversationID: "new", messages: [] })
+      return { container, textarea: container.querySelector(".promptbox--top textarea") as HTMLTextAreaElement }
+    }
+
+    it("sends the block from the mark, with the left button only", async () => {
+      const { textarea } = await open()
+      fireEvent.mouseDown(textarea, { button: 2 })
+      expect(inTheAir()).toBe(0)
+      // Not cancelled: the press goes on to place the caret.
+      expect(fireEvent.mouseDown(textarea, { button: 0 })).toBe(true)
+      expect(document.activeElement).toBe(textarea)
+      expect(inTheAir()).toBe(1)
+    })
+
+    it("sends nothing for a press anywhere else, or for a cursor the keyboard brings", async () => {
+      const { container, textarea } = await open()
+      fireEvent.mouseDown(container.querySelector(".messages")!)
+      fireEvent.mouseDown(container.querySelector(".promptbox--top .promptbox-row")!)
+      textarea.focus()
+      expect(inTheAir()).toBe(0)
+    })
+
+    // Then the page is not on screen: nothing could be seen leaving it.
+    it("sends nothing while the composer holds text or a header popover covers the page", async () => {
+      const { container, textarea } = await open()
+      fireEvent.change(textarea, { target: { value: "h" } })
+      fireEvent.mouseDown(textarea)
+      expect(inTheAir()).toBe(0)
+
+      fireEvent.change(textarea, { target: { value: "" } })
+      fireEvent.click(container.querySelector('button[aria-label="Chat history"]')!)
+      expect(container.querySelector(".start-page.is-covered")).not.toBeNull()
+      fireEvent.mouseDown(textarea)
+      expect(inTheAir()).toBe(0)
+    })
   })
 
   it("moves only where motion is welcome", () => {

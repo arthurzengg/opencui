@@ -1,6 +1,7 @@
 /**
  * The start page's one gesture (#860): a click on the mark puts the cursor in
- * the composer, and the mark's block is what carries it there.
+ * the composer, and the mark's block is what carries it there. A press in the
+ * composer itself sends the block the same way.
  */
 
 const FLIGHT_MS = 400

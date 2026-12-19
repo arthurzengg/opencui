@@ -1,13 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { handOff } from "../../webview/src/start-motion"
-
-interface Started {
-  target: Element
-  cancelled: boolean
-  finish(): void
-}
+import { fakeAnimations, type Started } from "./fake-animations"
 
 let started: Started[]
+let removeAnimations: () => void
 let mark: HTMLElement
 let input: HTMLElement
 let textarea: HTMLTextAreaElement
@@ -25,33 +21,11 @@ beforeEach(() => {
   mark = document.querySelector(".start-mark-hit")!
   input = document.querySelector(".promptbox-input")!
   textarea = document.querySelector("textarea")!
-  // jsdom has no Web Animations. Each one started here ends when a test says so.
-  started = []
-  Element.prototype.animate = function (this: Element) {
-    let resolve!: () => void
-    let reject!: (reason: unknown) => void
-    const finished = new Promise<void>((res, rej) => {
-      resolve = res
-      reject = rej
-    })
-    finished.catch(() => undefined)
-    const animation = {
-      target: this,
-      cancelled: false,
-      finished,
-      finish: () => resolve(),
-      cancel() {
-        animation.cancelled = true
-        reject(new DOMException("cancelled", "AbortError"))
-      },
-    }
-    started.push(animation)
-    return animation as unknown as Animation
-  }
+  ;({ started, remove: removeAnimations } = fakeAnimations())
 })
 
 afterEach(() => {
-  delete (Element.prototype as { animate?: unknown }).animate
+  removeAnimations()
   document.head.innerHTML = ""
   document.body.innerHTML = ""
   vi.unstubAllGlobals()
