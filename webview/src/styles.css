@@ -4207,7 +4207,7 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
    the panel does. It sits in the transcript's scroller, a little above the
    middle of what is left under the composer, and is that conversation's
    placeholder: shown while the composer's own placeholder shows and no header
-   popover is open over it. Nothing on it takes a click. */
+   popover is open over it. Only the mark takes a click. */
 .start-page {
   box-sizing: border-box;
   /* The panel's width less the scroller's side padding, so the page centres
@@ -4239,21 +4239,66 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   align-items: center;
   text-align: center;
 }
+/* The mark's click puts the cursor in the composer, and the block carries it
+   there (#860, start-motion.ts). A little more to aim at than the drawing. */
+.start-mark-hit {
+  display: block;
+  padding: 8px;
+  margin: -8px;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.3, 0, 0.2, 1);
+}
 .start-mark {
+  display: block;
   width: 56px;
   height: 56px;
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.start-mark-frame {
+.start-mark-frame,
+.start-mark-ghost {
   stroke: color-mix(in srgb, var(--vscode-foreground) 36%, transparent);
-  stroke-width: 1.25px;
-  vector-effect: non-scaling-stroke;
+  /* 1.25px at the mark's size, in the drawing's own units: a stroke that does
+     not scale measures its dashes on the screen, and the arrival draws each
+     line with one. */
+  stroke-width: 0.5357;
+  transition: stroke 0.14s ease;
+}
+/* The frame answers the pointer only while a click would do something: the
+   composer does not have the cursor yet. */
+.promptbox--top:not(:has(textarea:focus)) ~ .messages .start-mark-hit:hover .start-mark-frame {
+  stroke: color-mix(in srgb, var(--vscode-foreground) 62%, transparent);
+}
+.promptbox--top:has(textarea:focus) ~ .messages .start-mark-hit {
+  cursor: default;
 }
 .start-mark-block {
   fill: var(--vscode-foreground);
   opacity: 0.85;
+  transition: opacity 0.2s ease;
+}
+.start-mark-ghost {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+/* The block is the cursor (#860). While the composer has it, the mark keeps
+   the block's place as an outline, the way a terminal draws a cursor that is
+   in another window. Read off the empty-state composer, like the rule that
+   shows the page. */
+.promptbox--top:has(textarea:focus) ~ .messages .start-mark-block {
+  /* Over the arrival's animation too. Switching that off here would start it
+     again when the cursor leaves. */
+  opacity: 0 !important;
+}
+.promptbox--top:has(textarea:focus) ~ .messages .start-mark-ghost {
+  opacity: 1;
+}
+/* The block leaves at once: what travels starts where it stood. */
+.start-mark-hit.is-handing .start-mark-block {
+  opacity: 0 !important;
+  transition: none;
 }
 .start-name {
   margin-top: 16px;
@@ -4290,7 +4335,11 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
 }
 /* Nothing is dimmed where every surface is told by its border. */
 body.vscode-high-contrast .start-mark-frame,
-body.vscode-high-contrast-light .start-mark-frame {
+body.vscode-high-contrast-light .start-mark-frame,
+body.vscode-high-contrast .start-mark-ghost,
+body.vscode-high-contrast-light .start-mark-ghost,
+body.vscode-high-contrast .promptbox--top ~ .messages .start-mark-hit:hover .start-mark-frame,
+body.vscode-high-contrast-light .promptbox--top ~ .messages .start-mark-hit:hover .start-mark-frame {
   stroke: var(--vscode-foreground);
 }
 body.vscode-high-contrast .start-line,
@@ -4299,21 +4348,56 @@ body.vscode-high-contrast .start-line kbd,
 body.vscode-high-contrast-light .start-line kbd {
   color: var(--vscode-foreground);
 }
+/* Arriving (#860): the mark is drawn, the block is set in it like a typed
+   character, and the name and the line follow. A dash as long as the path,
+   a gap twice as long and a start just inside the gap: nothing shows before
+   a line begins, not even the dot a round cap makes of an empty dash. */
+@keyframes start-draw {
+  from { stroke-dasharray: 1 2; stroke-dashoffset: 1.04; }
+  to { stroke-dasharray: 1 2; stroke-dashoffset: 0; }
+}
+@keyframes start-set {
+  from { opacity: 0; }
+}
+@keyframes start-rise {
+  from { opacity: 0; transform: translateY(3px); }
+}
 @keyframes start-caret {
   50% { opacity: 0.15; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .start-page-body {
-    animation: dock-card-in 0.2s ease-out;
+  .start-mark-frame {
+    animation: start-draw 0.46s cubic-bezier(0.5, 0, 0.3, 1) backwards;
+  }
+  .start-mark-divider {
+    animation-duration: 0.2s;
+    animation-delay: 0.26s;
   }
   /* The block is a caret for a moment: twice, then it rests. */
   .start-mark-block {
-    animation: start-caret 1.1s ease-in-out 0.4s 2;
+    animation: start-set 0.01s linear 0.48s backwards, start-caret 1.1s ease-in-out 0.85s 2;
+  }
+  .start-mark-ghost {
+    animation: start-set 0.01s linear 0.48s backwards;
+  }
+  .start-name {
+    animation: start-rise 0.24s ease-out 0.22s backwards;
+  }
+  .start-line {
+    animation: start-rise 0.24s ease-out 0.3s backwards;
+  }
+  /* The press is felt before anything travels. */
+  .start-mark-hit:active {
+    transform: scale(0.95);
   }
 }
 /* The beat stays, the fade goes. */
 @media (prefers-reduced-motion: reduce) {
-  .start-page {
+  .start-page,
+  .start-mark-hit,
+  .start-mark-frame,
+  .start-mark-block,
+  .start-mark-ghost {
     transition: none;
   }
   .promptbox--top:has(textarea:placeholder-shown) ~ .messages .start-page:not(.is-covered) {

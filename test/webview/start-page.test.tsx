@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render } from "@testing-library/react"
 import App from "../../webview/src/App"
 import { StartPage, startLineIndex, startLines } from "../../webview/src/components/StartPage"
 import type { ChatMessage } from "../../webview/src/protocol"
+import { fakeAnimations } from "./fake-animations"
 import { post } from "./host-messages"
 
 const css = readFileSync(path.resolve(__dirname, "../../webview/src/styles.css"), "utf8")
+const plain = css.replace(/\/\*[\s\S]*?\*\//g, "")
 const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../package.json"), "utf8"))
 
 afterEach(() => {
@@ -92,23 +94,141 @@ describe("the start page of a new conversation", () => {
   })
 
   // #857: a :has() on the app or the scroller is matched against the whole
-  // transcript. The page's only one sits on the composer an empty
-  // conversation has.
+  // transcript. Each of the page's sits on the composer an empty conversation
+  // has, and looks no further than its textarea.
   it("never asks the stylesheet to search the transcript", () => {
-    const selectors = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/^([^\n{}@]*\.start-[^\n{}]*)[,{]\s*$/gm)].map((m) => m[1]!.trim())
+    const selectors = [...plain.matchAll(/^([^\n{}@]*\.start-[^\n{}]*)[,{]\s*$/gm)].map((m) => m[1]!.trim())
     expect(selectors.length).toBeGreaterThan(5)
-    for (const selector of selectors.filter((s) => s.includes(":has("))) {
-      expect(selector).toMatch(/^\.promptbox--top:has\(textarea:placeholder-shown\) ~ /)
+    const asking = selectors.filter((s) => s.includes(":has("))
+    expect(asking.length).toBeGreaterThan(2)
+    for (const selector of asking) {
+      expect(selector).toMatch(/^\.promptbox--top(?::has\(textarea:[a-z-]+\)|:not\(:has\(textarea:[a-z-]+\)\)) ~ /)
       expect(selector.match(/:has\(/g)).toHaveLength(1)
     }
   })
 
+  // #860: the block is the cursor. While the composer has it, the mark shows
+  // the block's outline.
+  it("gives the block's place to its outline while the composer has the cursor", async () => {
+    const away = plain.match(/^(\.promptbox--top:has\(textarea:focus\) ~ \.messages \.start-mark-block) \{\n((?: *[^\n]*\n)*?)\}/m)
+    const outline = plain.match(/^(\.promptbox--top:has\(textarea:focus\) ~ \.messages \.start-mark-ghost) \{\n {2}opacity: 1;/m)?.[1]
+    expect(outline).toBeTruthy()
+    // The arrival animates the block's opacity, and an animation outranks a
+    // plain declaration. Switching the animation off instead would start it
+    // again each time the cursor leaves.
+    expect(away?.[2]).toMatch(/^ {2}opacity: 0 !important;$/m)
+    expect(away?.[2]).not.toMatch(/animation/)
+
+    const { container } = render(<App />)
+    await post(list("new"), { type: "restore", conversationID: "new", messages: [] })
+    expect(container.querySelector(away![1]!)).toBeNull()
+    expect(container.querySelector(outline!)).toBeNull()
+
+    const textarea = container.querySelector(".promptbox--top textarea") as HTMLTextAreaElement
+    textarea.focus()
+    expect(container.querySelector(away![1]!)).not.toBeNull()
+    expect(container.querySelector(outline!)).not.toBeNull()
+    textarea.blur()
+    expect(container.querySelector(outline!)).toBeNull()
+  })
+
+  // #860. jsdom has no animations, so here the cursor moves with nothing in
+  // the air, as it does in a panel that asks for reduced motion.
+  it("takes one click, on the mark, which puts the cursor in the composer", async () => {
+    const hit = plain.match(/^\.start-mark-hit \{\n((?: *[^\n]*\n)*?)\}/m)?.[1] ?? ""
+    expect(hit).toMatch(/^ {2}pointer-events: auto;$/m)
+    // The block leaves the mark at once: what travels starts where it stood.
+    const leaving = plain.match(/^\.start-mark-hit\.is-handing \.start-mark-block \{\n((?: *[^\n]*\n)*?)\}/m)?.[1] ?? ""
+    expect(leaving).toMatch(/^ {2}opacity: 0 !important;$/m)
+    expect(leaving).toMatch(/^ {2}transition: none;$/m)
+
+    const { container } = render(<App />)
+    await post(list("new"), { type: "restore", conversationID: "new", messages: [] })
+    const mark = container.querySelector(".start-mark-hit") as HTMLElement
+    const textarea = container.querySelector(".promptbox--top textarea") as HTMLTextAreaElement
+    // The mark is no stop for the keyboard: its one job is to send the cursor on.
+    expect(mark.getAttribute("aria-hidden")).toBe("true")
+    expect(container.querySelectorAll(".start-page [tabindex], .start-page button, .start-page a")).toHaveLength(0)
+
+    fireEvent.mouseDown(mark, { button: 2 })
+    expect(document.activeElement).not.toBe(textarea)
+    // The press is cancelled: left alone it takes the cursor away again.
+    expect(fireEvent.mouseDown(mark, { button: 0 })).toBe(false)
+    expect(document.activeElement).toBe(textarea)
+  })
+
+  // The owner's call (#860): the block flies for a press in the composer as
+  // it does for one on the mark. Animations are faked here so that a flight
+  // is something to see: a layer in the air.
+  describe("a press in the composer itself", () => {
+    const inTheAir = () => document.querySelectorAll(".start-flight").length
+    let animations: ReturnType<typeof fakeAnimations>
+    beforeEach(() => {
+      animations = fakeAnimations()
+    })
+    afterEach(() => {
+      // Losing the cursor ends a flight and takes its layer away.
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      animations.remove()
+    })
+    const open = async () => {
+      const { container } = render(<App />)
+      await post(list("new"), { type: "restore", conversationID: "new", messages: [] })
+      return { container, textarea: container.querySelector(".promptbox--top textarea") as HTMLTextAreaElement }
+    }
+
+    it("sends the block from the mark, with the left button only", async () => {
+      const { textarea } = await open()
+      fireEvent.mouseDown(textarea, { button: 2 })
+      expect(inTheAir()).toBe(0)
+      // Not cancelled: the press goes on to place the caret.
+      expect(fireEvent.mouseDown(textarea, { button: 0 })).toBe(true)
+      expect(document.activeElement).toBe(textarea)
+      expect(inTheAir()).toBe(1)
+    })
+
+    it("sends nothing for a press anywhere else, or for a cursor the keyboard brings", async () => {
+      const { container, textarea } = await open()
+      fireEvent.mouseDown(container.querySelector(".messages")!)
+      fireEvent.mouseDown(container.querySelector(".promptbox--top .promptbox-row")!)
+      textarea.focus()
+      expect(inTheAir()).toBe(0)
+    })
+
+    // Then the page is not on screen: nothing could be seen leaving it.
+    it("sends nothing while the composer holds text or a header popover covers the page", async () => {
+      const { container, textarea } = await open()
+      fireEvent.change(textarea, { target: { value: "h" } })
+      fireEvent.mouseDown(textarea)
+      expect(inTheAir()).toBe(0)
+
+      fireEvent.change(textarea, { target: { value: "" } })
+      fireEvent.click(container.querySelector('button[aria-label="Chat history"]')!)
+      expect(container.querySelector(".start-page.is-covered")).not.toBeNull()
+      fireEvent.mouseDown(textarea)
+      expect(inTheAir()).toBe(0)
+    })
+  })
+
   it("moves only where motion is welcome", () => {
-    const moving = [...css.matchAll(/^([^\n{}]*\.start-[^\n{}]*)\{[^{}]*\}/gm)].filter((m) => /animation:/.test(m[0]))
-    const block = css.match(/@media \(prefers-reduced-motion: no-preference\) \{\n {2}\.start-page-body \{\n((?: {2}[^\n]*\n|\n)*)\}/)
-    expect(block).not.toBeNull()
-    expect(moving).toHaveLength(2)
-    for (const rule of moving) expect(block![0]).toContain(rule[0])
+    const moving = [...plain.matchAll(/^([^\n{}]*\.start-[^\n{}]*)\{[^{}]*\}/gm)].filter((m) => /animation(-[a-z]+)?:/.test(m[0]))
+    const welcome = plain.match(/@media \(prefers-reduced-motion: no-preference\) \{\n {2}\.start-mark-frame \{\n((?: {2}[^\n]*\n|\n)*)\}/)
+    expect(welcome).not.toBeNull()
+    expect(moving.length).toBeGreaterThanOrEqual(5)
+    for (const rule of moving) expect(welcome![0]).toContain(rule[0])
+  })
+
+  // #860: each line of the mark is drawn by one dash as long as its path. A
+  // stroke that does not scale measures its dashes on the screen instead, and
+  // the drawing comes out in pieces.
+  it("draws the mark's lines with one dash each as it arrives", () => {
+    const section = css.slice(css.indexOf("/* ===== Start page"), css.indexOf("/* ===== Glass surfaces"))
+    expect(section).toMatch(/@keyframes start-draw \{\n {2}from \{ stroke-dasharray: 1 2; stroke-dashoffset: 1\.04; \}\n {2}to \{ stroke-dasharray: 1 2; stroke-dashoffset: 0; \}/)
+    expect(section).not.toMatch(/^ {2}vector-effect:/m)
+    const { container } = render(<StartPage conversationID="c0" covered={false} />)
+    const lines = [...container.querySelectorAll(".start-mark-frame")]
+    expect(lines).toHaveLength(2)
+    for (const line of lines) expect(line.getAttribute("pathLength")).toBe("1")
   })
 })
 
