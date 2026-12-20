@@ -62,11 +62,10 @@ describe("reducer queue transitions", () => {
     expect(restored.queued).toEqual([])
   })
 
-  it("clear and reset preserve idleNonce so the flush hook's last-seen ref never desyncs", () => {
+  it("a conversation switch keeps idleNonce so the flush hook's last-seen ref never desyncs", () => {
     let state: ChatState = initialChatState
     for (let i = 0; i < 3; i++) state = reducer(state, { type: "sessionIdle" })
-    expect(reducer(state, { type: "clear" }).idleNonce).toBe(3)
-    expect(reducer(state, { type: "reset" }).idleNonce).toBe(3)
+    expect(reducer(state, { type: "restore", conversationID: "c2", messages: [] }).idleNonce).toBe(3)
   })
 })
 

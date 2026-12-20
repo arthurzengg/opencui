@@ -49,15 +49,4 @@ describe("reducer reviewRevision", () => {
     state = reducer(state, { type: "restore", conversationID: "c2", messages: [] })
     expect(state.reviewRevision).toBe(4)
   })
-
-  it("clear and reset keep it monotonic instead of returning to 0", () => {
-    let state = withAssistant()
-    state = reducer(state, { type: "tool", id: "a1", update: edit("completed") })
-    expect(state.reviewRevision).toBe(1)
-    const cleared = reducer(state, { type: "clear" })
-    expect(cleared.messages).toEqual([])
-    expect(cleared.reviewRevision).toBe(2)
-    const reset = reducer(cleared, { type: "reset" })
-    expect(reset.reviewRevision).toBe(3)
-  })
 })

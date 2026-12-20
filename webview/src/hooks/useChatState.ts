@@ -99,14 +99,13 @@ export type ChatState = {
   reviewUndoWaits: boolean
   /**
    * Bumped only by the arms that can change what the Review panel extracts
-   * from `messages`: completed tools, patches, restore, removal, clear.
-   * Streamed deltas replace `messages` on every frame, so the panel keys its
-   * extraction on this instead (#603). Monotonic across clear/reset for the
-   * same reason as `idleNonce`.
+   * from `messages`: completed tools, patches, restore, removal. Streamed
+   * deltas replace `messages` on every frame, so the panel keys its
+   * extraction on this instead (#603).
    */
   reviewRevision: number
   pendingPermission?: { id: string; title: string; pattern?: string | string[]; always?: string[]; subagent?: PermissionSubagent }
-  /** Workspace-level, not per conversation: survives `reset` and `clear` (#619). */
+  /** Workspace-level, not per conversation: a `restore` leaves it (#619). */
   permissionRules: PermissionRuleInfo[]
   pendingQuestion?: { id: string; questions: QuestionInfo[] }
   agentsStatus?: AgentsStatusInfo
@@ -131,7 +130,6 @@ export type ChatState = {
 
 export type Action =
   | Outbound
-  | { type: "reset" }
   | { type: "clearPermission"; id: string }
   | { type: "clearQuestion"; id: string }
   | { type: "queueMessage"; message: QueuedMessage }
@@ -221,10 +219,6 @@ export { initial as initialChatState }
 
 export function reducer(state: ChatState, action: Action): ChatState {
   switch (action.type) {
-    case "reset":
-      // idleNonce is monotonic for the webview's lifetime — resetting it to 0
-      // would desync the flush hook's last-seen ref.
-      return { ...initial, selection: state.selection, modelCatalog: state.modelCatalog, context: state.context, connected: state.connected, commands: state.commands, permissionRules: state.permissionRules, idleNonce: state.idleNonce, reviewRevision: state.reviewRevision + 1 }
     case "ready":
       return { ...state, connected: action.connected, selection: action.selection }
     case "connected":
@@ -541,8 +535,6 @@ export function reducer(state: ChatState, action: Action): ChatState {
       return { ...state, queued: [...state.queued, action.message] }
     case "unqueueMessage":
       return { ...state, queued: state.queued.filter((q) => q.id !== action.id) }
-    case "clear":
-      return { ...initial, selection: state.selection, modelCatalog: state.modelCatalog, context: state.context, connected: state.connected, commands: state.commands, permissionRules: state.permissionRules, idleNonce: state.idleNonce, reviewRevision: state.reviewRevision + 1 }
     default:
       return state
   }

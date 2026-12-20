@@ -1214,13 +1214,6 @@ export class ChatView implements vscode.WebviewViewProvider {
         this.queueReviewHunkSync()
         void this.loadBaselines()
         return
-      case "clear":
-        this.messages = []
-        this.reviewHunks = {}
-        this.unreadTurn = undefined
-        this.baselines.load([])
-        this.saveActive()
-        return
       case "userMessage": {
         const blocks: ChatBlock[] = []
         if (msg.attachments) {
