@@ -31,10 +31,8 @@ import type {
   Inbound,
   Outbound,
   PermissionSubagent,
-  ToolUpdate as WireToolUpdate,
   Selection,
   ReviewChange,
-  ReviewChangeActor,
   ReviewHunkState,
 } from "../protocol"
 import { BUILTIN_COMMAND_NAMES, withBuiltinCommands } from "./builtin-commands"
@@ -57,6 +55,7 @@ import {
   samePath,
   turnChanges,
 } from "../../webview/src/review-extract"
+import { emptyTranscript, reduceTranscript, type Transcript } from "../../webview/src/transcript"
 import { reviewAllForPath } from "./review-actions"
 import { ReviewBaselines, type ReviewEntry } from "../review/baselines"
 import { BeforeDocuments, reviewedFile } from "../review/before-documents"
@@ -159,10 +158,27 @@ export class ChatView implements vscode.WebviewViewProvider {
    */
   private redoStack: ChatMessage[][] = []
   private manager: ConversationManager
-  private messages: ChatMessage[] = []
+  /**
+   * The open conversation as the webview holds it: `post` runs every message
+   * through the reducer the webview runs, so what is saved is what the panel
+   * shows (#864). Its `busy` and `aborting` are the webview's own; the
+   * session's are `turnActive` and `aborting` below.
+   */
+  private transcript: Transcript = emptyTranscript
+  private get messages(): ChatMessage[] {
+    return this.transcript.messages
+  }
+  private set messages(messages: ChatMessage[]) {
+    this.transcript = { ...this.transcript, messages }
+  }
+  private get reviewHunks(): Record<string, ReviewHunkState> {
+    return this.transcript.reviewHunks
+  }
+  private set reviewHunks(reviewHunks: Record<string, ReviewHunkState>) {
+    this.transcript = { ...this.transcript, reviewHunks }
+  }
   /** Webview ID of the user message currently awaiting a backend ID from the stream. */
   private pendingUserBackendID?: string
-  private reviewHunks: Record<string, ReviewHunkState> = {}
   /** Files reviewed against the text they had before the agent touched them (#809). */
   private readonly baselines: ReviewBaselines
   private readonly baselineFile: BaselineFile
@@ -1171,7 +1187,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     if (stored.some((a, i) => a !== attachments[i])) {
       this.messages = this.messages.map((m) => {
         if (m.id !== messageID) return m
-        // applyLocal built the attachment blocks in `attachments` order
+        // The reducer built the attachment blocks in `attachments` order
         // (before the text block), so a running index maps block -> source.
         let idx = 0
         return {
@@ -1207,138 +1223,30 @@ export class ChatView implements vscode.WebviewViewProvider {
   }
 
   private applyLocal(msg: Outbound) {
+    const { messages, reviewHunks } = this.transcript
+    this.transcript = reduceTranscript(this.transcript, msg)
+    // Saving stamps the conversation's date, which is when it last ran
+    // (#760), so a message that changed nothing must not save. A `restore`
+    // is one: it shows the webview what is held here.
+    if (this.messages !== messages || this.reviewHunks !== reviewHunks) this.saveActive()
     switch (msg.type) {
       case "restore":
-        this.messages = msg.messages.map((m) => ({ ...m, pending: false }))
-        this.reviewHunks = msg.reviewHunks ?? {}
         this.queueReviewHunkSync()
         void this.loadBaselines()
         return
-      case "userMessage": {
-        const blocks: ChatBlock[] = []
-        if (msg.attachments) {
-          for (const a of msg.attachments) {
-            blocks.push({
-              type: "attachment",
-              mime: a.mime,
-              filename: a.filename,
-              dataUrl: a.dataUrl,
-              bytes: a.bytes,
-              storageID: a.storageID,
-            })
-          }
-        }
-        blocks.push({ type: "text", text: msg.text })
-        this.messages = [
-          ...this.messages,
-          {
-            id: msg.id,
-            role: "user",
-            blocks,
-            ref: msg.ref,
-            backendID: msg.backendID,
-            mentions: msg.mentions,
-            conversationMentions: msg.conversationMentions,
-          },
-        ]
-        this.saveActive()
-        return
-      }
-      case "userMessageBackendID":
-        this.messages = this.messages.map((m) =>
-          m.id === msg.id ? { ...m, backendID: msg.backendID } : m,
-        )
-        this.saveActive()
-        return
-      case "userMessageContext":
-        this.messages = this.messages.map((m) =>
-          m.id === msg.id ? { ...m, context: msg.context } : m,
-        )
-        this.saveActive()
-        return
-      case "assistantStart":
-        // The stream can re-announce a message the transcript already holds
-        // (re-attach, trailing bookkeeping after a reload); a second row with
-        // the same id is never right (#585).
-        if (this.messages.some((m) => m.id === msg.id)) return
-        this.messages = [...this.messages, { id: msg.id, role: "assistant", blocks: [], pending: true }]
-        this.saveActive()
-        return
-      case "assistantSummary":
-        this.messages = this.messages.map((m) => (m.id === msg.id ? { ...m, summary: true } : m))
-        this.saveActive()
-        return
-      case "textDelta":
-        this.messages = appendText(this.messages, msg.id, "text", msg.delta)
-        this.saveActive()
-        return
-      case "reasoningDelta":
-        this.messages = appendText(this.messages, msg.id, "reasoning", msg.delta)
-        this.saveActive()
-        return
       case "tool":
-        this.messages = upsertTool(this.messages, msg.id, msg.update, msg.actor)
-        this.saveActive()
         // Only a completed tool can change the review set — extractChanges
         // skips every other status, so pending/running ticks would sync for
         // nothing.
         if (msg.update.status === "completed") this.queueReviewHunkSync()
         return
       case "patch":
-        this.messages = this.messages.map((m) =>
-          m.id === msg.id
-            ? { ...m, blocks: [...m.blocks, { type: "patch", files: msg.files, diff: msg.diff, actor: msg.actor }] }
-            : m,
-        )
-        this.saveActive()
         this.queueReviewHunkSync()
         // A step that changed files has ended: the turn's diff has them now.
         this.queueTurnDiff()
         return
       case "reviewHunkState":
-        this.reviewHunks = { ...this.reviewHunks }
-        if (msg.state) this.reviewHunks[msg.key] = msg.state
-        else delete this.reviewHunks[msg.key]
-        this.saveActive()
         this.queueReviewHunkSync()
-        return
-      case "assistantError":
-        this.messages = this.messages.map((m) =>
-          m.id === msg.id ? { ...m, error: msg.message, pending: false } : m,
-        )
-        this.saveActive()
-        return
-      case "assistantDone":
-        this.messages = this.messages.map((m) =>
-          m.id === msg.id ? { ...m, pending: false, usage: msg.usage } : m,
-        )
-        this.saveActive()
-        return
-      case "assistantUsage":
-        this.messages = this.messages.map((m) => (m.id === msg.id ? { ...m, usage: msg.usage } : m))
-        this.saveActive()
-        return
-      case "aborted": {
-        // Only the LAST pending assistant in the turn carries the Stopped
-        // badge; intermediate ones just clear pending. Otherwise multi-step
-        // turns (subtasks, retries) show several Stopped badges per abort.
-        let lastPendingIdx = -1
-        this.messages.forEach((m, i) => {
-          if (m.role === "assistant" && m.pending) lastPendingIdx = i
-        })
-        this.messages = this.messages.map((m, i) => {
-          if (m.role !== "assistant" || !m.pending) return m
-          if (i === lastPendingIdx) return { ...m, pending: false, stopped: true }
-          return { ...m, pending: false }
-        })
-        this.saveActive()
-        return
-      }
-      case "sessionIdle":
-        this.messages = this.messages.map((m) =>
-          m.role === "assistant" && m.pending ? { ...m, pending: false } : m,
-        )
-        this.saveActive()
         return
     }
   }
@@ -3324,46 +3232,4 @@ function collectSymbolFocus(activeRel: string | undefined, mentions: string[] | 
     push(parseMention(m).path)
   }
   return out
-}
-
-function appendText(
-  messages: ChatMessage[],
-  id: string,
-  kind: "text" | "reasoning",
-  delta: string,
-): ChatMessage[] {
-  return messages.map((message) => {
-    if (message.id !== id) return message
-    const last = message.blocks[message.blocks.length - 1]
-    if (last?.type === kind) {
-      return {
-        ...message,
-        blocks: [...message.blocks.slice(0, -1), { type: kind, text: last.text + delta }],
-      }
-    }
-    return { ...message, blocks: [...message.blocks, { type: kind, text: delta }] }
-  })
-}
-
-function upsertTool(
-  messages: ChatMessage[],
-  id: string,
-  update: WireToolUpdate,
-  actor?: ReviewChangeActor,
-): ChatMessage[] {
-  return messages.map((message) => {
-    if (message.id !== id) return message
-    const existing = message.blocks.findIndex((b) => b.type === "tool" && b.update.callID === update.callID)
-    if (existing >= 0) {
-      const blocks = message.blocks.slice()
-      const prev = blocks[existing]
-      blocks[existing] = {
-        type: "tool",
-        update,
-        actor: actor ?? (prev.type === "tool" ? prev.actor : undefined),
-      }
-      return { ...message, blocks }
-    }
-    return { ...message, blocks: [...message.blocks, { type: "tool", update, actor }] }
-  })
 }
