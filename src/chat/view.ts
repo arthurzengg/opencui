@@ -48,7 +48,6 @@ import { SubagentDispatch } from "./subagent-dispatch"
 import { relativeToCwd } from "./paths"
 import { emptyTranscript, reduceTranscript, type Transcript } from "../../webview/src/transcript"
 import { ReviewController } from "../review/controller"
-import type { EditorChange } from "../review/editor-changes"
 import { attachableConversationIDs, buildPrompt, mentionFiles, readMentions, readConversationMentions, parseMention } from "./prompt-builder"
 import { buildManifest } from "../workspace-context/manifest"
 import { collectAutoContext } from "../workspace-context/collector"
@@ -153,8 +152,8 @@ export class ChatView implements vscode.WebviewViewProvider {
   }
   /** Webview ID of the user message currently awaiting a backend ID from the stream. */
   private pendingUserBackendID?: string
-  /** The review of what the agent changed: its before-copies, the editors, Keep and Undo. */
-  private readonly review: ReviewController
+  /** The review of what the agent changed: its before-copies, the editors, Keep and Undo. The editor's commands call it. */
+  readonly review: ReviewController
   private contextUsageRequest = 0
   /** Names from the last `command.list` fetch — lets a custom command shadow a built-in. */
   private customCommandNames = new Set<string>()
@@ -2525,23 +2524,6 @@ export class ChatView implements vscode.WebviewViewProvider {
       if (message.role === "assistant") return message.id
     }
     return undefined
-  }
-
-  /** The review's commands, as the editor runs them. */
-  reviewChange(uri: string, version: number, change: EditorChange, action: ReviewHunkState) {
-    return this.review.settleChange(uri, version, change, action)
-  }
-
-  reviewNavigate(direction: 1 | -1) {
-    return this.review.navigate(direction)
-  }
-
-  reviewOpenDiff(target?: vscode.Uri | string, line?: unknown) {
-    return this.review.openDiff(target, line)
-  }
-
-  reviewEditorFile(target: vscode.Uri | undefined, action: ReviewHunkState) {
-    return this.review.settleEditorFile(target, action)
   }
 
   private async buildHtml(webview: vscode.Webview): Promise<string> {

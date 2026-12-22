@@ -2226,23 +2226,23 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
 
       const [rewrite] = editorChanges(turn.before["src/sample.ts"]!.text, text.sample)
       // A row drawn on an older text of the document answers for nothing.
-      await harness.chatView.reviewChange(sample.toString(), 3, rewrite!, "accepted")
+      await harness.chatView.review.settleChange(sample.toString(), 3, rewrite!, "accepted")
       await new Promise((r) => setTimeout(r, 150))
       expect(row()).toMatchObject({ additions: 2, deletions: 3 })
       expect(redrawn).not.toHaveBeenCalled()
-      await harness.chatView.reviewChange(sample.toString(), 4, rewrite!, "accepted")
+      await harness.chatView.review.settleChange(sample.toString(), 4, rewrite!, "accepted")
       await until(() => row()?.additions === 0)
       expect(row()).toMatchObject({ additions: 0, deletions: 2 })
       expect(redrawn).toHaveBeenCalledTimes(1)
 
       const [whole] = editorChanges(null, text.created)
-      await harness.chatView.reviewChange(created.toString(), 2, whole!, "rejected")
+      await harness.chatView.review.settleChange(created.toString(), 2, whole!, "rejected")
       expect(onDisk("created.txt")).toBe(text.created)
       await endTurn()
       // The turn's end redraws the rows, now with Undo.
       expect(redrawn).toHaveBeenCalledTimes(2)
       expect(undoCommands()).toEqual([UNDO_CHANGE])
-      await harness.chatView.reviewChange(created.toString(), 2, whole!, "rejected")
+      await harness.chatView.review.settleChange(created.toString(), 2, whole!, "rejected")
       expect(onDisk("created.txt")).toBeNull()
     } finally {
       workspace.textDocuments = []
@@ -2272,7 +2272,7 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
         vi.mocked(vscode.commands.executeCommand).mock.calls.filter(([command]) => command === "vscode.diff").map(([, left, right, title, options]) => ({ left: left as vscode.Uri, right: String(right), title, line: (options as { selection?: vscode.Range }).selection?.start.line }))
       const opened = diffs().length
       // From a change's row: the file and the change's line.
-      await harness.chatView.reviewOpenDiff(sample.toString(), 18)
+      await harness.chatView.review.openDiff(sample.toString(), 18)
       expect(diffs().at(-1)).toMatchObject({ right: sample.toString(), title: "sample.ts (changes by opencode)", line: 18 })
       const { left } = diffs().at(-1)!
       const provider = vi.mocked(vscode.workspace.registerTextDocumentContentProvider).mock.calls.at(-1)![1]
@@ -2280,10 +2280,10 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
 
       // From an editor's title: the file, then the editor it is in, which is no line.
       activeEditor.activeTextEditor = editorOf("src/sample.ts", 14)
-      await harness.chatView.reviewOpenDiff(sample, { groupId: 1, editorIndex: 0 })
+      await harness.chatView.review.openDiff(sample, { groupId: 1, editorIndex: 0 })
       expect(diffs().at(-1)).toMatchObject({ title: "sample.ts (changes by opencode)", line: 14 })
       // A file the review does not hold has no diff.
-      await harness.chatView.reviewOpenDiff(fileUri("README.md"))
+      await harness.chatView.review.openDiff(fileUri("README.md"))
       expect(diffs()).toHaveLength(opened + 2)
 
       // Kept, the file reads the same on both sides.
@@ -2336,21 +2336,21 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
       // The deleted file has no editor whose title could show the buttons.
       expect(pendingUris()).toEqual(["created.txt", "notes.md", "shell.txt", "src/sample.ts"].map((path) => fileUri(path).toString()))
 
-      await harness.chatView.reviewEditorFile(fileUri("created.txt"), "rejected")
+      await harness.chatView.review.settleEditorFile(fileUri("created.txt"), "rejected")
       expect(onDisk("created.txt")).toBe(turn.after["created.txt"]!.text)
-      await harness.chatView.reviewEditorFile(fileUri("notes.md"), "accepted")
+      await harness.chatView.review.settleEditorFile(fileUri("notes.md"), "accepted")
       await until(() => item().text === "$(diff) 5 changes to review")
       expect(pendingUris()).not.toContain(fileUri("notes.md").toString())
 
       await endTurn()
-      await harness.chatView.reviewEditorFile(fileUri("created.txt"), "rejected")
+      await harness.chatView.review.settleEditorFile(fileUri("created.txt"), "rejected")
       expect(onDisk("created.txt")).toBeNull()
       // Run by name the command has no file: it is the active editor's, and
       // in the file's diff either side stands for the file.
-      await harness.chatView.reviewOpenDiff(fileUri("shell.txt"))
+      await harness.chatView.review.openDiff(fileUri("shell.txt"))
       const [, beforeSide] = vi.mocked(vscode.commands.executeCommand).mock.calls.findLast(([command]) => command === "vscode.diff")!
       activeEditor.activeTextEditor = { ...editorOf("shell.txt"), document: { uri: beforeSide } }
-      await harness.chatView.reviewEditorFile(undefined, "accepted")
+      await harness.chatView.review.settleEditorFile(undefined, "accepted")
       await until(() => item().text === "$(diff) 3 changes to review")
       expect(rows()!.files.map((file) => file.path)).toEqual(["doomed.txt", "src/sample.ts"])
     })
@@ -2366,7 +2366,7 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
       vi.mocked(vscode.window.showTextDocument).mockImplementation((async (document: vscode.TextDocument) => (activeEditor.activeTextEditor = editorOf(document.uri.fsPath.replace("/ws/", "")))) as unknown as typeof vscode.window.showTextDocument)
       const visited: string[] = []
       for (let step = 0; step < 8; step++) {
-        await harness.chatView.reviewNavigate(1)
+        await harness.chatView.review.navigate(1)
         const editor = activeEditor.activeTextEditor as ReturnType<typeof editorOf> & { title?: string }
         visited.push(editor.title ?? `${editor.document.uri.fsPath.replace("/ws/", "")} ${editor.selection.active.line}`)
       }
@@ -2683,7 +2683,7 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
       try {
         await runToFirstStep()
         await endTurn()
-        await harness.chatView.reviewChange(sample.toString(), 4, editorChanges(turn.before["src/sample.ts"]!.text, text)[0]!, "accepted")
+        await harness.chatView.review.settleChange(sample.toString(), 4, editorChanges(turn.before["src/sample.ts"]!.text, text)[0]!, "accepted")
         await until(() => rows()!.files.find((file) => file.path === "src/sample.ts")?.additions === 0)
         put(turn.before)
         const prompt = harness.posted.find((m): m is Extract<Outbound, { type: "userMessage" }> => m.type === "userMessage")!.id
