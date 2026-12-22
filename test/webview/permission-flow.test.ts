@@ -40,13 +40,12 @@ describe("reducer — permission flow", () => {
     expect(state.pendingPermission?.subagent).toEqual(subagent)
   })
 
-  it("permissionRules replaces the list and survives reset and clear (#619)", () => {
+  it("permissionRules replaces the list and survives a conversation switch (#619)", () => {
     const rules = [{ id: "r1", permission: "bash", pattern: "git *", createdAt: 1 }]
     const withRules = reducer(initialChatState, { type: "permissionRules", rules })
     expect(withRules.permissionRules).toEqual(rules)
     // Rules are workspace-level, not per conversation.
-    expect(reducer(withRules, { type: "reset" }).permissionRules).toEqual(rules)
-    expect(reducer(withRules, { type: "clear" }).permissionRules).toEqual(rules)
+    expect(reducer(withRules, { type: "restore", conversationID: "c2", messages: [] }).permissionRules).toEqual(rules)
     expect(reducer(withRules, { type: "permissionRules", rules: [] }).permissionRules).toEqual([])
   })
 

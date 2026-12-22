@@ -785,6 +785,26 @@ describe("ChatView harness: attachment storage", () => {
     }
   }
 
+  // Storing the bytes puts new messages in the conversation the host holds:
+  // the rest of what it holds has to come through that (#864).
+  it("leaves the conversation's review marks alone when it stores a sent attachment", async () => {
+    const seed = { ...seededConversation([{ type: "text", text: "earlier" }]), reviewHunks: { "call_1:src/a.ts:h1": "accepted" as const } }
+    const view = await freshChatView([seed], "/storage-marks")
+    await view.send({ type: "mounted" })
+    await view.send({
+      type: "send",
+      text: "look at this screenshot",
+      attachments: [{ id: "att_1", mime: "image/png", filename: "shot.png", dataUrl: `data:image/png;base64,${PNG_B64}`, bytes: PNG_BYTES.byteLength }],
+    })
+    await until(() => server.prompts.length === 1)
+    await view.chatView.flushPersist()
+
+    const [saved] = view.workspaceState.get(CONVERSATIONS_KEY) as SavedConversation[]
+    expect(saved!.messages.at(-1)!.blocks[0]).toMatchObject({ type: "attachment", storageID: expect.stringMatching(/^att_/) })
+    expect(saved!.reviewHunks).toEqual(seed.reviewHunks)
+    view.disposeView()
+  })
+
   it("stores sent attachment bytes on disk, strips them from workspaceState, and points the prompt at the file", async () => {
     // fsFiles is shared across the file's tests; diff keys instead of
     // grabbing the first match so leftovers from other tests can't leak in.
@@ -2114,6 +2134,9 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     await until(() => harness.posted.some((m) => m.type === "reviewHunkState"))
     const settled = harness.posted.filter((m): m is Extract<Outbound, { type: "reviewHunkState" }> => m.type === "reviewHunkState")
     expect(settled.every((m) => m.state === "accepted" && m.key.includes("src/sample.ts"))).toBe(true)
+    // A mark is saved when it is set, with no message changing beside it (#864).
+    await harness.chatView.flushPersist()
+    expect(savedConversations()[0]!.reviewHunks).toEqual(Object.fromEntries(settled.map((m) => [m.key, "accepted"])))
   })
 
   // The other way round the card had no row for the file between the two
@@ -3006,5 +3029,65 @@ describe("ChatView harness: a prompt the server refuses (#831)", () => {
     expect(shown()).toEqual(["The request was refused by the scratch provider."])
     await harness.chatView.flushPersist()
     expect(replies().map((m) => m.error)).toEqual(["The request was refused by the scratch provider."])
+  })
+})
+
+describe("ChatView harness: what is saved is what the panel showed (#864)", () => {
+  const idles = () => harness.posted.filter((m) => m.type === "sessionIdle").length
+
+  /** A turn whose reply is being written. */
+  async function replying() {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "long task" })
+    server.push({ type: "message.updated", info: { id: "msg_a", role: "assistant", sessionID: SESSION_ID } })
+    server.push({
+      type: "message.part.updated",
+      part: { id: "part_1", messageID: "msg_a", sessionID: SESSION_ID, type: "text", text: "Working" },
+    })
+    await until(() => harness.posted.some((m) => m.type === "textDelta"))
+  }
+
+  async function replied() {
+    await replying()
+    server.push({ type: "message.updated", info: { id: "msg_a", role: "assistant", sessionID: SESSION_ID, finish: "stop" } })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() > 0)
+  }
+
+  async function saved() {
+    await harness.chatView.flushPersist()
+    return savedConversations()[0]!
+  }
+
+  // The panel takes no new reply while a Stop settles, so one saved then
+  // showed up after a reload, empty, under the reply that reads Stopped.
+  it("leaves out a reply the server starts while a Stop settles", async () => {
+    await replying()
+    await harness.send({ type: "abort" })
+    server.push({ type: "message.updated", info: { id: "msg_b", role: "assistant", sessionID: SESSION_ID } })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() > 0)
+
+    expect((await saved()).messages.map((m) => [m.role, m.stopped])).toEqual([["user", undefined], ["assistant", true]])
+  })
+
+  it("drops a reply the server removed", async () => {
+    await replied()
+    server.push({ type: "message.removed", sessionID: SESSION_ID, messageID: "msg_a" })
+    await until(() => harness.posted.some((m) => m.type === "messageRemoved"))
+
+    expect((await saved()).messages.map((m) => m.role)).toEqual(["user"])
+  })
+
+  // Saving stamps the conversation's date, which is when it last ran (#760).
+  it("does not take a message that changed nothing for activity", async () => {
+    await replied()
+    const { updatedAt } = await saved()
+    // The stream drops with no turn running, and the panel is told the
+    // session is idle, as it was.
+    server.dropClients()
+    await until(() => idles() > 1)
+
+    expect((await saved()).updatedAt).toBe(updatedAt)
   })
 })
