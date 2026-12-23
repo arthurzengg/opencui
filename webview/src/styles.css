@@ -1056,6 +1056,8 @@ button:focus-visible {
   /* No transition: .messages:hover changes an inherited property, and
      animating it would recalc style for every turn and code block per frame. */
   transition: none;
+  /* Keep composer edits from repainting the transcript. */
+  contain: paint;
 }
 .messages:hover {
   scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
@@ -1072,6 +1074,11 @@ button:focus-visible {
    of the shared scroll container and they overlap as you scroll up. */
 .turn {
   display: block;
+  /* Offscreen turns are skipped by layout and paint. Without this every
+     composer keystroke lays out and paints the whole long conversation;
+     Chromium remembers each turn's measured height once it has rendered. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1200px;
 }
 /* Reserve a roughly viewport-tall slot under the most recent turn so scrolling
    to the bottom lands its user question at the top of the view (ChatGPT-style),
