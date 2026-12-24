@@ -55,6 +55,18 @@ export function answerStartIndex(blocks: Block[]): number {
   return 0
 }
 
+/**
+ * The answer as the model wrote it: the text of the answer region, one block
+ * after the other. Empty when the message ends on activity or holds no words.
+ */
+export function answerMarkdown(blocks: Block[]): string {
+  return blocks
+    .slice(answerStartIndex(blocks))
+    .flatMap((block) => (block.type === "text" ? [block.text] : []))
+    .join("\n\n")
+    .trim()
+}
+
 export type ProcessTitle = {
   title: string
   /**

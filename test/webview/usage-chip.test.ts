@@ -37,7 +37,7 @@ describe("usage chip stylesheet", () => {
   })
 
   it("keeps the chip row free of a forward fill, which would stack the overlay under the sticky bubble (#742)", () => {
-    expect(ruleBody(".msg-usage-row")).not.toMatch(/animation:.*(both|forwards)/)
+    expect(ruleBody(".msg-foot")).not.toMatch(/animation:.*(both|forwards)/)
     expect(ruleBody(".msg-usage-popover.is-below")).toContain("top: calc(100% + 6px)")
   })
 
@@ -62,7 +62,7 @@ describe("usage chip stylesheet", () => {
   })
 
   it("keeps the chip right-aligned in its own row", () => {
-    const row = ruleBody(".msg-usage-row")
+    const row = ruleBody(".msg-foot")
     expect(row).toContain("display: flex")
     expect(row).toContain("justify-content: flex-end")
   })
