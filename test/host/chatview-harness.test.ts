@@ -803,6 +803,40 @@ describe("ChatView harness: attachment storage", () => {
     }
   }
 
+  it("warns with the chat's title when its transcript cannot be loaded", async () => {
+    const warn = vi.mocked(vscode.window.showWarningMessage)
+    warn.mockClear()
+    const storageBase = "/store-broken"
+    fsFiles.set(
+      `file://${storageBase}/conversations/conv_bad/0.json`,
+      new TextEncoder().encode("{broken"),
+    )
+    const workspaceState = makeMemento()
+    await workspaceState.update(CONVERSATION_INDEX_KEY, [
+      { id: "conv_bad", title: "broken chat", createdAt: 1, updatedAt: 1, messageCount: 1 },
+    ])
+    await workspaceState.update(ACTIVE_CONVERSATION_KEY, "conv_bad")
+    const context = {
+      workspaceState,
+      globalState: makeMemento(),
+      extensionUri: vscode.Uri.file("/ext"),
+      storageUri: vscode.Uri.file(storageBase),
+      subscriptions: [],
+    } as unknown as vscode.ExtensionContext
+    const prefs = { get: () => ({}), onChange: vi.fn(() => ({ dispose: vi.fn() })) } as unknown as Preferences
+    const chatView = new ChatView(
+      context,
+      harness.servers,
+      prefs,
+      {} as RecentEditsTracker,
+      new AgentTaskStore(makeMemento() as unknown as vscode.Memento),
+    )
+    const fake = makeFakeWebviewView()
+    await chatView.resolveWebviewView(fake.view)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"broken chat"'))
+    fake.disposeView()
+  })
+
   // Storing the bytes puts new messages in the conversation the host holds:
   // the rest of what it holds has to come through that (#864).
   it("leaves the conversation's review marks alone when it stores a sent attachment", async () => {
@@ -817,8 +851,10 @@ describe("ChatView harness: attachment storage", () => {
     await until(() => server.prompts.length === 1)
     await view.chatView.flushPersist()
 
-    const [saved] = view.workspaceState.get(CONVERSATIONS_KEY) as SavedConversation[]
-    expect(saved!.messages.at(-1)!.blocks[0]).toMatchObject({ type: "attachment", storageID: expect.stringMatching(/^att_/) })
+    const [saved] = view.workspaceState.get(CONVERSATION_INDEX_KEY) as Array<{ reviewHunks?: unknown }>
+    const bytes = fsFiles.get("file:///storage-marks/conversations/conv_seed/0.json")!
+    const messages = JSON.parse(new TextDecoder().decode(bytes)) as SavedConversation["messages"]
+    expect(messages.at(-1)!.blocks[0]).toMatchObject({ type: "attachment", storageID: expect.stringMatching(/^att_/) })
     expect(saved!.reviewHunks).toEqual(seed.reviewHunks)
     view.disposeView()
   })

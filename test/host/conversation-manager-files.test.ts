@@ -187,6 +187,7 @@ describe("ConversationManager file-backed transcripts", () => {
     const { context, seed } = fakeContext(storage)
     const manager = new ConversationManager(context)
     const id = manager.getActiveID()
+    manager.rename(id, "broken chat")
     const messages = Array.from({ length: MESSAGES_PER_CHUNK + 4 }, (_, i) => message(`m${i}`))
     manager.saveActiveSnapshot(snap(messages))
     await manager.flushPersist()
@@ -196,6 +197,7 @@ describe("ConversationManager file-backed transcripts", () => {
     const reloaded = new ConversationManager(context)
     await reloaded.load()
     expect(reloaded.loadActiveSnapshot().messages).toEqual([])
+    expect(reloaded.failedLoadTitles()).toEqual(["broken chat"])
     reloaded.saveActiveSnapshot(snap([message("new")]))
     await reloaded.flushPersist()
 
@@ -341,5 +343,133 @@ describe("ConversationManager file-backed transcripts", () => {
     await Promise.all([first, second])
 
     expect(readChunk(storage, id, 0)!.map((m) => m.id)).toEqual(["m0", "m1", "m2"])
+  })
+
+  it("reads a longer last chunk when metadata count is behind", async () => {
+    const storage = "/test-conv-files/longer-last-chunk"
+    clearStorage(storage)
+    const { context, seed } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    const messages = Array.from({ length: 20 }, (_, i) => message(`m${i}`))
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+    const grown = messages.concat(message("m20"))
+    manager.saveActiveSnapshot(snap(grown))
+    await manager.flushPersist()
+    const meta = (seed.get(CONVERSATION_INDEX_KEY) as StoredConversation[]).find((c) => c.id === id)!
+    meta.messageCount = 20 // metadata update did not land
+
+    const reloaded = new ConversationManager(context)
+    await reloaded.load()
+    expect(reloaded.failedLoadTitles()).toEqual([])
+    expect(reloaded.loadActiveSnapshot().messages.map((m) => m.id)).toEqual(grown.map((m) => m.id))
+    await reloaded.flushPersist()
+    expect(
+      (seed.get(CONVERSATION_INDEX_KEY) as StoredConversation[]).find((c) => c.id === id)!.messageCount,
+    ).toBe(21)
+  })
+
+  it("reads a short chunk where an interrupted save cut the chat", async () => {
+    const storage = "/test-conv-files/short-last-chunk"
+    clearStorage(storage)
+    const { context, seed, workspaceState } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    const messages = Array.from({ length: MESSAGES_PER_CHUNK * 2 + 8 }, (_, i) => message(`m${i}`))
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+    const changed = messages.slice(0, 10)
+    manager.saveActiveSnapshot(snap(changed))
+    workspaceState.update.mockRejectedValueOnce(new Error("metadata failed"))
+    await expect(manager.flushPersist()).rejects.toThrow("metadata failed")
+    expect(fsFiles.has(`file://${storage}/conversations/${id}/1.json`)).toBe(true)
+
+    const reloaded = new ConversationManager(context)
+    await reloaded.load()
+    expect(reloaded.failedLoadTitles()).toEqual([])
+    expect(reloaded.loadActiveSnapshot().messages.map((m) => m.id)).toEqual(changed.map((m) => m.id))
+    await reloaded.flushPersist()
+    expect(fsFiles.has(`file://${storage}/conversations/${id}/1.json`)).toBe(false)
+    expect(
+      (seed.get(CONVERSATION_INDEX_KEY) as StoredConversation[]).find((c) => c.id === id)!.messageCount,
+    ).toBe(10)
+  })
+
+  it("writes metadata counts from the chunk plan when a message arrives mid-write", async () => {
+    const storage = "/test-conv-files/plan-counts"
+    clearStorage(storage)
+    const { context, seed } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    const messages = Array.from({ length: 20 }, (_, i) => message(`m${i}`))
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+
+    const write = vi.mocked(vscode.workspace.fs.writeFile)
+    const original = write.getMockImplementation()!
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    write.mockClear()
+    write.mockImplementationOnce(async (uri, content) => {
+      await gate
+      return original(uri, content)
+    })
+
+    const firstGrowth = messages.concat(message("m20"))
+    manager.saveActiveSnapshot(snap(firstGrowth))
+    const first = manager.flushPersist()
+    await Promise.resolve()
+    expect(write).toHaveBeenCalledTimes(1)
+    const secondGrowth = firstGrowth.concat(message("m21"))
+    manager.saveActiveSnapshot(snap(secondGrowth))
+    release()
+    await first
+
+    const stored = () => (seed.get(CONVERSATION_INDEX_KEY) as StoredConversation[]).find((c) => c.id === id)!
+    expect(stored().messageCount).toBe(21)
+    expect(readChunk(storage, id, 1)).toHaveLength(5)
+
+    await manager.flushPersist()
+    expect(stored().messageCount).toBe(22)
+    expect(readChunk(storage, id, 1)).toHaveLength(6)
+  })
+
+  it("brings over legacy conversations missing from the index", async () => {
+    const storage = "/test-conv-files/merge-legacy"
+    clearStorage(storage)
+    const { context, seed } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    manager.saveActiveSnapshot(snap([message("a1"), message("a2")]))
+    await manager.flushPersist()
+
+    const legacyOld: SavedConversation = {
+      id: "conv_old",
+      title: "from older build",
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [message("old1"), message("old2")],
+    }
+    seed.set(CONVERSATIONS_KEY, [
+      { id, title: "duplicate of index", createdAt: 1, updatedAt: 1, messages: [message("dup")] },
+      legacyOld,
+    ])
+    seed.set(ACTIVE_CONVERSATION_KEY, "conv_old")
+
+    const merged = new ConversationManager(context)
+    await merged.load()
+    expect(merged.summaries().map((s) => s.id).sort()).toEqual([id, "conv_old"].sort())
+    expect(merged.getActiveID()).toBe("conv_old")
+    expect(merged.loadActiveSnapshot().messages.map((m) => m.id)).toEqual(["old1", "old2"])
+
+    await merged.flushPersist()
+    const stored = seed.get(CONVERSATION_INDEX_KEY) as StoredConversation[]
+    expect(stored.map((c) => c.id).sort()).toEqual([id, "conv_old"].sort())
+    expect(stored.find((c) => c.id === "conv_old")!.messageCount).toBe(2)
+    expect(seed.has(CONVERSATIONS_KEY)).toBe(false)
+    expect(readChunk(storage, "conv_old", 0)).toEqual(legacyOld.messages)
   })
 })

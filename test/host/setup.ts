@@ -163,6 +163,17 @@ vi.mock("vscode", () => {
         delete: vi.fn(async (uri: Uri) => {
           fsFiles.delete(uri.toString())
         }),
+        readDirectory: vi.fn(async (uri: Uri) => {
+          const prefix = uri.toString().replace(/\/$/, "") + "/"
+          const names = new Map<string, number>()
+          for (const key of fsFiles.keys()) {
+            if (!key.startsWith(prefix)) continue
+            const rest = key.slice(prefix.length)
+            if (rest.includes("/")) continue
+            names.set(rest, 1)
+          }
+          return [...names.entries()]
+        }),
       },
       onDidChangeTextDocument: vi.fn(() => ({ dispose: vi.fn() })),
       onDidCloseTextDocument: vi.fn(() => ({ dispose: vi.fn() })),

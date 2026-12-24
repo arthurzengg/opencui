@@ -78,29 +78,43 @@ export class ConversationFileStore {
     if (!this.dir) return undefined
     const dir = this.conversationDir(id)
     if (!dir) return undefined
-    const chunks = this.chunkCount(count)
-    if (chunks === 0) return []
-    const decoder = new TextDecoder()
+    let entries: Array<[string, unknown]>
     try {
-      const results = await Promise.all(
-        Array.from({ length: chunks }, async (_, index) => {
-          const uri = this.chunkUri(id, index)!
-          const bytes = await vscode.workspace.fs.readFile(uri)
-          const result = JSON.parse(decoder.decode(bytes)) as unknown
-          const expected =
-            index === chunks - 1 ? count - index * MESSAGES_PER_CHUNK : MESSAGES_PER_CHUNK
-          if (!Array.isArray(result) || result.length !== expected) {
-            throw new Error("conversation chunk does not match its metadata")
-          }
-          return result as ChatMessage[]
-        }),
-      )
-      const messages: ChatMessage[] = []
-      for (const result of results) messages.push(...result)
-      return messages
+      entries = await vscode.workspace.fs.readDirectory(dir)
     } catch {
-      return undefined
+      return count === 0 ? [] : undefined
     }
+    const indices = entries
+      .map(([name]) => /^(\d+)\.json$/.exec(name))
+      .filter((match): match is RegExpExecArray => match !== null)
+      .map((match) => Number(match[1]))
+      .sort((a, b) => a - b)
+    // An empty conversation has no directory or no chunk files. With a
+    // positive count, no files means the transcript disappeared: fail the
+    // load instead of treating the chat as empty.
+    if (indices.length === 0) return count === 0 ? [] : undefined
+    if (indices[0] !== 0) return undefined
+    const decoder = new TextDecoder()
+    const messages: ChatMessage[] = []
+    let expected = 0
+    for (const index of indices) {
+      if (index !== expected) return undefined
+      expected++
+      let result: unknown
+      try {
+        const uri = this.chunkUri(id, index)!
+        const bytes = await vscode.workspace.fs.readFile(uri)
+        result = JSON.parse(decoder.decode(bytes)) as unknown
+      } catch {
+        return undefined
+      }
+      if (!Array.isArray(result)) return undefined
+      messages.push(...(result as ChatMessage[]))
+      // A short chunk is where an interrupted save cut the conversation;
+      // chunks past it are leftovers from the previous, longer version.
+      if (result.length < MESSAGES_PER_CHUNK) break
+    }
+    return messages
   }
 
   async writeChunk(id: string, index: number, messages: ChatMessage[]): Promise<void> {

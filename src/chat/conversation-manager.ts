@@ -86,7 +86,18 @@ export class ConversationManager {
     this.files = base ? new ConversationFileStore(base) : undefined
     const storedIndex = context.workspaceState.get<PersistedEntry[]>(CONVERSATION_INDEX_KEY)
     const legacyStored = context.workspaceState.get<PersistedEntry[]>(CONVERSATIONS_KEY)
-    const stored = storedIndex ?? legacyStored
+    let stored = storedIndex ?? legacyStored
+    let mergedLegacyExtras = false
+    if (storedIndex !== undefined && legacyStored?.length) {
+      // A downgraded build keeps writing to the legacy key. Bring over
+      // conversations it created (or touched) that the index does not know.
+      const known = new Set(storedIndex.map((entry) => entry.id))
+      const extras = legacyStored.filter((entry) => !known.has(entry.id))
+      if (extras.length) {
+        stored = [...storedIndex, ...extras]
+        mergedLegacyExtras = true
+      }
+    }
     this.legacyConversationsToClear = legacyStored !== undefined
     this.activeID = context.workspaceState.get<string>(ACTIVE_CONVERSATION_KEY) ?? ""
     this.persistedActiveID = this.activeID
@@ -108,7 +119,7 @@ export class ConversationManager {
         return { ...entry, messages: [] } as SavedConversation
       })
       this.persistedMetadataJSON =
-        sawLegacy || storedIndex === undefined
+        sawLegacy || storedIndex === undefined || mergedLegacyExtras
           ? undefined
           : JSON.stringify(
               this.conversations.map((c) =>
@@ -149,9 +160,19 @@ export class ConversationManager {
         this.loadedMessages.add(id)
         this.failedLoads.delete(id)
         this.persistedMessages.set(id, messages)
-        this.persistedChunks.set(id, files.chunkCount(messages.length))
+        this.persistedChunks.set(
+          id,
+          Math.max(files.chunkCount(messages.length), files.chunkCount(count)),
+        )
         this.messageCounts.set(id, messages.length)
       }),
+    )
+  }
+
+  /** Titles of conversations whose transcript chunks could not be read. */
+  failedLoadTitles(): string[] {
+    return [...this.failedLoads].map(
+      (id) => this.conversations.find((c) => c.id === id)?.title ?? id,
     )
   }
 
@@ -380,10 +401,15 @@ export class ConversationManager {
     }
     const files = this.files
     const writes: Promise<void>[] = []
+    const counts = new Map<string, number>()
     const plans: Array<{ id: string; messages: ChatMessage[]; chunks: number; stale: number[] }> = []
     for (const conversation of this.conversations) {
-      if (!this.loadedMessages.has(conversation.id)) continue
+      if (!this.loadedMessages.has(conversation.id)) {
+        counts.set(conversation.id, this.messageCounts.get(conversation.id) ?? 0)
+        continue
+      }
       const messages = conversation.messages
+      counts.set(conversation.id, messages.length)
       const chunks = files.chunkCount(messages.length)
       const previous = this.persistedMessages.get(conversation.id)
       const previousChunks =
@@ -413,10 +439,7 @@ export class ConversationManager {
     if (writes.length) await Promise.all(writes)
 
     const metadata = this.conversations.map((c) =>
-      toStoredConversation(
-        c,
-        this.loadedMessages.has(c.id) ? c.messages.length : (this.messageCounts.get(c.id) ?? 0),
-      ),
+      toStoredConversation(c, counts.get(c.id) ?? 0),
     )
     const metadataJSON = JSON.stringify(metadata)
     if (metadataJSON !== this.persistedMetadataJSON) {
