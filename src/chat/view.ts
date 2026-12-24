@@ -439,6 +439,20 @@ export class ChatView implements vscode.WebviewViewProvider {
   async resolveWebviewView(view: vscode.WebviewView) {
     log("ChatView.resolveWebviewView called")
     this.view = view
+    try {
+      await this.manager.load()
+    } catch (e) {
+      log("conversation load failed", e)
+    }
+    const failedLoads = this.manager.failedLoadTitles()
+    if (failedLoads.length > 0) {
+      const titles = failedLoads.map((title) => `"${title}"`).join(", ")
+      log("conversation chunks failed to load", failedLoads)
+      void vscode.window.showWarningMessage(
+        `OpenCode Panel: couldn't load ${titles}. The saved transcript was left untouched, and new messages in that chat won't be saved.`,
+      )
+    }
+    this.applyActiveSnapshot()
     view.webview.options = {
       enableScripts: true,
       localResourceRoots: [
