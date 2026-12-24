@@ -6,6 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.4] - 2026-12-24
+
+### Changed
+
+- Conversations are stored in files in the extension's workspace storage, no longer inside VS Code's workspace state. While a reply streamed, every save wrote the whole history of every conversation in the workspace through that state, once a second, and a very long history stalled VS Code until the turn ended (reported with a history of 97 MB). A save now writes only the part of the conversation that changed. Existing conversations are moved over after the update, the first time the panel saves. If a conversation's files cannot be read, a warning names it, its files are left untouched, and what is typed there is not saved until they can be read again. Going back to 2.1.3 or earlier after this update: the older version starts on an empty conversation and lists the earlier ones in its history as opencode sessions, which open from there, and a conversation made on it is brought over when you update again. Contributed by masterjg (#854, #855).
+
+### Fixed
+
+- A reply that the server starts while a Stop is settling no longer comes back after a reload. The panel dropped it and the saved conversation kept it, so a reload showed the stopped reply's answer folded into a Process box with an empty reply after it (#864, #865).
+- A message the server removed from a conversation no longer comes back after a reload (#864, #865).
+- A connection to the server that drops while nothing runs no longer moves the open conversation's date in the history list to now (#864, #865).
+
 ## [2.1.3] - 2026-12-19
 
 ### Added
