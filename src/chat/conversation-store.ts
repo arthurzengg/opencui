@@ -78,26 +78,32 @@ export class ConversationFileStore {
     if (!this.dir) return undefined
     const dir = this.conversationDir(id)
     if (!dir) return undefined
+    // A chat saved as empty is empty, whatever its folder still holds (#875).
+    if (count === 0) return []
     let entries: Array<[string, unknown]>
     try {
       entries = await vscode.workspace.fs.readDirectory(dir)
     } catch {
-      return count === 0 ? [] : undefined
+      return undefined
     }
     const indices = entries
       .map(([name]) => /^(\d+)\.json$/.exec(name))
       .filter((match): match is RegExpExecArray => match !== null)
       .map((match) => Number(match[1]))
       .sort((a, b) => a - b)
-    // An empty conversation has no directory or no chunk files. With a
-    // positive count, no files means the transcript disappeared: fail the
-    // load instead of treating the chat as empty.
-    if (indices.length === 0) return count === 0 ? [] : undefined
+    // The count says there are messages, so no files means the transcript
+    // disappeared: fail the load instead of treating the chat as empty.
     if (indices[0] !== 0) return undefined
     const decoder = new TextDecoder()
     const messages: ChatMessage[] = []
     let expected = 0
     for (const index of indices) {
+      // A shortened chat's count is saved before its old chunk files are
+      // deleted, and a failed delete is not retried: once the chunks read add
+      // up to the count the chat ends, and a file past that was left behind
+      // (#875). The price: a chat that grew from exactly that many messages
+      // in a save whose count did not land reads as it was before the save.
+      if (messages.length === count) break
       if (index !== expected) return undefined
       expected++
       let result: unknown

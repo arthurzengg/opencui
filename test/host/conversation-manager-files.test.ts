@@ -49,8 +49,12 @@ function message(id: string, text = id, payload = ""): SavedConversation["messag
   }
 }
 
+function chunkKey(storageBase: string, id: string, index: number) {
+  return `file://${storageBase}/conversations/${id}/${index}.json`
+}
+
 function readChunk(storageBase: string, id: string, index: number) {
-  const bytes = fsFiles.get(`file://${storageBase}/conversations/${id}/${index}.json`)
+  const bytes = fsFiles.get(chunkKey(storageBase, id, index))
   return bytes ? (JSON.parse(new TextDecoder().decode(bytes)) as SavedConversation["messages"]) : undefined
 }
 
@@ -471,5 +475,50 @@ describe("ConversationManager file-backed transcripts", () => {
     expect(stored.find((c) => c.id === "conv_old")!.messageCount).toBe(2)
     expect(seed.has(CONVERSATIONS_KEY)).toBe(false)
     expect(readChunk(storage, "conv_old", 0)).toEqual(legacyOld.messages)
+  })
+
+  // A shortened chat deletes the chunk files it no longer needs after its
+  // count is saved; a delete that does not land leaves them in the folder.
+  it.each([
+    { cut: "three chunks to one, both old chunks left", from: MESSAGES_PER_CHUNK * 3, to: MESSAGES_PER_CHUNK, left: [1, 2] },
+    { cut: "three chunks to one, the last old chunk left past a gap", from: MESSAGES_PER_CHUNK * 3, to: MESSAGES_PER_CHUNK, left: [2] },
+    { cut: "its only turn undone, the chunk left", from: 2, to: 0, left: [0] },
+    { cut: "two chunks to nothing, the second left", from: MESSAGES_PER_CHUNK + 4, to: 0, left: [1] },
+  ])("ends a shortened chat at its count ($cut) (#875)", async ({ from, to, left }) => {
+    const storage = `/test-conv-files/left-behind-${from}-${to}-${left.join("-")}`
+    clearStorage(storage)
+    const { context } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const id = manager.getActiveID()
+    const messages = Array.from({ length: from }, (_, i) => message(`m${i}`))
+    manager.saveActiveSnapshot(snap(messages))
+    await manager.flushPersist()
+    const old = left.map((index) => fsFiles.get(chunkKey(storage, id, index))!)
+    const kept = messages.slice(0, to)
+    manager.saveActiveSnapshot(snap(kept))
+    await manager.flushPersist()
+    left.forEach((index, i) => fsFiles.set(chunkKey(storage, id, index), old[i]!))
+
+    const reloaded = new ConversationManager(context)
+    await reloaded.load()
+    expect(reloaded.failedLoadTitles()).toEqual([])
+    expect(reloaded.loadActiveSnapshot().messages.map((m) => m.id)).toEqual(kept.map((m) => m.id))
+  })
+
+  it("reads every chunk when the chat grew into a new one and the count stayed behind", async () => {
+    const storage = "/test-conv-files/grew-into-new-chunk"
+    clearStorage(storage)
+    const { context, workspaceState } = fakeContext(storage)
+    const manager = new ConversationManager(context)
+    const messages = Array.from({ length: MESSAGES_PER_CHUNK + 4 }, (_, i) => message(`m${i}`))
+    manager.saveActiveSnapshot(snap(messages.slice(0, 10)))
+    await manager.flushPersist()
+    manager.saveActiveSnapshot(snap(messages))
+    workspaceState.update.mockRejectedValueOnce(new Error("metadata failed"))
+    await expect(manager.flushPersist()).rejects.toThrow("metadata failed")
+
+    const reloaded = new ConversationManager(context)
+    await reloaded.load()
+    expect(reloaded.loadActiveSnapshot().messages.map((m) => m.id)).toEqual(messages.map((m) => m.id))
   })
 })
