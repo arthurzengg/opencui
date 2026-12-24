@@ -6,6 +6,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.3] - 2026-12-19
+
+### Added
+
+- A new conversation opens on a start page. Under the composer sit the extension's mark, the name OpenCUI and one line about something the panel does: the review in the editor, mentioning a past chat, the queue, editing a sent prompt, the cost breakdown, Esc and Retry, subagent rows, inline edit, or the key that brings you back to the panel. The line changes from one conversation to the next. The page is the conversation's placeholder: it leaves at the first character typed and comes back when the composer is empty again, and it stays out of the way while a popover opened from the header, such as chat history or the model picker, is over it, and in a panel too short to hold it (#858, #859).
+- The start page's mark is drawn as it arrives, and its block is the text cursor. A click on the mark, or in the empty composer, puts the cursor in the composer, and the block travels there and lands as the caret. While the composer has the cursor, the mark shows the block's outline in its place. A cursor that arrives from the keyboard arrives without the flight, and with reduced motion nothing is drawn or travels: the click only moves the cursor (#860, #861).
+- A failed turn has Retry, as a stopped one does. It sends the same prompt again, and takes the failed turn back first where the server kept it (#850, #851).
+
+### Changed
+
+- A turn that waits for a provider retry, was stopped or failed says so on one line of the same shape: a glyph, the panel's word for the state, the action beside it and the server's words beneath. While opencode waits to try a provider again, a ring empties until the next attempt beside "Retrying in 9s", with the attempt's number at the end of the row and the provider's message under it. A stopped turn reads "Stopped" and a failed one "Failed", with the message in the text colour instead of a red block, and what the turn cost sits at the end of the same row. The line stands where the thinking line stood, so nothing moves when a wait begins or ends (#850, #851).
+- A mention pill has room from the words beside it. Its wash reached 3px past its text and nearly touched the neighbouring word; it now reaches 1.5px, which leaves about 2px on each side, and two pills in a row no longer overlap. No text moves (#852, #853).
+
+### Fixed
+
+- Moving the pointer onto or off the conversation no longer restyles all of it. In a long conversation each crossing took about a third of a second (300 to 360 ms with 3,000 messages) and now takes a few milliseconds. A wide code block's scrollbar thumb now shows at rest. Contributed by masterjg (#856, #857).
+
+### Removed
+
+- The six `opencui.indexing.*` settings. They belonged to a semantic index that was never finished and that nothing could start, so they had no effect (#848, #849).
+
 ## [2.1.2] - 2026-12-15
 
 ### Changed

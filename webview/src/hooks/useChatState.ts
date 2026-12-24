@@ -21,13 +21,12 @@ import type {
   Outbound,
   QuestionInfo,
   ReviewChange,
-  ReviewChangeActor,
   ReviewFile,
   ReviewHunkState,
   Selection,
-  ToolUpdate,
   SessionRetryInfo,
 } from "../protocol"
+import { emptyTranscript, reduceTranscript, type Transcript } from "../transcript"
 
 export type Block = ChatBlock
 export type Message = ChatMessage
@@ -45,17 +44,8 @@ export type QueuedMessage = {
   conversationMentions?: ConversationMention[]
 }
 
-export type ChatState = {
+export type ChatState = Transcript & {
   connected: boolean
-  busy: boolean
-  /**
-   * True after the user pressed Stop and before opencode emitted sessionIdle.
-   * While true: PromptBox shows a disabled "Stopping…" button, and the
-   * reducer drops in-flight `textDelta` / `reasoningDelta` / `tool` / `patch`
-   * events so opencode's last few queued frames don't keep extending the
-   * already-stopped message.
-   */
-  aborting: boolean
   /**
    * True while the host is deferring a `sessionIdle` because a continuation
    * is imminent (background subagents, todo-continuation toast, etc.).
@@ -79,12 +69,16 @@ export type ChatState = {
   conversations: ConversationSummary[]
   externalSessions: ExternalSessionSummary[]
   conversationID?: string
+  /**
+   * The conversation `messages` belongs to: the id of the last `restore`.
+   * `conversationID` moves first, with the list, so what an empty
+   * conversation draws of its own reads this one (#858).
+   */
+  transcriptID?: string
   contextUsage?: ContextUsage
   /** Workspace opencode commands for the `/` picker (pushed by the host). */
   commands: CommandInfo[]
   context?: EditorContextRef
-  messages: Message[]
-  reviewHunks: Record<string, ReviewHunkState>
   /** Pending files the host reviews against a before-copy (#809). */
   reviewFiles: ReviewFile[]
   /** Every path the host holds a before-copy for, pending or settled. */
@@ -93,14 +87,13 @@ export type ChatState = {
   reviewUndoWaits: boolean
   /**
    * Bumped only by the arms that can change what the Review panel extracts
-   * from `messages`: completed tools, patches, restore, removal, clear.
-   * Streamed deltas replace `messages` on every frame, so the panel keys its
-   * extraction on this instead (#603). Monotonic across clear/reset for the
-   * same reason as `idleNonce`.
+   * from `messages`: completed tools, patches, restore, removal. Streamed
+   * deltas replace `messages` on every frame, so the panel keys its
+   * extraction on this instead (#603).
    */
   reviewRevision: number
   pendingPermission?: { id: string; title: string; pattern?: string | string[]; always?: string[]; subagent?: PermissionSubagent }
-  /** Workspace-level, not per conversation: survives `reset` and `clear` (#619). */
+  /** Workspace-level, not per conversation: a `restore` leaves it (#619). */
   permissionRules: PermissionRuleInfo[]
   pendingQuestion?: { id: string; questions: QuestionInfo[] }
   agentsStatus?: AgentsStatusInfo
@@ -125,24 +118,20 @@ export type ChatState = {
 
 export type Action =
   | Outbound
-  | { type: "reset" }
   | { type: "clearPermission"; id: string }
   | { type: "clearQuestion"; id: string }
   | { type: "queueMessage"; message: QueuedMessage }
   | { type: "unqueueMessage"; id: string }
 
 const initial: ChatState = {
+  ...emptyTranscript,
   connected: false,
-  busy: false,
-  aborting: false,
   continuationPending: false,
   selection: {},
   conversations: [],
   externalSessions: [],
   permissionRules: [],
   commands: [],
-  messages: [],
-  reviewHunks: {},
   reviewFiles: [],
   reviewTracked: [],
   reviewUndoWaits: false,
@@ -151,74 +140,15 @@ const initial: ChatState = {
   idleNonce: 0,
 }
 
-function upsertMessage(messages: Message[], id: string, patch: Partial<Message>): Message[] {
-  const idx = messages.findIndex((m) => m.id === id)
-  if (idx < 0) {
-    return messages
-  }
-  const copy = messages.slice()
-  copy[idx] = { ...copy[idx], ...patch }
-  return copy
-}
-
-function appendToLastBlock(
-  messages: Message[],
-  id: string,
-  kind: "text" | "reasoning",
-  delta: string,
-): Message[] {
-  const idx = messages.findIndex((m) => m.id === id)
-  if (idx < 0) return messages
-  const msg = messages[idx]
-  const last = msg.blocks[msg.blocks.length - 1]
-  let blocks: Block[]
-  if (last && last.type === kind) {
-    blocks = [...msg.blocks.slice(0, -1), { type: kind, text: last.text + delta }]
-  } else {
-    blocks = [...msg.blocks, { type: kind, text: delta }]
-  }
-  const copy = messages.slice()
-  copy[idx] = { ...msg, blocks }
-  return copy
-}
-
-function upsertTool(
-  messages: Message[],
-  id: string,
-  update: ToolUpdate,
-  actor?: ReviewChangeActor,
-): Message[] {
-  const idx = messages.findIndex((m) => m.id === id)
-  if (idx < 0) return messages
-  const msg = messages[idx]
-  const existing = msg.blocks.findIndex(
-    (b) => b.type === "tool" && b.update.callID === update.callID,
-  )
-  let blocks: Block[]
-  if (existing >= 0) {
-    blocks = msg.blocks.slice()
-    const prev = blocks[existing]
-    blocks[existing] = {
-      type: "tool",
-      update,
-      actor: actor ?? (prev?.type === "tool" ? prev.actor : undefined),
-    }
-  } else {
-    blocks = [...msg.blocks, { type: "tool", update, actor }]
-  }
-  const copy = messages.slice()
-  copy[idx] = { ...msg, blocks }
-  return copy
-}
-
 export { initial as initialChatState }
 
+/**
+ * What a host message does to the conversation is `reduceTranscript`'s to
+ * say, shared with the host. The cases here add what is the panel's own: the
+ * composer, the dock, the queue, the retry line, the review revision.
+ */
 export function reducer(state: ChatState, action: Action): ChatState {
   switch (action.type) {
-    case "reset":
-      // idleNonce is monotonic for the webview's lifetime — resetting it to 0
-      // would desync the flush hook's last-seen ref.
-      return { ...initial, selection: state.selection, modelCatalog: state.modelCatalog, context: state.context, connected: state.connected, commands: state.commands, permissionRules: state.permissionRules, idleNonce: state.idleNonce, reviewRevision: state.reviewRevision + 1 }
     case "ready":
       return { ...state, connected: action.connected, selection: action.selection }
     case "connected":
@@ -255,22 +185,12 @@ export function reducer(state: ChatState, action: Action): ChatState {
         externalSessions: action.external ?? state.externalSessions,
       }
     case "restore":
-      // Clear any pending composer inject — a conversation switch invalidates it.
-      // `/undo` posts `restore` then `setComposerText`, so its restore re-sets it.
       return {
-        ...state,
-        busy: false,
-        // A conversation switch invalidates any in-flight abort/continuation:
-        // the old session's SSE subscription is torn down, so its `sessionIdle`
-        // (the only thing that clears `aborting`) never arrives. Without this,
-        // a stranded `aborting` leaves the new conversation's composer disabled
-        // ("Stopping…") with no way to recover but a window reload.
-        aborting: false,
+        ...reduceTranscript(state, action),
         continuationPending: false,
         contextUsage: undefined,
         conversationID: action.conversationID,
-        messages: action.messages,
-        reviewHunks: action.reviewHunks ?? {},
+        transcriptID: action.conversationID,
         // The host sends the conversation's own right after.
         reviewFiles: [],
         reviewTracked: [],
@@ -281,6 +201,8 @@ export function reducer(state: ChatState, action: Action): ChatState {
         // questionResolved on switch, so a question left open here would
         // render forever in the new conversation's dock.
         pendingQuestion: undefined,
+        // Clear any pending composer inject — a conversation switch invalidates it.
+        // `/undo` posts `restore` then `setComposerText`, so its restore re-sets it.
         injectedText: undefined,
         injectedMention: undefined,
         // The queue is per-conversation: a switch (or /undo rewind) must not
@@ -289,166 +211,25 @@ export function reducer(state: ChatState, action: Action): ChatState {
       }
     case "context":
       return { ...state, context: action.ref }
-    case "userMessage": {
-      const blocks: ChatBlock[] = []
-      if (action.attachments) {
-        for (const a of action.attachments) {
-          blocks.push({
-            type: "attachment",
-            mime: a.mime,
-            filename: a.filename,
-            dataUrl: a.dataUrl,
-            bytes: a.bytes,
-            storageID: a.storageID,
-          })
-        }
-      }
-      blocks.push({ type: "text", text: action.text })
-      return {
-        ...state,
-        busy: true,
-        // Sending makes any pending /undo-restore inject stale.
-        injectedText: undefined,
-        injectedMention: undefined,
-        messages: [
-          ...state.messages,
-          {
-            id: action.id,
-            role: "user",
-            blocks,
-            ref: action.ref,
-            backendID: action.backendID,
-            mentions: action.mentions,
-            conversationMentions: action.conversationMentions,
-          },
-        ],
-      }
+    case "userMessage":
+      // Sending makes any pending /undo-restore inject stale.
+      return { ...reduceTranscript(state, action), injectedText: undefined, injectedMention: undefined }
+    case "tool": {
+      const next = reduceTranscript(state, action)
+      // Extraction reads only completed tool blocks, so running/pending
+      // churn (streamed bash output) leaves the review set unchanged.
+      return action.update.status === "completed" ? { ...next, reviewRevision: state.reviewRevision + 1 } : next
     }
-    case "userMessageBackendID":
-      return {
-        ...state,
-        messages: state.messages.map((m) =>
-          m.id === action.id ? { ...m, backendID: action.backendID } : m,
-        ),
-      }
-    case "userMessageContext":
-      return {
-        ...state,
-        messages: state.messages.map((m) =>
-          m.id === action.id ? { ...m, context: action.context } : m,
-        ),
-      }
-    case "assistantStart":
-      // Mirror the textDelta/tool/patch gates: a late message.start racing in
-      // after Stop must not append a fresh pending assistant bubble (it would
-      // render with no Stopped badge once sessionIdle clears its pending flag).
-      if (state.aborting) return state
-      // A re-announced id (SSE re-attach mid-turn, trailing bookkeeping after
-      // a reload) must not mint a second row with the same id (#585).
-      if (state.messages.some((m) => m.id === action.id)) return state
-      return {
-        ...state,
-        busy: true,
-        messages: [...state.messages, { id: action.id, role: "assistant", blocks: [], pending: true }],
-      }
-    case "assistantSummary":
-      // Presentation-only flag on an existing bubble; same ignore-while-
-      // aborting gate as the other non-terminal stream events.
-      if (state.aborting) return state
-      return { ...state, messages: upsertMessage(state.messages, action.id, { summary: true }) }
-    case "textDelta":
-      // Drop deltas that race in after Stop — the message is already marked
-      // `stopped: true` and opencode is still draining its in-flight response.
-      if (state.aborting) return state
-      return { ...state, messages: appendToLastBlock(state.messages, action.id, "text", action.delta) }
-    case "reasoningDelta":
-      if (state.aborting) return state
-      return {
-        ...state,
-        messages: appendToLastBlock(state.messages, action.id, "reasoning", action.delta),
-      }
-    case "tool":
-      // Drop in-flight churn while aborting, but apply TERMINAL closures —
-      // a tool that finished before the abort propagated must not render
-      // as "running" forever (mirrors the host-side gate).
-      if (
-        state.aborting &&
-        action.update.status !== "completed" &&
-        action.update.status !== "error"
-      ) {
-        return state
-      }
-      return {
-        ...state,
-        messages: upsertTool(state.messages, action.id, action.update, action.actor),
-        // Extraction reads only completed tool blocks, so running/pending
-        // churn (streamed bash output) leaves the review set unchanged.
-        reviewRevision: action.update.status === "completed" ? state.reviewRevision + 1 : state.reviewRevision,
-      }
     case "patch":
-      // Patches describe disk mutations that already happened; hiding them
-      // while aborting only desyncs the Review panel from reality.
-      return {
-        ...state,
-        reviewRevision: state.reviewRevision + 1,
-        messages: state.messages.map((m) =>
-          m.id === action.id
-            ? { ...m, blocks: [...m.blocks, { type: "patch", files: action.files, diff: action.diff, actor: action.actor }] }
-            : m,
-        ),
-      }
+      return { ...reduceTranscript(state, action), reviewRevision: state.reviewRevision + 1 }
     case "reviewFiles":
       return { ...state, reviewFiles: action.files, reviewTracked: action.tracked, reviewUndoWaits: action.undoWaits }
-    case "reviewHunkState": {
-      const reviewHunks = { ...state.reviewHunks }
-      if (action.state) reviewHunks[action.key] = action.state
-      else delete reviewHunks[action.key]
-      return { ...state, reviewHunks }
-    }
-    case "assistantError": {
-      // If the message was already marked stopped (user-initiated abort), the
-      // error is just opencode telling us the LLM call was canceled — skip it
-      // so we don't show both a Stopped badge and a red error block.
-      const target = state.messages.find((m) => m.id === action.id)
-      if (target?.stopped) return state
-      return {
-        ...state,
-        busy: false,
-        messages: upsertMessage(state.messages, action.id, { error: action.message, pending: false }),
-      }
-    }
-    case "assistantDone":
-      return {
-        ...state,
-        busy: false,
-        messages: upsertMessage(state.messages, action.id, { pending: false, usage: action.usage }),
-      }
-    case "assistantUsage":
-      // A step that went on to run tools: the turn is still running, and so
-      // is the message. Taken while aborting too, like a tool's final state:
-      // the step has ended and been billed.
-      return { ...state, messages: upsertMessage(state.messages, action.id, { usage: action.usage }) }
     case "aborted": {
-      // A Stop can race the turn's own completion: if sessionIdle was already
-      // processed there is no turn left to stop, and no further sessionIdle
-      // will arrive to clear `aborting` — entering the aborting state here
-      // would wedge the composer at "Stopping…" forever (#579). The host
-      // guards this too (turnActive); this is defense in depth.
-      if (!state.busy && !state.messages.some((m) => m.role === "assistant" && m.pending)) {
-        return state
-      }
-      // Stay busy (Send button must NOT re-enable yet) and enter aborting mode
-      // until opencode sends sessionIdle. One abort = one Stopped badge: a
-      // turn can contain multiple assistant messages (subtasks etc.), only the
-      // last pending one carries the badge; the others just clear pending.
-      let lastPendingIdx = -1
-      state.messages.forEach((m, i) => {
-        if (m.role === "assistant" && m.pending) lastPendingIdx = i
-      })
+      const next = reduceTranscript(state, action)
+      // A Stop that found no turn left to stop stops nothing here either.
+      if (next === state) return state
       return {
-        ...state,
-        busy: true,
-        aborting: true,
+        ...next,
         retry: undefined,
         pendingPermission: undefined,
         pendingQuestion: undefined,
@@ -456,34 +237,21 @@ export function reducer(state: ChatState, action: Action): ChatState {
         // abort would restart the very work the user just killed. Messages
         // queued AFTER this (during the drain) are deliberate and survive.
         queued: [],
-        messages: state.messages.map((m, i) => {
-          if (m.role !== "assistant" || !m.pending) return m
-          if (i === lastPendingIdx) return { ...m, pending: false, stopped: true }
-          return { ...m, pending: false }
-        }),
       }
     }
     case "sessionBusy":
-      return { ...state, busy: true, continuationPending: false }
+      return { ...reduceTranscript(state, action), continuationPending: false }
     case "sessionRetry":
       // Nothing will retry a turn the user just stopped; the aborted arm
       // already cleared the banner.
       if (state.aborting) return state
       return { ...state, retry: action.retry }
     case "sessionIdle":
-      // Opencode finished draining its in-flight LLM call. Clear both flags so
-      // the Send button comes back; ALSO clear `aborting` regardless of how we
-      // got here (normal completion or abort tail).
       return {
-        ...state,
-        busy: false,
-        aborting: false,
+        ...reduceTranscript(state, action),
         continuationPending: false,
         retry: undefined,
         idleNonce: state.idleNonce + 1,
-        messages: state.messages.map((m) =>
-          m.role === "assistant" && m.pending ? { ...m, pending: false } : m,
-        ),
       }
     case "continuationPending":
       return { ...state, continuationPending: action.pending }
@@ -522,22 +290,15 @@ export function reducer(state: ChatState, action: Action): ChatState {
     case "agentsStatus":
       return { ...state, agentsStatus: action.status }
     case "messageRemoved": {
-      // opencode dropped a message from the session (revert, redo, internal
-      // truncation). Drop it from local state; if it was pending, recompute
-      // `busy` from the surviving messages so the prompt input re-enables.
-      const next = state.messages.filter((m) => m.id !== action.id)
-      if (next.length === state.messages.length) return state
-      const anyPending = next.some((m) => m.pending)
-      return { ...state, messages: next, busy: state.busy && anyPending, reviewRevision: state.reviewRevision + 1 }
+      const next = reduceTranscript(state, action)
+      return next.messages === state.messages ? state : { ...next, reviewRevision: state.reviewRevision + 1 }
     }
     case "queueMessage":
       return { ...state, queued: [...state.queued, action.message] }
     case "unqueueMessage":
       return { ...state, queued: state.queued.filter((q) => q.id !== action.id) }
-    case "clear":
-      return { ...initial, selection: state.selection, modelCatalog: state.modelCatalog, context: state.context, connected: state.connected, commands: state.commands, permissionRules: state.permissionRules, idleNonce: state.idleNonce, reviewRevision: state.reviewRevision + 1 }
     default:
-      return state
+      return reduceTranscript(state, action)
   }
 }
 

@@ -55,7 +55,7 @@ export type BuiltinRunnerDeps = {
  * (rendered via the existing SSE subscription); `/undo`, `/redo` and `/fork`
  * mutate local conversation state around a server revert/fork.
  *
- * ChatView handles `/mcp`, `/provider` and `/new` itself (they are not
+ * TurnStarter handles `/mcp`, `/provider` and `/new` itself (they are not
  * session turns and must not ensure a backend), then delegates here.
  */
 export class BuiltinRunners {

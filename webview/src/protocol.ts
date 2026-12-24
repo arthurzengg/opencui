@@ -582,7 +582,6 @@ export type Outbound =
   | { type: "fileSearchResult"; requestID: number; hits: FileSearchHit[] }
   | { type: "listDirResult"; requestID: number; entries: DirEntry[] }
   | { type: "attachmentResult"; requestID: number; attachments: Attachment[]; error?: string }
-  | { type: "clear" }
 
 /** Messages sent from the webview to the extension host. */
 export type Inbound =

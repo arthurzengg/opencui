@@ -480,10 +480,9 @@ describe("ModelPicker provider folding", () => {
 })
 
 describe("modelCatalog reducer wiring", () => {
-  it("stores the catalog and keeps it across reset/clear (workspace-scoped, like commands)", () => {
+  it("stores the catalog and keeps it across a conversation switch (workspace-scoped, like commands)", () => {
     const withCatalog = reducer(initialChatState, { type: "modelCatalog", catalog })
     expect(withCatalog.modelCatalog).toEqual(catalog)
-    expect(reducer(withCatalog, { type: "reset" }).modelCatalog).toEqual(catalog)
-    expect(reducer(withCatalog, { type: "clear" }).modelCatalog).toEqual(catalog)
+    expect(reducer(withCatalog, { type: "restore", conversationID: "c2", messages: [] }).modelCatalog).toEqual(catalog)
   })
 })

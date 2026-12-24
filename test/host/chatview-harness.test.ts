@@ -803,6 +803,26 @@ describe("ChatView harness: attachment storage", () => {
     }
   }
 
+  // Storing the bytes puts new messages in the conversation the host holds:
+  // the rest of what it holds has to come through that (#864).
+  it("leaves the conversation's review marks alone when it stores a sent attachment", async () => {
+    const seed = { ...seededConversation([{ type: "text", text: "earlier" }]), reviewHunks: { "call_1:src/a.ts:h1": "accepted" as const } }
+    const view = await freshChatView([seed], "/storage-marks")
+    await view.send({ type: "mounted" })
+    await view.send({
+      type: "send",
+      text: "look at this screenshot",
+      attachments: [{ id: "att_1", mime: "image/png", filename: "shot.png", dataUrl: `data:image/png;base64,${PNG_B64}`, bytes: PNG_BYTES.byteLength }],
+    })
+    await until(() => server.prompts.length === 1)
+    await view.chatView.flushPersist()
+
+    const [saved] = view.workspaceState.get(CONVERSATIONS_KEY) as SavedConversation[]
+    expect(saved!.messages.at(-1)!.blocks[0]).toMatchObject({ type: "attachment", storageID: expect.stringMatching(/^att_/) })
+    expect(saved!.reviewHunks).toEqual(seed.reviewHunks)
+    view.disposeView()
+  })
+
   it("stores sent attachment bytes on disk, strips them from workspaceState, and points the prompt at the file", async () => {
     // fsFiles is shared across the file's tests; diff keys instead of
     // grabbing the first match so leftovers from other tests can't leak in.
@@ -2137,6 +2157,9 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
     await until(() => harness.posted.some((m) => m.type === "reviewHunkState"))
     const settled = harness.posted.filter((m): m is Extract<Outbound, { type: "reviewHunkState" }> => m.type === "reviewHunkState")
     expect(settled.every((m) => m.state === "accepted" && m.key.includes("src/sample.ts"))).toBe(true)
+    // A mark is saved when it is set, with no message changing beside it (#864).
+    await harness.chatView.flushPersist()
+    expect(savedConversations()[0]!.reviewHunks).toEqual(Object.fromEntries(settled.map((m) => [m.key, "accepted"])))
   })
 
   // The other way round the card had no row for the file between the two
@@ -2226,23 +2249,23 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
 
       const [rewrite] = editorChanges(turn.before["src/sample.ts"]!.text, text.sample)
       // A row drawn on an older text of the document answers for nothing.
-      await harness.chatView.reviewChange(sample.toString(), 3, rewrite!, "accepted")
+      await harness.chatView.review.settleChange(sample.toString(), 3, rewrite!, "accepted")
       await new Promise((r) => setTimeout(r, 150))
       expect(row()).toMatchObject({ additions: 2, deletions: 3 })
       expect(redrawn).not.toHaveBeenCalled()
-      await harness.chatView.reviewChange(sample.toString(), 4, rewrite!, "accepted")
+      await harness.chatView.review.settleChange(sample.toString(), 4, rewrite!, "accepted")
       await until(() => row()?.additions === 0)
       expect(row()).toMatchObject({ additions: 0, deletions: 2 })
       expect(redrawn).toHaveBeenCalledTimes(1)
 
       const [whole] = editorChanges(null, text.created)
-      await harness.chatView.reviewChange(created.toString(), 2, whole!, "rejected")
+      await harness.chatView.review.settleChange(created.toString(), 2, whole!, "rejected")
       expect(onDisk("created.txt")).toBe(text.created)
       await endTurn()
       // The turn's end redraws the rows, now with Undo.
       expect(redrawn).toHaveBeenCalledTimes(2)
       expect(undoCommands()).toEqual([UNDO_CHANGE])
-      await harness.chatView.reviewChange(created.toString(), 2, whole!, "rejected")
+      await harness.chatView.review.settleChange(created.toString(), 2, whole!, "rejected")
       expect(onDisk("created.txt")).toBeNull()
     } finally {
       workspace.textDocuments = []
@@ -2272,7 +2295,7 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
         vi.mocked(vscode.commands.executeCommand).mock.calls.filter(([command]) => command === "vscode.diff").map(([, left, right, title, options]) => ({ left: left as vscode.Uri, right: String(right), title, line: (options as { selection?: vscode.Range }).selection?.start.line }))
       const opened = diffs().length
       // From a change's row: the file and the change's line.
-      await harness.chatView.reviewOpenDiff(sample.toString(), 18)
+      await harness.chatView.review.openDiff(sample.toString(), 18)
       expect(diffs().at(-1)).toMatchObject({ right: sample.toString(), title: "sample.ts (changes by opencode)", line: 18 })
       const { left } = diffs().at(-1)!
       const provider = vi.mocked(vscode.workspace.registerTextDocumentContentProvider).mock.calls.at(-1)![1]
@@ -2280,10 +2303,10 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
 
       // From an editor's title: the file, then the editor it is in, which is no line.
       activeEditor.activeTextEditor = editorOf("src/sample.ts", 14)
-      await harness.chatView.reviewOpenDiff(sample, { groupId: 1, editorIndex: 0 })
+      await harness.chatView.review.openDiff(sample, { groupId: 1, editorIndex: 0 })
       expect(diffs().at(-1)).toMatchObject({ title: "sample.ts (changes by opencode)", line: 14 })
       // A file the review does not hold has no diff.
-      await harness.chatView.reviewOpenDiff(fileUri("README.md"))
+      await harness.chatView.review.openDiff(fileUri("README.md"))
       expect(diffs()).toHaveLength(opened + 2)
 
       // Kept, the file reads the same on both sides.
@@ -2336,21 +2359,21 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
       // The deleted file has no editor whose title could show the buttons.
       expect(pendingUris()).toEqual(["created.txt", "notes.md", "shell.txt", "src/sample.ts"].map((path) => fileUri(path).toString()))
 
-      await harness.chatView.reviewEditorFile(fileUri("created.txt"), "rejected")
+      await harness.chatView.review.settleEditorFile(fileUri("created.txt"), "rejected")
       expect(onDisk("created.txt")).toBe(turn.after["created.txt"]!.text)
-      await harness.chatView.reviewEditorFile(fileUri("notes.md"), "accepted")
+      await harness.chatView.review.settleEditorFile(fileUri("notes.md"), "accepted")
       await until(() => item().text === "$(diff) 5 changes to review")
       expect(pendingUris()).not.toContain(fileUri("notes.md").toString())
 
       await endTurn()
-      await harness.chatView.reviewEditorFile(fileUri("created.txt"), "rejected")
+      await harness.chatView.review.settleEditorFile(fileUri("created.txt"), "rejected")
       expect(onDisk("created.txt")).toBeNull()
       // Run by name the command has no file: it is the active editor's, and
       // in the file's diff either side stands for the file.
-      await harness.chatView.reviewOpenDiff(fileUri("shell.txt"))
+      await harness.chatView.review.openDiff(fileUri("shell.txt"))
       const [, beforeSide] = vi.mocked(vscode.commands.executeCommand).mock.calls.findLast(([command]) => command === "vscode.diff")!
       activeEditor.activeTextEditor = { ...editorOf("shell.txt"), document: { uri: beforeSide } }
-      await harness.chatView.reviewEditorFile(undefined, "accepted")
+      await harness.chatView.review.settleEditorFile(undefined, "accepted")
       await until(() => item().text === "$(diff) 3 changes to review")
       expect(rows()!.files.map((file) => file.path)).toEqual(["doomed.txt", "src/sample.ts"])
     })
@@ -2366,7 +2389,7 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
       vi.mocked(vscode.window.showTextDocument).mockImplementation((async (document: vscode.TextDocument) => (activeEditor.activeTextEditor = editorOf(document.uri.fsPath.replace("/ws/", "")))) as unknown as typeof vscode.window.showTextDocument)
       const visited: string[] = []
       for (let step = 0; step < 8; step++) {
-        await harness.chatView.reviewNavigate(1)
+        await harness.chatView.review.navigate(1)
         const editor = activeEditor.activeTextEditor as ReturnType<typeof editorOf> & { title?: string }
         visited.push(editor.title ?? `${editor.document.uri.fsPath.replace("/ws/", "")} ${editor.selection.active.line}`)
       }
@@ -2683,7 +2706,7 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
       try {
         await runToFirstStep()
         await endTurn()
-        await harness.chatView.reviewChange(sample.toString(), 4, editorChanges(turn.before["src/sample.ts"]!.text, text)[0]!, "accepted")
+        await harness.chatView.review.settleChange(sample.toString(), 4, editorChanges(turn.before["src/sample.ts"]!.text, text)[0]!, "accepted")
         await until(() => rows()!.files.find((file) => file.path === "src/sample.ts")?.additions === 0)
         put(turn.before)
         const prompt = harness.posted.find((m): m is Extract<Outbound, { type: "userMessage" }> => m.type === "userMessage")!.id
@@ -3029,5 +3052,65 @@ describe("ChatView harness: a prompt the server refuses (#831)", () => {
     expect(shown()).toEqual(["The request was refused by the scratch provider."])
     await harness.chatView.flushPersist()
     expect(replies().map((m) => m.error)).toEqual(["The request was refused by the scratch provider."])
+  })
+})
+
+describe("ChatView harness: what is saved is what the panel showed (#864)", () => {
+  const idles = () => harness.posted.filter((m) => m.type === "sessionIdle").length
+
+  /** A turn whose reply is being written. */
+  async function replying() {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "long task" })
+    server.push({ type: "message.updated", info: { id: "msg_a", role: "assistant", sessionID: SESSION_ID } })
+    server.push({
+      type: "message.part.updated",
+      part: { id: "part_1", messageID: "msg_a", sessionID: SESSION_ID, type: "text", text: "Working" },
+    })
+    await until(() => harness.posted.some((m) => m.type === "textDelta"))
+  }
+
+  async function replied() {
+    await replying()
+    server.push({ type: "message.updated", info: { id: "msg_a", role: "assistant", sessionID: SESSION_ID, finish: "stop" } })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() > 0)
+  }
+
+  async function saved() {
+    await harness.chatView.flushPersist()
+    return savedConversations()[0]!
+  }
+
+  // The panel takes no new reply while a Stop settles, so one saved then
+  // showed up after a reload, empty, under the reply that reads Stopped.
+  it("leaves out a reply the server starts while a Stop settles", async () => {
+    await replying()
+    await harness.send({ type: "abort" })
+    server.push({ type: "message.updated", info: { id: "msg_b", role: "assistant", sessionID: SESSION_ID } })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() > 0)
+
+    expect((await saved()).messages.map((m) => [m.role, m.stopped])).toEqual([["user", undefined], ["assistant", true]])
+  })
+
+  it("drops a reply the server removed", async () => {
+    await replied()
+    server.push({ type: "message.removed", sessionID: SESSION_ID, messageID: "msg_a" })
+    await until(() => harness.posted.some((m) => m.type === "messageRemoved"))
+
+    expect((await saved()).messages.map((m) => m.role)).toEqual(["user"])
+  })
+
+  // Saving stamps the conversation's date, which is when it last ran (#760).
+  it("does not take a message that changed nothing for activity", async () => {
+    await replied()
+    const { updatedAt } = await saved()
+    // The stream drops with no turn running, and the panel is told the
+    // session is idle, as it was.
+    server.dropClients()
+    await until(() => idles() > 1)
+
+    expect((await saved()).updatedAt).toBe(updatedAt)
   })
 })

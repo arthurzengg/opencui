@@ -1,6 +1,5 @@
 import * as vscode from "vscode"
-import * as path from "path"
-import { readConfigMode, type ServerManager, type Backend } from "../server"
+import type { ServerManager, Backend } from "../server"
 import type { Preferences } from "../preferences"
 import {
   subscribeSession,
@@ -17,27 +16,22 @@ import { searchWorkspaceFiles, listWorkspaceDir } from "../file-search"
 import { pickAttachments, bytesToDataUrl } from "../attachments"
 import { AttachmentStore, dataUrlToBytes } from "./attachment-store"
 import { log } from "../output"
-import { getWorkspaceRoots, primaryWorkspaceRoot } from "../workspace-root"
 import { buildModelCatalog, isUserSelectableAgent, listModels, validVariant, type ModelInfo, type ProviderShape } from "../picker"
 import { unlistedModelNote } from "./turn-error"
-import type { AgentCatalogEntry, WorkspaceInfo } from "../protocol"
+import type { AgentCatalogEntry } from "../protocol"
 import type {
   Attachment,
   ChatBlock,
   ChatMessage,
   CommandInfo,
-  ConversationMention,
   ExternalSessionSummary,
   Inbound,
   Outbound,
   PermissionSubagent,
-  ToolUpdate as WireToolUpdate,
   Selection,
-  ReviewChange,
-  ReviewChangeActor,
   ReviewHunkState,
 } from "../protocol"
-import { BUILTIN_COMMAND_NAMES, withBuiltinCommands } from "./builtin-commands"
+import { withBuiltinCommands } from "./builtin-commands"
 import { BuiltinRunners } from "./builtin-runners"
 import { readContextUsage } from "./context-usage"
 import { adoptStorageIDs, migrateConversationsToWorkspace } from "./conversation-store"
@@ -46,44 +40,17 @@ import { PermissionRuleStore } from "./permission-rules"
 import { ConversationManager } from "./conversation-manager"
 import { ContinuationState, isContinuationToast } from "./continuation-state"
 import { sweepAbortTree, drainAbortTree } from "./abort-tree"
-import type { PromptBody } from "../backend/api"
 import { SubagentDispatch } from "./subagent-dispatch"
 import { relativeToCwd } from "./paths"
-import { splitReviewDiff } from "./diff"
-import {
-  extractChanges,
-  isTextReviewPathName,
-  reviewKey,
-  samePath,
-  turnChanges,
-} from "../../webview/src/review-extract"
-import { reviewAllForPath } from "./review-actions"
-import { ReviewBaselines, type ReviewEntry } from "../review/baselines"
-import { BeforeDocuments, reviewedFile } from "../review/before-documents"
-import { DocumentChanges } from "../review/document-changes"
-import type { EditorChange } from "../review/editor-changes"
-import { EditorMarks, gutterColors } from "../review/editor-marks"
-import { EditorNavigation, nothingToReview } from "../review/editor-navigation"
-import { EditorRows } from "../review/editor-rows"
-import { BaselineFile } from "../review/baseline-file"
-import { TypedChanges } from "../review/typed-changes"
-import { workspaceFiles } from "../review/workspace-files"
-import { attachableConversationIDs, buildPrompt, mentionFiles, readMentions, readConversationMentions, parseMention } from "./prompt-builder"
-import { buildManifest } from "../workspace-context/manifest"
-import { collectAutoContext } from "../workspace-context/collector"
-import { RecentEditsTracker } from "../workspace-context/recent-edits"
-import { readContextSettings } from "../workspace-context/budget"
+import { emptyTranscript, reduceTranscript, type Transcript } from "../../webview/src/transcript"
+import { ReviewController } from "../review/controller"
+import { TurnStarter } from "./turn-starter"
+import type { RecentEditsTracker } from "../workspace-context/recent-edits"
 import { AgentTaskStore, classifyTerminal, type AgentTask } from "../agents/task-store"
 import { summarizeAgentTasks } from "../agents/summary"
 import { SubagentTracker } from "../agents/subagent-tracker"
 import { toWire } from "./wire-format"
-import {
-  applyCode,
-  openFile,
-  openFileDocument,
-  revealDocument,
-  reviewPathExists,
-} from "./fs-ops"
+import { applyCode, openFile } from "./fs-ops"
 
 /**
  * What "Allow always" saves. Tools name the broader pattern in `always`
@@ -92,17 +59,6 @@ import {
  */
 function alwaysPatterns(perm: PermissionRequest): string[] {
   return perm.always.length > 0 ? perm.always : perm.patterns
-}
-
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
-/**
- * Ids were "u_" + Date.now(). Two bubbles minted in the same millisecond
- * shared an id, and the transcript keys its turns by it, so React orphaned
- * one of them: a bubble no restore could remove (#706).
- */
-function mintUserMessageID(): string {
-  return "u_" + crypto.randomUUID()
 }
 
 export class ChatView implements vscode.WebviewViewProvider {
@@ -159,36 +115,29 @@ export class ChatView implements vscode.WebviewViewProvider {
    */
   private redoStack: ChatMessage[][] = []
   private manager: ConversationManager
-  private messages: ChatMessage[] = []
+  /**
+   * The open conversation as the webview holds it: `post` runs every message
+   * through the reducer the webview runs, so what is saved is what the panel
+   * shows (#864). Its `busy` and `aborting` are the webview's own; the
+   * session's are `turnActive` and `aborting` below.
+   */
+  private transcript: Transcript = emptyTranscript
+  private get messages(): ChatMessage[] {
+    return this.transcript.messages
+  }
+  private set messages(messages: ChatMessage[]) {
+    this.transcript = { ...this.transcript, messages }
+  }
+  private get reviewHunks(): Record<string, ReviewHunkState> {
+    return this.transcript.reviewHunks
+  }
+  private set reviewHunks(reviewHunks: Record<string, ReviewHunkState>) {
+    this.transcript = { ...this.transcript, reviewHunks }
+  }
   /** Webview ID of the user message currently awaiting a backend ID from the stream. */
   private pendingUserBackendID?: string
-  private reviewHunks: Record<string, ReviewHunkState> = {}
-  /** Files reviewed against the text they had before the agent touched them (#809). */
-  private readonly baselines: ReviewBaselines
-  private readonly baselineFile: BaselineFile
-  /** The conversation whose before-copies `baselines` holds. */
-  private baselineConversation?: string
-  private baselineLoads = 0
-  /**
-   * The user message whose turn the review has not finished reading, by its
-   * id in the panel: set when a turn starts, cleared by the read that follows
-   * its end, and kept with the before-copies. A turn cut short for the panel,
-   * by a window reload or by another chat being shown, is read again when
-   * its conversation is next shown.
-   */
-  private unreadTurn?: string
-  /** What the review held when `/undo` took a tail of the conversation back, for `/redo` to bring back with it. */
-  private undoneReview = new WeakMap<ChatMessage[], ReviewEntry[]>()
-  /** Tells the user's edits to a file under review from the writes that reach its document from the disk (#826). */
-  private readonly typedChanges = new TypedChanges()
-  /** The pending changes of `baselines`, drawn in the open editors (#811). */
-  private editorMarks?: EditorMarks
-  /** The Keep / Undo row above each of them (#814). */
-  private editorRows?: EditorRows
-  /** The count in the status bar, the editor title's buttons and the way from change to change (#816). */
-  private editorNavigation?: EditorNavigation
-  /** The before-copies as documents, for the diff editor (#816). */
-  private beforeDocuments?: BeforeDocuments
+  /** The review of what the agent changed: its before-copies, the editors, Keep and Undo. The editor's commands call it. */
+  readonly review: ReviewController
   private contextUsageRequest = 0
   /** Names from the last `command.list` fetch — lets a custom command shadow a built-in. */
   private customCommandNames = new Set<string>()
@@ -217,8 +166,8 @@ export class ChatView implements vscode.WebviewViewProvider {
    * session.idle, so entering the aborting state then would wedge both sides
    * forever.
    *
-   * Undo of a change waits for the turn's end (#814), so the review card and
-   * the editor rows are told whenever this flips.
+   * The review is told whenever this flips: Undo of a change waits for the
+   * turn's end (#814).
    */
   private get turnActive(): boolean {
     return this.turnRunning
@@ -226,25 +175,9 @@ export class ChatView implements vscode.WebviewViewProvider {
   private set turnActive(active: boolean) {
     if (active === this.turnRunning) return
     this.turnRunning = active
-    // A turn the panel follows is no longer one it only knows of.
-    if (active) this.turnOutOfSight = false
-    this.agentWorkingChanged()
+    this.review.turnActiveChanged()
   }
   private turnRunning = false
-  /**
-   * The agent works on this conversation where the panel does not follow it:
-   * the conversation was left while a turn ran, and shown again before the
-   * turn ended. The review reads such a turn until it ends.
-   */
-  private turnOutOfSight = false
-  /** While the agent works, its writes are its own and Undo waits. */
-  private get agentWorking(): boolean {
-    return this.turnRunning || this.turnOutOfSight
-  }
-  private agentWorkingChanged() {
-    this.postReviewFiles()
-    this.editorRows?.refresh()
-  }
   private taskStoreUnsub?: vscode.Disposable
   /** Bridges SSE tool events into the SubagentTracker. See {@link SubagentDispatch}. */
   private subagentDispatch: SubagentDispatch
@@ -253,6 +186,8 @@ export class ChatView implements vscode.WebviewViewProvider {
    * (`/compact`, `/init`, `/undo`, `/redo`, `/fork`). See {@link BuiltinRunners}.
    */
   private builtinRunners: BuiltinRunners
+  /** What starts a turn: a prompt, a slash command, a sent prompt edited in place. */
+  private turnStarter: TurnStarter
   /**
    * Single per-conversation subagent state machine. Reset on
    * `createConversation` / `selectConversation` / `dispose`. Constructed
@@ -282,15 +217,17 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.post({ type: "permissionRules", rules }),
     )
     this.attachmentStore = new AttachmentStore(context.storageUri ?? context.globalStorageUri)
-    this.baselineFile = new BaselineFile(context.storageUri ?? context.globalStorageUri)
-    this.baselines = new ReviewBaselines(workspaceFiles(), () => {
-      this.queueReviewFiles()
-      this.redrawEditors()
-      this.beforeDocuments?.refresh()
+    this.review = new ReviewController({
+      servers: this.servers,
+      storage: context.storageUri ?? context.globalStorageUri,
+      subscriptions: context.subscriptions,
+      post: (msg) => this.post(msg),
+      getMessages: () => this.messages,
+      getReviewHunks: () => this.reviewHunks,
+      getSessionID: () => this.sessionID,
+      getActiveConversationID: () => this.manager.getActiveID(),
+      isTurnActive: () => this.turnActive,
     })
-    // Once, with the before-copies it feeds, and not with each webview: a
-    // second listener would have every change settle the one before it.
-    context.subscriptions.push(vscode.workspace.onDidChangeTextDocument((event) => this.documentChanged(event)))
     this.subagentDispatch = new SubagentDispatch({
       taskStore: this.taskStore,
       getSessionID: () => this.sessionID,
@@ -311,8 +248,8 @@ export class ChatView implements vscode.WebviewViewProvider {
       },
       hasSubscription: () => this.subscription !== undefined,
       attachSubscription: (backend, sessionID) => this.attachSubscription(backend, sessionID),
-      beginBuiltinTurn: (display) => this.beginBuiltinTurn(display),
-      failTurn: (message) => this.failTurnUnstick(message, "Command failed"),
+      beginBuiltinTurn: (display) => this.turnStarter.beginBuiltinTurn(display),
+      failTurn: (message) => this.turnStarter.failTurnUnstick(message, "Command failed"),
       post: (msg) => this.post(msg),
       getMessages: () => this.messages,
       setMessages: (messages) => {
@@ -323,18 +260,58 @@ export class ChatView implements vscode.WebviewViewProvider {
       clearReviewHunks: () => {
         this.reviewHunks = {}
       },
-      reviewBeforeUndo: (tail) => {
-        // A read of the turn's diff still owed would take the revert for the agent's work.
-        this.stopTurnDiffReads()
-        this.undoneReview.set(tail, this.baselines.snapshot())
-      },
-      filesReverted: (returned) => void (returned ? this.baselines.restore(this.undoneReview.get(returned) ?? []) : this.baselines.resync()),
-      forkReview: (conversationID) => this.baselineFile.save(conversationID, { entries: this.baselines.list() }),
+      reviewBeforeUndo: (tail) => this.review.beforeUndo(tail),
+      filesReverted: (returned) => void this.review.filesReverted(returned),
+      forkReview: (conversationID) => this.review.fork(conversationID),
       saveActive: () => this.saveActive(),
       sendConversationState: () => this.sendConversationState(),
       resetSessionState: () => this.resetSessionState(),
       applyActiveSnapshot: () => this.applyActiveSnapshot(),
       refreshContextUsage: (backend) => this.refreshContextUsage(backend),
+    })
+    this.turnStarter = new TurnStarter({
+      servers: this.servers,
+      prefs: this.prefs,
+      manager: this.manager,
+      recentEdits: this.recentEdits,
+      review: this.review,
+      subagentDispatch: this.subagentDispatch,
+      builtinRunners: this.builtinRunners,
+      post: (msg) => this.post(msg),
+      getSessionID: () => this.sessionID,
+      setSessionID: (id) => {
+        this.sessionID = id
+      },
+      getSubscription: () => this.subscription,
+      attachSubscription: (backend, sessionID) => this.attachSubscription(backend, sessionID),
+      getMessages: () => this.messages,
+      setMessages: (messages) => {
+        this.messages = messages
+      },
+      clearReviewHunks: () => {
+        this.reviewHunks = {}
+      },
+      saveActive: () => this.saveActive(),
+      sendConversationState: () => this.sendConversationState(),
+      postConversationsList: () => this.postConversationsList(),
+      markTurnActive: () => {
+        this.turnActive = true
+      },
+      clearRedoStack: () => {
+        this.redoStack = []
+      },
+      setPendingUserBackendID: (userMessageID) => {
+        this.pendingUserBackendID = userMessageID
+      },
+      supersedeAbortDrain: () => {
+        this.abortGen++
+      },
+      postIdle: () => this.postIdle(),
+      surfaceToast: (toast) => this.surfaceToast(toast),
+      stashAttachments: (messageID, attachments) => this.stashAttachments(messageID, attachments),
+      attachmentPartUrl: (a) => this.attachmentPartUrl(a),
+      isCustomCommand: (name) => this.customCommandNames.has(name),
+      newSession: () => this.newSession(),
     })
     this.applyActiveSnapshot()
     void this.manager.persist()
@@ -388,16 +365,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.turnActive = false
     this.showTurnError()
     this.post({ type: "sessionIdle" })
-    this.queueTurnDiff()
-    // A 1.x server works out the last step's diff after it reports idle, and
-    // says when it has. This read is for a server that does not say, and it
-    // is the one after which the turn counts as read.
-    if (this.turnDiffSettleTimer) clearTimeout(this.turnDiffSettleTimer)
-    this.turnDiffSettleTimer = setTimeout(() => {
-      this.turnDiffSettleTimer = undefined
-      this.turnDiffClosing = this.unreadTurn
-      this.queueTurnDiff()
-    }, ChatView.TURN_DIFF_SETTLE_MS)
+    this.review.turnEnded()
   }
 
   private postAgentsStatus(tasks: AgentTask[]) {
@@ -502,22 +470,9 @@ export class ChatView implements vscode.WebviewViewProvider {
 
     vscode.window.onDidChangeActiveTextEditor(() => {
       this.pushContext()
-      this.queueReviewHunkSync()
+      this.review.activeEditorChanged()
     }, null, this.context.subscriptions)
-    this.editorMarks?.dispose()
-    this.editorRows?.dispose()
-    this.editorNavigation?.dispose()
-    this.beforeDocuments?.dispose()
-    const pendingChanges = new DocumentChanges((uri) => this.baselines.pending(uri))
-    this.editorMarks = new EditorMarks(pendingChanges)
-    this.editorMarks.refresh()
-    this.editorRows = new EditorRows(pendingChanges, () => this.agentWorking)
-    this.beforeDocuments = new BeforeDocuments((uri) => this.baselines.beforeOf(uri))
-    this.editorNavigation = new EditorNavigation(
-      pendingChanges,
-      { files: () => this.baselines.pendingEntries(), changeCount: () => this.baselines.changeCount(), undoWaits: () => this.agentWorking },
-      this.beforeDocuments,
-    )
+    this.review.viewOpened()
     vscode.window.onDidChangeTextEditorSelection(
       () => this.pushContext(),
       null,
@@ -615,23 +570,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.aborting = false
     this.turnActive = false
     this.clearPendingDeltas()
-    if (this.reviewSyncTimer) {
-      clearTimeout(this.reviewSyncTimer)
-      this.reviewSyncTimer = undefined
-    }
-    for (const timer of [this.turnDiffTimer, this.turnDiffSettleTimer]) if (timer) clearTimeout(timer)
-    this.turnDiffTimer = undefined
-    this.turnDiffSettleTimer = undefined
-    this.flushReviewFiles()
-    this.saveBaselines()
-    this.editorMarks?.dispose()
-    this.editorMarks = undefined
-    this.editorRows?.dispose()
-    this.editorRows = undefined
-    this.editorNavigation?.dispose()
-    this.editorNavigation = undefined
-    this.beforeDocuments?.dispose()
-    this.beforeDocuments = undefined
+    this.review.viewClosed()
     if (this.catalogRefreshTimer) {
       clearTimeout(this.catalogRefreshTimer)
       this.catalogRefreshTimer = undefined
@@ -655,11 +594,8 @@ export class ChatView implements vscode.WebviewViewProvider {
    * nothing beyond the in-flight token.
    */
   async flushPersist(): Promise<void> {
-    // The before-copies taken in the last moments too: a turn the shutdown
-    // cuts short is read again from them.
-    this.flushReviewFiles()
-    this.saveBaselines()
-    await Promise.all([this.manager.flushPersist(), this.baselineSaving])
+    const review = this.review.flush()
+    await Promise.all([this.manager.flushPersist(), review])
   }
 
   private post(msg: Outbound) {
@@ -903,13 +839,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.subscription = undefined
     this.aborting = false
     this.turnActive = false
-    // A read still owed to the conversation being left stays owed: the turn
-    // is marked unread, and read again when the conversation is shown.
-    this.stopTurnDiffReads()
-    if (this.turnOutOfSight) {
-      this.turnOutOfSight = false
-      this.agentWorkingChanged()
-    }
+    this.review.sessionLeft()
     this.sessionID = undefined
     this.clearPendingDeltas()
     this.messageMap.clear()
@@ -1018,9 +948,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     const wasActive = this.manager.getActiveID() === id
     const removedStorageIDs = this.manager.storageIDs(id)
     this.manager.remove(id)
-    // Its before-copies go with it, including any still waiting to be written.
-    if (this.baselineConversation === id) this.baselineConversation = undefined
-    void this.baselineFile.save(id, { entries: [] })
+    this.review.conversationDeleted(id)
     // Drop the deleted conversation's task history so the popover
     // doesn't carry forward rows the user can no longer trace back to
     // anything. Best-effort; failures here aren't fatal.
@@ -1177,7 +1105,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     if (stored.some((a, i) => a !== attachments[i])) {
       this.messages = this.messages.map((m) => {
         if (m.id !== messageID) return m
-        // applyLocal built the attachment blocks in `attachments` order
+        // The reducer built the attachment blocks in `attachments` order
         // (before the text block), so a running index maps block -> source.
         let idx = 0
         return {
@@ -1206,154 +1134,14 @@ export class ChatView implements vscode.WebviewViewProvider {
     return a.dataUrl
   }
 
-  private updateTitleFromPrompt(text: string) {
-    if (this.manager.updateTitleFromPrompt(text, this.messages.length)) {
-      this.postConversationsList()
-    }
-  }
-
   private applyLocal(msg: Outbound) {
-    switch (msg.type) {
-      case "restore":
-        this.messages = msg.messages.map((m) => ({ ...m, pending: false }))
-        this.reviewHunks = msg.reviewHunks ?? {}
-        this.queueReviewHunkSync()
-        void this.loadBaselines()
-        return
-      case "clear":
-        this.messages = []
-        this.reviewHunks = {}
-        this.unreadTurn = undefined
-        this.baselines.load([])
-        this.saveActive()
-        return
-      case "userMessage": {
-        const blocks: ChatBlock[] = []
-        if (msg.attachments) {
-          for (const a of msg.attachments) {
-            blocks.push({
-              type: "attachment",
-              mime: a.mime,
-              filename: a.filename,
-              dataUrl: a.dataUrl,
-              bytes: a.bytes,
-              storageID: a.storageID,
-            })
-          }
-        }
-        blocks.push({ type: "text", text: msg.text })
-        this.messages = [
-          ...this.messages,
-          {
-            id: msg.id,
-            role: "user",
-            blocks,
-            ref: msg.ref,
-            backendID: msg.backendID,
-            mentions: msg.mentions,
-            conversationMentions: msg.conversationMentions,
-          },
-        ]
-        this.saveActive()
-        return
-      }
-      case "userMessageBackendID":
-        this.messages = this.messages.map((m) =>
-          m.id === msg.id ? { ...m, backendID: msg.backendID } : m,
-        )
-        this.saveActive()
-        return
-      case "userMessageContext":
-        this.messages = this.messages.map((m) =>
-          m.id === msg.id ? { ...m, context: msg.context } : m,
-        )
-        this.saveActive()
-        return
-      case "assistantStart":
-        // The stream can re-announce a message the transcript already holds
-        // (re-attach, trailing bookkeeping after a reload); a second row with
-        // the same id is never right (#585).
-        if (this.messages.some((m) => m.id === msg.id)) return
-        this.messages = [...this.messages, { id: msg.id, role: "assistant", blocks: [], pending: true }]
-        this.saveActive()
-        return
-      case "assistantSummary":
-        this.messages = this.messages.map((m) => (m.id === msg.id ? { ...m, summary: true } : m))
-        this.saveActive()
-        return
-      case "textDelta":
-        this.messages = appendText(this.messages, msg.id, "text", msg.delta)
-        this.saveActive()
-        return
-      case "reasoningDelta":
-        this.messages = appendText(this.messages, msg.id, "reasoning", msg.delta)
-        this.saveActive()
-        return
-      case "tool":
-        this.messages = upsertTool(this.messages, msg.id, msg.update, msg.actor)
-        this.saveActive()
-        // Only a completed tool can change the review set — extractChanges
-        // skips every other status, so pending/running ticks would sync for
-        // nothing.
-        if (msg.update.status === "completed") this.queueReviewHunkSync()
-        return
-      case "patch":
-        this.messages = this.messages.map((m) =>
-          m.id === msg.id
-            ? { ...m, blocks: [...m.blocks, { type: "patch", files: msg.files, diff: msg.diff, actor: msg.actor }] }
-            : m,
-        )
-        this.saveActive()
-        this.queueReviewHunkSync()
-        // A step that changed files has ended: the turn's diff has them now.
-        this.queueTurnDiff()
-        return
-      case "reviewHunkState":
-        this.reviewHunks = { ...this.reviewHunks }
-        if (msg.state) this.reviewHunks[msg.key] = msg.state
-        else delete this.reviewHunks[msg.key]
-        this.saveActive()
-        this.queueReviewHunkSync()
-        return
-      case "assistantError":
-        this.messages = this.messages.map((m) =>
-          m.id === msg.id ? { ...m, error: msg.message, pending: false } : m,
-        )
-        this.saveActive()
-        return
-      case "assistantDone":
-        this.messages = this.messages.map((m) =>
-          m.id === msg.id ? { ...m, pending: false, usage: msg.usage } : m,
-        )
-        this.saveActive()
-        return
-      case "assistantUsage":
-        this.messages = this.messages.map((m) => (m.id === msg.id ? { ...m, usage: msg.usage } : m))
-        this.saveActive()
-        return
-      case "aborted": {
-        // Only the LAST pending assistant in the turn carries the Stopped
-        // badge; intermediate ones just clear pending. Otherwise multi-step
-        // turns (subtasks, retries) show several Stopped badges per abort.
-        let lastPendingIdx = -1
-        this.messages.forEach((m, i) => {
-          if (m.role === "assistant" && m.pending) lastPendingIdx = i
-        })
-        this.messages = this.messages.map((m, i) => {
-          if (m.role !== "assistant" || !m.pending) return m
-          if (i === lastPendingIdx) return { ...m, pending: false, stopped: true }
-          return { ...m, pending: false }
-        })
-        this.saveActive()
-        return
-      }
-      case "sessionIdle":
-        this.messages = this.messages.map((m) =>
-          m.role === "assistant" && m.pending ? { ...m, pending: false } : m,
-        )
-        this.saveActive()
-        return
-    }
+    const { messages, reviewHunks } = this.transcript
+    this.transcript = reduceTranscript(this.transcript, msg)
+    // Saving stamps the conversation's date, which is when it last ran
+    // (#760), so a message that changed nothing must not save. A `restore`
+    // is one: it shows the webview what is held here.
+    if (this.messages !== messages || this.reviewHunks !== reviewHunks) this.saveActive()
+    this.review.posted(msg)
   }
 
   private postSelection() {
@@ -1446,19 +1234,6 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.post({ type: "context", ref: { path: ctx.filePath, label } })
   }
 
-  private workspaceInfo(): WorkspaceInfo | undefined {
-    const root = primaryWorkspaceRoot()
-    if (!root) return undefined
-    const all = getWorkspaceRoots()
-    return {
-      name: root.name,
-      root: root.fsPath,
-      isDefault: root.isDefault,
-      multiRoot: all.length > 1,
-      configMode: readConfigMode(vscode.workspace.getConfiguration("opencui")),
-    }
-  }
-
   private async refreshContextUsage(backend?: Backend) {
     const sessionID = this.sessionID
     if (!sessionID) {
@@ -1542,13 +1317,13 @@ export class ChatView implements vscode.WebviewViewProvider {
       }
       case "send":
         this.activityEmitter.fire()
-        await this.handleSend(msg.text, msg.mentions, msg.attachments, msg.conversationMentions)
+        await this.turnStarter.handleSend(msg.text, msg.mentions, msg.attachments, msg.conversationMentions)
         return
       case "runCommand":
-        await this.handleRunCommand(msg.command, msg.arguments)
+        await this.turnStarter.handleRunCommand(msg.command, msg.arguments)
         return
       case "editMessage":
-        await this.handleEdit(msg.id, msg.text, msg.mentions, msg.attachments, msg.conversationMentions)
+        await this.turnStarter.handleEdit(msg.id, msg.text, msg.mentions, msg.attachments, msg.conversationMentions)
         return
       case "fileSearch":
         try {
@@ -1629,22 +1404,20 @@ export class ChatView implements vscode.WebviewViewProvider {
         }
         return
       case "openReviewChange":
-        void this.openReviewChange(msg.change)
+        void this.review.openChange(msg.change)
         return
       case "reviewAllInChange":
-        await this.handleReviewAllInChange(msg.source, msg.path, msg.action)
+        await this.review.settleToolResults(msg.source, msg.path, msg.action)
         return
       case "reviewFile":
-        await this.handleReviewFile(msg.path, msg.action)
+        await this.review.settleFile(msg.path, msg.action)
         return
       case "reviewAllFiles":
-        await this.handleReviewAllFiles(msg.action)
+        await this.review.settleAllFiles(msg.action)
         return
-      case "gutterColors": {
-        const colors = gutterColors(msg)
-        if (colors) this.editorMarks?.setGutterColors(colors)
+      case "gutterColors":
+        this.review.setGutterColors(msg)
         return
-      }
       case "setAgent":
         // prefs.onChange re-posts selection + catalog, which is the echo the
         // picker's optimistic chip waits on.
@@ -1923,475 +1696,6 @@ export class ChatView implements vscode.WebviewViewProvider {
     }
   }
 
-  private async handleSend(text: string, mentions?: string[], attachments?: Attachment[], conversationMentions?: ConversationMention[]) {
-    // A new turn supersedes any in-flight abort drain from a prior Stop so it
-    // can't abort the session tree the new turn is about to (re)use.
-    this.abortGen++
-    this.turnActive = true
-    this.redoStack = [] // a new turn diverges the history; nothing to redo
-    const ctx = getEditorContext()
-    const label = formatContextHeader(ctx)
-    const userMessageID = mintUserMessageID()
-    this.startReviewTurn(userMessageID)
-    // The message persists every chip pair as written — the edit flow rebuilds
-    // label→id bindings from them. Self-mentions and duplicate chips are
-    // filtered out of what the PROMPT attaches, never out of the message.
-    const attachedConversationIDs = attachableConversationIDs(
-      conversationMentions,
-      this.manager.getActiveID(),
-    )
-    this.pendingUserBackendID = userMessageID
-    this.post({
-      type: "userMessage",
-      id: userMessageID,
-      text,
-      ref: { path: ctx.filePath, label },
-      attachments,
-      mentions,
-      conversationMentions: conversationMentions?.length ? conversationMentions : undefined,
-    })
-    this.updateTitleFromPrompt(text)
-    // After the optimistic bubble post (attachment writes must not delay the
-    // user's message appearing) but before the prompt parts are built, which
-    // prefer the stored copy over inline base64.
-    const storedAttachments = await this.stashAttachments(userMessageID, attachments)
-
-    let backend: Backend
-    try {
-      backend = await this.servers.ensure()
-    } catch (e) {
-      this.post({ type: "connected", connected: false, error: (e as Error).message })
-      this.failSend((e as Error).message || "Could not start the opencode server.")
-      return
-    }
-
-    if (!this.sessionID) {
-      const sessionID = await this.createSessionForSend(backend)
-      if (!sessionID) return
-      this.sessionID = sessionID
-      this.manager.updateActive((conversation) => ({ ...conversation, sessionID: this.sessionID }))
-      await this.manager.flushPersist()
-      log("created session", this.sessionID)
-      await this.attachSubscription(backend, this.sessionID)
-    } else if (!this.subscription) {
-      await this.attachSubscription(backend, this.sessionID)
-    }
-
-    await this.subagentDispatch.clearFailedRows()
-
-    const sel = this.prefs.get()
-    const settings = readContextSettings(vscode.workspace.getConfiguration("opencui"))
-    const symbolFocus = collectSymbolFocus(ctx.relativePath, mentions)
-    // A server that takes a mentioned file as a file of the prompt gets it
-    // that way; elsewhere its text goes into the context part (#844).
-    const asFiles = backend.api.mentionsAsFiles
-    const [mentionResult, auto] = await Promise.all([
-      readMentions(mentions, settings.maxMentionBytes, { asFiles }),
-      backend.workspace
-        ? collectAutoContext({
-            workspace: backend.workspace,
-            recentEdits: this.recentEdits,
-            symbolFocus,
-            enabled: settings.enabled,
-            maxAutoBytes: settings.maxAutoBytes,
-          })
-        : Promise.resolve({ items: [], blocks: [] }),
-    ])
-    const manifest = buildManifest({
-      workspace: backend.workspace,
-      workspaceInfo: this.workspaceInfo(),
-      configMode: backend.configMode,
-      editor: ctx,
-      mentions,
-      attachments,
-      mentionBytes: mentionResult.bytes,
-    })
-    // Merge automatic collector items into the manifest. The auto-context
-    // builder already classified them by source / status / priority.
-    manifest.items.push(...auto.items)
-    for (const item of auto.items) {
-      if (item.status === "included") manifest.totals.includedItems += 1
-      if (item.status === "truncated") {
-        manifest.totals.includedItems += 1
-        manifest.totals.truncatedItems += 1
-      }
-      if (item.status === "skipped") manifest.totals.skippedItems += 1
-      if (item.bytes && (item.status === "included" || item.status === "truncated")) {
-        manifest.totals.includedBytes += item.bytes
-      }
-    }
-    // Tag capped/failed mentions explicitly so the manifest shows them.
-    for (const rel of mentionResult.capped) {
-      manifest.items.push({
-        id: `mention_skipped_${rel}`,
-        source: "mention",
-        kind: "file",
-        label: rel,
-        path: parseMention(rel).path,
-        reason: "Skipped: per-prompt mention cap exceeded",
-        status: "skipped",
-      })
-      manifest.totals.skippedItems += 1
-    }
-    for (const rel of mentionResult.failed) {
-      manifest.items.push({
-        id: `mention_failed_${rel}`,
-        source: "mention",
-        kind: "file",
-        label: rel,
-        path: parseMention(rel).path,
-        reason: "Skipped: file unreadable (ENOENT or permission denied)",
-        status: "skipped",
-      })
-      manifest.totals.skippedItems += 1
-    }
-    const convResult = readConversationMentions(
-      attachedConversationIDs,
-      (id) => this.manager.getMessages(id),
-      (id) => this.manager.getTitle(id),
-    )
-    for (const [id, info] of Object.entries(convResult.bytes)) {
-      const title = this.manager.getTitle(id) ?? id
-      manifest.items.push({
-        id: `conv_mention_${id}`,
-        source: "conversation",
-        kind: "conversation",
-        label: title,
-        reason: "Past conversation attached via @-mention",
-        status: info.truncated ? "truncated" : "included",
-        bytes: info.included,
-      })
-      manifest.totals.includedItems += 1
-      manifest.totals.includedBytes += info.included
-      if (info.truncated) manifest.totals.truncatedItems += 1
-    }
-    for (const id of convResult.capped) {
-      manifest.items.push({
-        id: `conv_capped_${id}`,
-        source: "conversation",
-        kind: "conversation",
-        label: this.manager.getTitle(id) ?? id,
-        reason: "Skipped: conversation mention byte cap exceeded",
-        status: "skipped",
-      })
-      manifest.totals.skippedItems += 1
-    }
-    for (const id of convResult.failed) {
-      manifest.items.push({
-        id: `conv_failed_${id}`,
-        source: "conversation",
-        kind: "conversation",
-        label: id,
-        reason: "Skipped: conversation not found",
-        status: "skipped",
-      })
-      manifest.totals.skippedItems += 1
-    }
-    manifest.totals.budgetBytes = settings.maxBytes
-    if (settings.showManifest) {
-      this.post({ type: "userMessageContext", id: userMessageID, context: manifest })
-    }
-    const parts: Array<Record<string, unknown>> = []
-    if (storedAttachments) {
-      for (const a of storedAttachments) {
-        const url = this.attachmentPartUrl(a)
-        if (!url) {
-          log("attachment has no resolvable source, skipping part", a.filename)
-          continue
-        }
-        parts.push({
-          type: "file",
-          mime: a.mime,
-          filename: a.filename,
-          url,
-        })
-      }
-    }
-    const prompt = buildPrompt(
-      text,
-      ctx,
-      [asFiles ? undefined : mentionResult.block, convResult.block].filter(Boolean).join("\n\n") || undefined,
-      backend.workspace,
-      auto.blocks,
-    )
-    if (prompt.context) parts.push({ type: "text", text: prompt.context, synthetic: true })
-    parts.push({ type: "text", text: prompt.text })
-    const body: PromptBody = {
-      parts: parts as PromptBody["parts"],
-    }
-    if (asFiles && mentionResult.files.length) {
-      body.mentionFiles = mentionFiles(prompt.text, mentions ?? [], mentionResult.files)
-    }
-    if (sel.agent) body!.agent = sel.agent
-    if (sel.modelProviderID && sel.modelID) {
-      body!.model = { providerID: sel.modelProviderID, modelID: sel.modelID }
-    }
-    if (sel.modelVariant) {
-      // `variant` is a **top-level** sibling of `model` on opencode's
-      // PromptInput schema — NOT nested inside the model object (see
-      // opencode source `packages/opencode/src/session/prompt.ts` →
-      // `ModelRef = Schema.Struct({ providerID, modelID })` and
-      // `PromptInput = Schema.Struct({ ..., model: …, variant:
-      // Schema.optional(Schema.String), … })`). Our bundled
-      // `@opencode-ai/sdk` types haven't been regenerated to expose
-      // this field yet; the HTTP server accepts it regardless.
-      ;(body as unknown as { variant?: string }).variant = sel.modelVariant
-    }
-    const modelLog =
-      sel.modelProviderID && sel.modelID
-        ? `${sel.modelProviderID}/${sel.modelID}${sel.modelVariant ? `:${sel.modelVariant}` : ""}`
-        : "default"
-    log("prompt dispatch", { sessionID: this.sessionID, agent: sel.agent ?? "default", model: modelLog })
-    try {
-      this.subscription?.turnStarting()
-      const res = await backend.api.session.promptAsync(this.sessionID, body)
-      if (!res.error) this.subscription?.expectTurn()
-      if (res.error) {
-        log("prompt failed", res.status, res.error)
-        // A session deleted from the TUI or another window leaves a bound
-        // conversation that can never send again; name that instead of the
-        // generic rejection so the user knows to delete it (#660).
-        this.failSend(
-          res.status === 404
-            ? "This chat's opencode session no longer exists; it may have been deleted from the TUI or another window. Delete this chat or start a new one."
-            : "opencode rejected the prompt; see the output log for details.",
-        )
-      }
-    } catch (e) {
-      log("prompt call threw", e)
-      this.failSend((e as Error).message || "Could not reach the opencode server.")
-    }
-    // No further UI action here — the SSE subscription owns assistant lifecycle.
-  }
-
-  /**
-   * Unstick a turn that failed without producing SSE events. A send that
-   * never reached opencode emits no session.idle, so the webview's `busy`
-   * would never clear (permanent "Working…"): post idle + toast.
-   * classifyTerminal keeps an "Aborted" outcome quiet (no toast), mirroring
-   * onSessionError.
-   */
-  private failTurnUnstick(message: string, toastTitle: string) {
-    const classified = classifyTerminal(message)
-    this.postIdle()
-    if (classified.status === "error") {
-      this.surfaceToast({ variant: "error", title: toastTitle, message })
-    }
-  }
-
-  private failSend(message: string) {
-    this.failTurnUnstick(message, "Send failed")
-  }
-
-  /**
-   * Create the opencode session for a first send. Returns undefined after
-   * routing the failure through failSend — a session that was never created
-   * produces no SSE events, so the caller must stop instead of dispatching.
-   */
-  private async createSessionForSend(backend: Backend): Promise<string | undefined> {
-    try {
-      const created = await backend.api.session.create()
-      if (created.error || !created.data) {
-        log("session.create failed", created.error)
-        this.failSend("opencode could not create a session; see the output log for details.")
-        return undefined
-      }
-      return created.data.id
-    } catch (e) {
-      log("session.create threw", e)
-      this.failSend((e as Error).message || "Could not reach the opencode server.")
-      return undefined
-    }
-  }
-
-  /**
-   * Run an opencode custom command. Unlike handleSend this skips the entire
-   * auto-context/manifest pipeline: `session.command` takes no `parts`, so the
-   * server expands the command's own template (including its `!shell` / `@file`
-   * substitutions) and runs the turn. The existing SSE subscription renders it.
-   */
-  private async handleRunCommand(command: string, args: string) {
-    // A built-in (/compact, /undo, …) maps to a dedicated session endpoint,
-    // not session.command — unless a custom command of the same name shadows it.
-    if (!this.customCommandNames.has(command) && BUILTIN_COMMAND_NAMES.has(command)) {
-      await this.handleBuiltinCommand(command)
-      return
-    }
-    this.turnActive = true
-    this.redoStack = [] // a custom-command turn diverges the history
-    const ctx = getEditorContext()
-    const label = formatContextHeader(ctx)
-    const userMessageID = mintUserMessageID()
-    this.startReviewTurn(userMessageID)
-    // Show the typed invocation, never the expanded template — the SSE
-    // onUserMessage only associates the backend id, it never rewrites the text.
-    const display = "/" + command + (args ? " " + args : "")
-    this.pendingUserBackendID = userMessageID
-    this.post({
-      type: "userMessage",
-      id: userMessageID,
-      text: display,
-      ref: { path: ctx.filePath, label },
-    })
-    this.updateTitleFromPrompt(display)
-
-    let backend: Backend
-    try {
-      backend = await this.servers.ensure()
-    } catch (e) {
-      this.post({ type: "connected", connected: false, error: (e as Error).message })
-      this.failSend((e as Error).message || "Could not start the opencode server.")
-      return
-    }
-
-    if (!this.sessionID) {
-      const sessionID = await this.createSessionForSend(backend)
-      if (!sessionID) return
-      this.sessionID = sessionID
-      this.manager.updateActive((conversation) => ({ ...conversation, sessionID: this.sessionID }))
-      await this.manager.flushPersist()
-      log("created session", this.sessionID)
-      await this.attachSubscription(backend, this.sessionID)
-    } else if (!this.subscription) {
-      await this.attachSubscription(backend, this.sessionID)
-    }
-
-    // A command is a real main-agent turn (it can spawn subagents), so it
-    // starts like a prompt's.
-    await this.subagentDispatch.clearFailedRows()
-
-    const sel = this.prefs.get()
-    // session.command's `model` is a single "providerID/modelID" string, unlike
-    // promptAsync's { providerID, modelID } object.
-    const model = sel.modelProviderID && sel.modelID ? `${sel.modelProviderID}/${sel.modelID}` : undefined
-    log("command dispatch", { sessionID: this.sessionID, command, agent: sel.agent ?? "default", model: model ?? "default" })
-    const body = {
-      command,
-      arguments: args,
-      ...(sel.agent ? { agent: sel.agent } : {}),
-      ...(model ? { model } : {}),
-    }
-    if (sel.modelVariant) {
-      // `variant` is a top-level field the command endpoint accepts (same as
-      // promptAsync in handleSend); the bundled SDK types don't expose it yet.
-      // Without this, custom /commands silently run at the model's default effort.
-      ;(body as unknown as { variant?: string }).variant = sel.modelVariant
-    }
-    try {
-      const res = await backend.api.session.command(this.sessionID, body)
-      if (res.error) {
-        log("command failed", res.error)
-        this.failSend("opencode rejected the command; see the output log for details.")
-      }
-    } catch (e) {
-      log("command call threw", e)
-      this.failSend((e as Error).message || "Could not reach the opencode server.")
-    }
-    // No further UI action here — the SSE subscription owns assistant lifecycle.
-  }
-
-  /**
-   * Dispatch an opencode built-in command to its dedicated session endpoint.
-   * `/compact` and `/init` run a server-side turn (rendered via the existing
-   * SSE subscription).
-   */
-  private async handleBuiltinCommand(command: string) {
-    // `/mcp` opens the native MCP management picker — it is NOT a session turn,
-    // so it posts no user bubble and does not ensure a backend here
-    // (the command's own handler does). Delegating to the registered command
-    // keeps a single source of truth for the picker.
-    if (command === "mcp") {
-      await vscode.commands.executeCommand("opencui.manageMcp")
-      return
-    }
-    // `/provider` opens the native AI-provider management picker — same
-    // no-bubble, no-backend-here contract as `/mcp`.
-    if (command === "provider") {
-      await vscode.commands.executeCommand("opencui.manageProviders")
-      return
-    }
-    // `/new` starts a fresh chat — no backend needed (the next prompt creates the
-    // session lazily), and it must not post a bubble.
-    if (command === "new") {
-      await this.newSession()
-      return
-    }
-    let backend: Backend
-    try {
-      backend = await this.servers.ensure()
-    } catch (e) {
-      this.post({ type: "connected", connected: false, error: (e as Error).message })
-      return
-    }
-    await this.builtinRunners.run(command, backend)
-  }
-
-  /** Post the typed-invocation bubble and start a built-in turn. */
-  private async beginBuiltinTurn(display: string) {
-    this.turnActive = true
-    this.redoStack = [] // a /compact or /init turn diverges the history
-    const ctx = getEditorContext()
-    const userMessageID = mintUserMessageID()
-    this.startReviewTurn(userMessageID)
-    this.pendingUserBackendID = userMessageID
-    this.post({
-      type: "userMessage",
-      id: userMessageID,
-      text: display,
-      ref: { path: ctx.filePath, label: formatContextHeader(ctx) },
-    })
-    this.updateTitleFromPrompt(display)
-    await this.subagentDispatch.clearFailedRows()
-  }
-
-  private async handleEdit(webviewID: string, text: string, mentions?: string[], attachments?: Attachment[], conversationMentions?: ConversationMention[]) {
-    const target = this.messages.find((m) => m.id === webviewID && m.role === "user")
-    if (!target) {
-      log("editMessage: user message not found", webviewID)
-      return
-    }
-    const trimmed = text.trim()
-    if (!trimmed) return
-
-    if (target.backendID && this.sessionID) {
-      // A failed revert means the opencode session still holds the original
-      // turns; truncating and resending anyway would silently diverge the
-      // panel from the model's context, so the edit is abandoned instead.
-      let revertFailed = false
-      try {
-        const backend = await this.servers.ensure()
-        this.stopTurnDiffReads()
-        const res = await backend.api.session.revert(this.sessionID, { messageID: target.backendID })
-        if (res.error) {
-          log("session.revert failed", res.error)
-          revertFailed = true
-        } else {
-          // Before the new turn begins, so the revert is not taken for its work.
-          await this.baselines.resync()
-        }
-      } catch (e) {
-        log("session.revert threw", e)
-        revertFailed = true
-      }
-      if (revertFailed) {
-        void vscode.window.showErrorMessage("Failed to edit the message. The conversation is unchanged.")
-        return
-      }
-    } else {
-      log("editMessage: no backendID — truncating locally only", webviewID)
-    }
-
-    const idx = this.messages.findIndex((m) => m.id === webviewID)
-    if (idx >= 0) {
-      this.messages = this.messages.slice(0, idx)
-      this.reviewHunks = {}
-      this.saveActive()
-      this.sendConversationState()
-    }
-
-    await this.handleSend(trimmed, mentions, attachments, conversationMentions)
-  }
-
   private lastStreamReattachAt = 0
 
   /**
@@ -2436,7 +1740,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         this.pendingUserBackendID = undefined
         this.post({ type: "userMessageBackendID", id: targetID, backendID: mid })
       },
-      onTurnDiff: () => this.queueTurnDiff(ChatView.TURN_DIFF_ANNOUNCED_MS),
+      onTurnDiff: () => this.review.turnDiffAnnounced(),
       onAssistantStart: (mid) => {
         this.turnActive = true
         // A new assistant turn means any deferred idle is moot — clear it
@@ -2770,530 +2074,6 @@ export class ChatView implements vscode.WebviewViewProvider {
     return undefined
   }
 
-  private async openReviewChange(change: ReviewChange) {
-    if (!isTextReviewPathName(change.path)) {
-      vscode.window.showWarningMessage(`OpenCode Panel: ${change.path} cannot be reviewed as text.`)
-      return
-    }
-    // A file the agent deleted has nothing to open; its diff shows what went.
-    const deleted = this.baselines.pendingEntries().find((entry) => entry.after === null && samePath(entry.path, change.path))
-    if (deleted && this.beforeDocuments) {
-      await this.beforeDocuments.open(deleted)
-      return
-    }
-    try {
-      const root = this.backendDirectory()
-      const doc = await openFileDocument(change.path, root)
-      // Skips the re-show when this file is already the active editor — common
-      // when the user just clicked a different row and the editor already moved
-      // there. `revealDocument` owns that guard; the Undo path needs the same
-      // one, and having each side spell it out is how they drifted apart.
-      await revealDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false })
-      // Hunk-state reconciliation (purging missing-file hunks) is independent
-      // of where the editor is pointed — queue it so the editor swap never
-      // waits on fs.stat I/O.
-      this.queueReviewHunkSync()
-    } catch (e) {
-      log(`could not open review file ${change.path}`, e)
-      vscode.window.showWarningMessage(`OpenCode Panel: could not open ${change.path} as text.`)
-    }
-  }
-
-  private async purgeMissingFileHunks(changes: ReviewChange[]): Promise<void> {
-    const seen = new Set<string>()
-    const root = this.backendDirectory()
-    for (const change of changes) {
-      if (seen.has(change.path)) continue
-      seen.add(change.path)
-      // Never purge created files — they were just written and may not yet be
-      // visible to the VS Code file-system API, or the workspace may not cover
-      // the path. Purging here would permanently hide the review card.
-      if (change.kind === "created") continue
-      // A `deleted` change is SUPPOSED to leave the file gone — don't purge it
-      // either; that's the desired post-change state and the user might still
-      // want to Undo (restoring it) or Keep (confirming the delete).
-      if (change.kind === "deleted") continue
-      if (await reviewPathExists(change.path, root)) continue
-      let purged = 0
-      for (const sibling of changes) {
-        if (!samePath(sibling.path, change.path)) continue
-        for (const hunk of splitReviewDiff(sibling.patch).hunks) {
-          const key = reviewKey(sibling, hunk.id)
-          if (this.reviewHunks[key]) continue
-          this.post({ type: "reviewHunkState", key, state: "rejected" })
-          purged += 1
-        }
-      }
-      if (purged) log(`purged ${purged} review hunks for missing file ${change.path}`)
-    }
-  }
-
-  private async handleReviewAllInChange(source: string, requestedPath: string, action: ReviewHunkState) {
-    if (action === "rejected" && this.undoHeld()) return
-    // The webview's review row is keyed on the AGGREGATED change (one row per
-    // path), but the action must iterate the UN-aggregated per-tool records:
-    // `aggregateChanges` keeps only the LAST contributing record's `patch`,
-    // so acting on the aggregated patch alone would silently miss every
-    // earlier tool call's hunks. We pass both into the pure helper — records
-    // drive the fs ops, the aggregated row drives the UI state updates.
-    const aggregatedAll = turnChanges(this.messages)
-    const aggregated = aggregatedAll.find((c) => samePath(c.path, requestedPath))
-    if (!aggregated) {
-      log("reviewAllInChange: no matching change", { source, path: requestedPath, available: aggregatedAll.map((c) => c.path) })
-      return
-    }
-    const records = extractChanges(this.messages).filter((c) => samePath(c.path, requestedPath))
-    if (!records.length) {
-      log("reviewAllInChange: aggregated row has no underlying records", { source, path: requestedPath })
-      return
-    }
-    const root = this.backendDirectory()
-    const result = await reviewAllForPath(records, aggregated, action, {
-      root,
-      reviewedKeys: this.reviewHunks,
-    })
-    for (const update of result.hunkUpdates) {
-      this.post({ type: "reviewHunkState", key: update.key, state: update.state })
-    }
-    if (result.conflicts > 0) {
-      const count = `${result.conflicts} hunk${result.conflicts === 1 ? "" : "s"}`
-      vscode.window.showWarningMessage(
-        action === "accepted"
-          ? `OpenCode Panel: couldn't confirm ${count} in ${requestedPath} — the file has changed since opencode's last edit. Unconfirmed hunks stay in the review list.`
-          : `OpenCode Panel: couldn't undo ${count} in ${requestedPath} — the file has changed since the diff was produced.`,
-      )
-    }
-    // No explicit sync here: applied > 0 guarantees at least one
-    // reviewHunkState post above (the all-reviewed case returned early inside
-    // reviewAllForPath), and each of those already queued the debounced sync.
-    if (result.applied === 0) {
-      log("reviewAllInChange: no hunks applied", { source, path: requestedPath, action, conflicts: result.conflicts })
-    }
-  }
-
-  private backendDirectory(): string | undefined {
-    return this.servers.currentWorkspace()?.fsPath
-  }
-
-  /**
-   * Undo waits for the turn to end (#814): the agent works from the files as
-   * it wrote them, and a change taken back under it fails its next edit or is
-   * written again. The card and the editor rows do not offer Undo meanwhile;
-   * this turns away a click that got through.
-   */
-  private undoHeld(): boolean {
-    if (!this.agentWorking) return false
-    vscode.window.setStatusBarMessage("OpenCode Panel: Undo is available when opencode finishes.", 4000)
-    return true
-  }
-
-  /** Keep or Undo of one change, from its row in the editor (#814). */
-  async reviewChange(uri: string, version: number, change: EditorChange, action: ReviewHunkState) {
-    // A row answers for the text it was drawn on. One still on screen after
-    // the text moved on may sit where another change is now.
-    const document = vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === uri)
-    if (!document || document.version !== version) return
-    if (action === "accepted") {
-      await this.baselines.keepChange(uri, change)
-      return
-    }
-    if (this.undoHeld()) return
-    if ((await this.baselines.undoChange(uri, change)) !== "moved") return
-    vscode.window.showWarningMessage(
-      `OpenCode Panel: couldn't undo this change in ${vscode.workspace.asRelativePath(document.uri)} — the file has changed since the panel last read it.`,
-    )
-  }
-
-  /** Next or previous change awaiting review, from the editor (#816). */
-  async reviewNavigate(direction: 1 | -1) {
-    if (this.editorNavigation) await this.editorNavigation.go(direction)
-    else nothingToReview()
-  }
-
-  /**
-   * The diff of a file under review against its before-copy (#816). A
-   * change's row hands over the file and the change's line. An editor's title
-   * menu hands over its file and, second, the editor it is in, which is no
-   * line; there, and run by name, the diff opens where the cursor is.
-   */
-  async reviewOpenDiff(target?: vscode.Uri | string, line?: unknown) {
-    const editor = vscode.window.activeTextEditor
-    const uri = typeof target === "string" ? target : this.editorFile(target)
-    const entry = uri ? this.baselines.pending(uri) : undefined
-    if (!entry) return
-    const here = editor && editor.document.uri.toString() === uri ? editor.selection.active.line : undefined
-    await this.beforeDocuments?.open(entry, typeof line === "number" ? line : here)
-  }
-
-  /** Keep or Undo of every change in a file, from its editor's title (#816). */
-  async reviewEditorFile(target: vscode.Uri | undefined, action: ReviewHunkState) {
-    const uri = this.editorFile(target)
-    const entry = uri ? this.baselines.pending(uri) : undefined
-    if (entry) await this.handleReviewFile(entry.path, action)
-  }
-
-  /** The file an editor command is about: the one handed over, else the active editor's, a diff's side standing for its file. */
-  private editorFile(target: vscode.Uri | undefined): string | undefined {
-    const uri = target ?? vscode.window.activeTextEditor?.document.uri
-    return uri && reviewedFile(uri)
-  }
-
-  private async handleReviewFile(path: string, action: ReviewHunkState) {
-    if (action === "accepted") {
-      await this.baselines.keep(path)
-      return
-    }
-    if (this.undoHeld()) return
-    const edited = this.baselines.rows().some((row) => row.path === path && row.kind === "updated")
-    const outcome = await this.baselines.undo(path)
-    if (outcome === "moved") {
-      vscode.window.showWarningMessage(
-        `OpenCode Panel: couldn't undo the changes in ${path} — the file has changed since the panel last read it. It stays in the review list.`,
-      )
-      return
-    }
-    if (outcome !== "done" || !edited) return
-    // Shown, as Undo has always done, so the revert is seen and can be taken
-    // back from the editor.
-    try {
-      await revealDocument(await openFileDocument(path, this.backendDirectory()))
-    } catch (e) {
-      log(`review: could not show ${path} after undoing it`, e)
-    }
-  }
-
-  /**
-   * Keep or Undo of every file under review, from the card's head (#822).
-   * The files are settled one after another and none is shown: a turn can
-   * change hundreds. A file in no editor is not opened for it either. One
-   * that cannot be undone does not stop the rest, and all of those are named
-   * in one warning.
-   */
-  private async handleReviewAllFiles(action: ReviewHunkState) {
-    if (action === "rejected" && this.undoHeld()) return
-    const left: string[] = []
-    for (const entry of this.baselines.pendingEntries()) {
-      if (action === "accepted") {
-        await this.baselines.keep(entry.path)
-        continue
-      }
-      const outcome = await this.baselines.undo(entry.path, true).catch((e) => {
-        log(`review: undoing ${entry.path} failed`, e)
-        return "moved" as const
-      })
-      if (outcome === "moved") left.push(entry.path)
-    }
-    if (!left.length) return
-    const more = left.length > 3 ? ` and ${left.length - 3} more` : ""
-    vscode.window.showWarningMessage(
-      `OpenCode Panel: couldn't undo the changes in ${left.slice(0, 3).join(", ")}${more}. They were left as they are, in the review list; a file that changed since the panel last read it is not written to.`,
-    )
-  }
-
-  /** An open document changed, or turned unsaved, or was saved. */
-  private documentChanged(event: vscode.TextDocumentChangeEvent) {
-    const uri = event.document.uri.toString()
-    if (!event.contentChanges.length) {
-      if (event.document.isDirty) this.typedChanges.turnedUnsaved(uri)
-      return
-    }
-    if (!this.baselines.tracks(uri)) return
-    const text = event.document.getText()
-    const changes = event.contentChanges.map((change) => ({ offset: change.rangeOffset, length: change.rangeLength, text: change.text }))
-    // A document rewritten from disk stays saved; one edited in an editor
-    // turns unsaved, which the editor says in an event of its own a moment
-    // after it announces the change; and an undo back to the saved text is
-    // saved too, yet names its reason (all seen in a real editor, see
-    // review-files.test.ts). While the agent works a rewrite from disk is its
-    // doing; at any other time it is a revert's, or the user's own from
-    // outside the editor.
-    const writer = this.agentWorking ? "agent" : "disk"
-    this.typedChanges.changed(uri, event.reason !== undefined || event.document.isDirty, (typed) =>
-      this.baselines.documentChanged(uri, text, changes, typed ? "typed" : writer),
-    )
-    // Who made the change may not be known yet; what is drawn on the document
-    // follows its text all the same.
-    this.redrawEditors()
-  }
-
-  /** The marks on the changes under review and the rows above them are worked out again. */
-  private redrawEditors() {
-    this.editorMarks?.refresh()
-    this.editorRows?.refresh()
-  }
-
-  private reviewFilesTimer?: ReturnType<typeof setTimeout>
-  private static readonly REVIEW_FILES_DEBOUNCE_MS = 60
-
-  /**
-   * Tells the webview which files are under review and writes their
-   * before-copies to disk. Debounced: typing in a file under review changes
-   * its counts on every keystroke.
-   */
-  private queueReviewFiles() {
-    this.reviewFilesTimer ??= setTimeout(() => this.flushReviewFiles(), ChatView.REVIEW_FILES_DEBOUNCE_MS)
-  }
-
-  private flushReviewFiles() {
-    if (!this.reviewFilesTimer) return
-    clearTimeout(this.reviewFilesTimer)
-    this.reviewFilesTimer = undefined
-    this.postReviewFiles()
-    // The before-copies are whole files; they go to disk once typing pauses.
-    this.queueBaselineSave()
-  }
-
-  private postReviewFiles() {
-    this.post({ type: "reviewFiles", files: this.baselines.rows(), tracked: this.baselines.paths(), undoWaits: this.agentWorking })
-    // Here, and not on every change to the review: the count costs what the
-    // card's rows cost, and is worked out with them.
-    this.editorNavigation?.refresh()
-  }
-
-  private baselineSaveTimer?: ReturnType<typeof setTimeout>
-  /** The writes of before-copies so far, one after another so an older one cannot land last. */
-  private baselineSaving: Promise<void> = Promise.resolve()
-  private static readonly BASELINE_SAVE_DEBOUNCE_MS = 400
-
-  private queueBaselineSave() {
-    this.baselineSaveTimer ??= setTimeout(() => this.saveBaselines(), ChatView.BASELINE_SAVE_DEBOUNCE_MS)
-  }
-
-  private saveBaselines() {
-    if (!this.baselineSaveTimer) return
-    clearTimeout(this.baselineSaveTimer)
-    this.baselineSaveTimer = undefined
-    const conversation = this.baselineConversation
-    if (!conversation) return
-    const review = { entries: this.baselines.list(), ...(this.unreadTurn ? { turn: this.unreadTurn } : {}) }
-    this.baselineSaving = this.baselineSaving.then(() => this.baselineFile.save(conversation, review))
-  }
-
-  /** A turn begins with this user message: until its end has been read, the review owes it a read. */
-  private startReviewTurn(userMessageID: string) {
-    this.baselines.startTurn()
-    this.unreadTurn = userMessageID
-    this.queueBaselineSave()
-  }
-
-  private lastUserMessageID(): string | undefined {
-    return this.messages.findLast((message) => message.role === "user")?.id
-  }
-
-  /** Brings the active conversation's before-copies in, after writing out the ones held. */
-  private async loadBaselines() {
-    const id = this.manager.getActiveID()
-    // The same conversation restored again (after /undo, or a webview that
-    // came back): what is held is newer than what is on disk.
-    if (id === this.baselineConversation) {
-      this.queueReviewFiles()
-      return
-    }
-    this.flushReviewFiles()
-    this.saveBaselines()
-    const load = ++this.baselineLoads
-    const stored = id ? await this.baselineFile.load(id) : { entries: [] }
-    if (load !== this.baselineLoads) return
-    this.baselineConversation = id
-    this.unreadTurn = stored.turn !== undefined && stored.turn === this.lastUserMessageID() ? stored.turn : undefined
-    this.baselines.load(stored.entries)
-    if (this.unreadTurn) {
-      void this.catchUpTurn(this.unreadTurn)
-      return
-    }
-    // Between turns nothing but the user changes the files, and the review
-    // was not looking while another conversation, or no window, was shown.
-    await this.baselines.resync()
-  }
-
-  /**
-   * Reads again a turn the review stopped following: the window was reloaded,
-   * or another chat shown, while the agent worked. What the files hold beyond
-   * the review's last look is then the agent's. The agent may be working
-   * still, out of the panel's sight; the turn is read until it ends, and
-   * Undo waits as it does during any turn.
-   */
-  private async catchUpTurn(turn: string) {
-    const run = ++this.turnDiffEpoch
-    const conversation = this.manager.getActiveID()
-    const owed = () => run === this.turnDiffEpoch && this.unreadTurn === turn && this.manager.getActiveID() === conversation && !this.turnActive
-    try {
-      const backend = await this.servers.ensure()
-      let wasWorking = false
-      while (owed()) {
-        const sessionID = this.sessionID
-        const statuses = sessionID ? ((await backend.api.session.status()).data as Record<string, { type?: string } | undefined> | undefined) : undefined
-        if (!owed()) return
-        const status = sessionID ? statuses?.[sessionID] : undefined
-        const working = status !== undefined && status.type !== "idle"
-        if (working !== this.turnOutOfSight) {
-          this.turnOutOfSight = working
-          this.agentWorkingChanged()
-        }
-        // A 1.x server works out the last step's diff after it reports idle.
-        if (wasWorking && !working) await delay(ChatView.TURN_DIFF_SETTLE_MS)
-        if (!owed()) return
-        if (!working) this.turnDiffClosing = turn
-        await this.readTurnDiff()
-        if (!working) return
-        wasWorking = true
-        await delay(ChatView.TURN_CATCH_UP_POLL_MS)
-      }
-    } catch (e) {
-      log("review: reading an interrupted turn again failed", e)
-      if (owed() && this.turnOutOfSight) {
-        this.turnOutOfSight = false
-        this.agentWorkingChanged()
-      }
-    }
-  }
-
-  /**
-   * A file the before-copy review holds is listed from there, so what tool
-   * results say about it is settled: once the review lets the file go, the
-   * card must not list those results as pending again.
-   */
-  private settleTrackedToolResults() {
-    const tracked = this.baselines.paths()
-    if (!tracked.length) return
-    // The files' own rows first: told only that the tool results are settled,
-    // the card has no row for a file until the list of files arrives, and the
-    // row is gone for a moment (#825).
-    this.flushReviewFiles()
-    for (const change of turnChanges(this.messages)) {
-      if (!tracked.some((held) => samePath(held, change.path))) continue
-      for (const hunk of splitReviewDiff(change.patch).hunks) {
-        const key = reviewKey(change, hunk.id)
-        if (!this.reviewHunks[key]) this.post({ type: "reviewHunkState", key, state: "accepted" })
-      }
-    }
-  }
-
-  private turnDiffTimer?: ReturnType<typeof setTimeout>
-  private turnDiffSettleTimer?: ReturnType<typeof setTimeout>
-  private turnDiffRunning = false
-  private turnDiffWanted = false
-  /** The turn the next read of the diff finishes: one made once the turn has ended and the server has had its time. */
-  private turnDiffClosing?: string
-  /**
-   * Raised when the reads owed so far are called off (a revert, another chat)
-   * and when an interrupted turn is taken up again: a read under way then
-   * lets its answer go, and an older taking-up stops.
-   */
-  private turnDiffEpoch = 0
-  private static readonly TURN_DIFF_DEBOUNCE_MS = 150
-  private static readonly TURN_DIFF_ANNOUNCED_MS = 20
-  private static readonly TURN_DIFF_SETTLE_MS = 900
-  private static readonly TURN_CATCH_UP_POLL_MS = 2000
-
-  /**
-   * Reads the running turn's diff soon; steps that end close together share
-   * one read. A server that announces the diff is read at once, one that
-   * does not after the time it was seen to need.
-   */
-  private queueTurnDiff(delay = ChatView.TURN_DIFF_DEBOUNCE_MS) {
-    this.turnDiffTimer ??= setTimeout(() => {
-      this.turnDiffTimer = undefined
-      void this.readTurnDiff()
-    }, delay)
-  }
-
-  private stopTurnDiffReads() {
-    for (const timer of [this.turnDiffTimer, this.turnDiffSettleTimer]) if (timer) clearTimeout(timer)
-    this.turnDiffTimer = undefined
-    this.turnDiffSettleTimer = undefined
-    this.turnDiffClosing = undefined
-    this.turnDiffEpoch++
-  }
-
-  /**
-   * Takes the turn's diff into the before-copy review: files it does not hold
-   * get a before-copy, the ones it holds follow what the agent wrote.
-   */
-  private async readTurnDiff() {
-    if (this.turnDiffRunning) {
-      this.turnDiffWanted = true
-      return
-    }
-    this.turnDiffRunning = true
-    const closing = this.turnDiffClosing
-    this.turnDiffClosing = undefined
-    const epoch = this.turnDiffEpoch
-    let read = false
-    try {
-      const backend = this.servers.currentBackend()
-      const sessionID = this.sessionID
-      const conversation = this.manager.getActiveID()
-      const turn = this.messages.findLast((message) => message.role === "user")?.backendID
-      if (!backend || !sessionID || !turn) return
-      const res = await backend.api.session.diff(sessionID, turn)
-      if (epoch !== this.turnDiffEpoch || this.sessionID !== sessionID || this.manager.getActiveID() !== conversation) return
-      if (!res.data) {
-        log("review: the turn's diff could not be read", res.error)
-        return
-      }
-      const remote = backend.workspace && backend.workspace.uri.scheme !== "file" ? backend.workspace.uri : undefined
-      const root = remote ? remote.with({ path: res.data.root }) : vscode.Uri.file(res.data.root)
-      const targets = res.data.files.flatMap((diff) => {
-        const parts = diff.file.split("/")
-        if (parts.includes("..")) return []
-        const uri = vscode.Uri.joinPath(root, ...parts)
-        const shown = relativeToCwd(backend.directory, uri.fsPath)
-        // Tool results spell the same file as an absolute path or relative
-        // to the git root, depending on the tool, and a Windows drive letter
-        // in either case.
-        const drive = /^[A-Za-z]:/.test(uri.fsPath) ? [uri.fsPath[0]!.toUpperCase() + uri.fsPath.slice(1), uri.fsPath[0]!.toLowerCase() + uri.fsPath.slice(1)] : []
-        const names = [...new Set([uri.fsPath, ...drive, diff.file])].filter((name) => name !== shown)
-        return [{ uri: uri.toString(), path: shown, names, diff }]
-      })
-      // A file the agent changed back to what it was leaves the diff.
-      await this.baselines.follow()
-      if ((await this.baselines.seed(targets)).length) this.settleTrackedToolResults()
-      read = this.manager.getActiveID() === conversation
-    } catch (e) {
-      log("review: reading the turn's diff failed", e)
-    } finally {
-      this.turnDiffRunning = false
-      if (read && closing !== undefined && closing === this.unreadTurn && !this.agentWorking) {
-        this.unreadTurn = undefined
-        this.queueBaselineSave()
-      }
-      if (this.turnDiffWanted) {
-        this.turnDiffWanted = false
-        this.queueTurnDiff()
-      }
-    }
-  }
-
-  private reviewSyncTimer?: ReturnType<typeof setTimeout>
-  private static readonly REVIEW_SYNC_DEBOUNCE_MS = 100
-
-  /**
-   * Debounced entry to syncReviewHunks. Review-relevant events arrive in
-   * bursts — tool closures during a streaming turn, one reviewHunkState post
-   * per hunk from Keep/Undo-all — and each pass costs a full extract +
-   * aggregate plus an fs.stat per changed path, so bursts must collapse into
-   * one pass. Same first-call-arms idiom as queueDelta: events landing inside
-   * the window ride the pending timer.
-   */
-  private queueReviewHunkSync() {
-    this.reviewSyncTimer ??= setTimeout(() => {
-      this.reviewSyncTimer = undefined
-      this.syncReviewHunks().catch((e) => log("review hunk sync failed", e))
-    }, ChatView.REVIEW_SYNC_DEBOUNCE_MS)
-  }
-
-  private async syncReviewHunks() {
-    // All editor-side review UI (line highlights, ghost-text deletions,
-    // unlocatable banner) was removed — review actions live exclusively in
-    // the Review Card now. This sync only purges hunks for files that have
-    // been deleted on disk so they don't linger in the panel.
-    this.settleTrackedToolResults()
-    const changes = turnChanges(this.messages).filter((change) => isTextReviewPathName(change.path))
-    if (!changes.length) return
-    await this.purgeMissingFileHunks(changes)
-  }
-
   private async buildHtml(webview: vscode.Webview): Promise<string> {
     const htmlUri = vscode.Uri.joinPath(this.context.extensionUri, "dist", "webview", "index.html")
     const bytes = await vscode.workspace.fs.readFile(htmlUri)
@@ -3320,63 +2100,4 @@ export class ChatView implements vscode.WebviewViewProvider {
     )
     return html
   }
-}
-
-function collectSymbolFocus(activeRel: string | undefined, mentions: string[] | undefined): string[] {
-  const out: string[] = []
-  const seen = new Set<string>()
-  const push = (p: string | undefined) => {
-    if (!p) return
-    if (path.isAbsolute(p)) return
-    if (seen.has(p)) return
-    seen.add(p)
-    out.push(p)
-  }
-  push(activeRel)
-  for (const m of mentions ?? []) {
-    push(parseMention(m).path)
-  }
-  return out
-}
-
-function appendText(
-  messages: ChatMessage[],
-  id: string,
-  kind: "text" | "reasoning",
-  delta: string,
-): ChatMessage[] {
-  return messages.map((message) => {
-    if (message.id !== id) return message
-    const last = message.blocks[message.blocks.length - 1]
-    if (last?.type === kind) {
-      return {
-        ...message,
-        blocks: [...message.blocks.slice(0, -1), { type: kind, text: last.text + delta }],
-      }
-    }
-    return { ...message, blocks: [...message.blocks, { type: kind, text: delta }] }
-  })
-}
-
-function upsertTool(
-  messages: ChatMessage[],
-  id: string,
-  update: WireToolUpdate,
-  actor?: ReviewChangeActor,
-): ChatMessage[] {
-  return messages.map((message) => {
-    if (message.id !== id) return message
-    const existing = message.blocks.findIndex((b) => b.type === "tool" && b.update.callID === update.callID)
-    if (existing >= 0) {
-      const blocks = message.blocks.slice()
-      const prev = blocks[existing]
-      blocks[existing] = {
-        type: "tool",
-        update,
-        actor: actor ?? (prev.type === "tool" ? prev.actor : undefined),
-      }
-      return { ...message, blocks }
-    }
-    return { ...message, blocks: [...message.blocks, { type: "tool", update, actor }] }
-  })
 }

@@ -201,9 +201,30 @@ class Page {
     await this.wait(30)
     await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode })
   }
-  async startRecording() {
+  /**
+   * Chrome sends a screencast frame when the page repaints, and an animation
+   * the compositor runs alone (a transform, an opacity) repaints nothing: its
+   * frames are missing and the GIF shows a jump. `everyFrame` repaints one
+   * pixel on each frame so every frame is sent.
+   */
+  async startRecording({ everyFrame = false } = {}) {
     this.frames = []
     this.recording = true
+    if (everyFrame) {
+      await this.evaluate(`(() => {
+        const dot = document.createElement("div")
+        dot.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;z-index:2147483646;pointer-events:none"
+        document.body.appendChild(dot)
+        const ground = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number)
+        let odd = 0
+        const tick = () => {
+          odd ^= 1
+          dot.style.background = "rgb(" + ground.map((v) => v + odd).join(",") + ")"
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      })()`)
+    }
     await this.send("Page.startScreencast", { format: "png", everyNthFrame: 1 })
   }
   async stopRecording() {
@@ -217,7 +238,7 @@ class Page {
   }
 }
 
-function encodeGif(frames, file, holdMs) {
+function encodeGif(frames, file, holdMs, fps) {
   if (frames.length === 0) throw new Error("no frames recorded")
   const dir = mkdtempSync(path.join(tmpdir(), "opencui-frames-"))
   const t0 = frames[0].t
@@ -225,12 +246,12 @@ function encodeGif(frames, file, holdMs) {
   let n = 0
   // Chrome sends a frame only when something painted; hold the last one for
   // every tick in between so the GIF keeps real time.
-  for (let t = t0, i = 0; t <= end; t += 1000 / FPS) {
+  for (let t = t0, i = 0; t <= end; t += 1000 / fps) {
     while (i + 1 < frames.length && frames[i + 1].t <= t) i++
     writeFileSync(path.join(dir, `f${String(n++).padStart(5, "0")}.png`), Buffer.from(frames[i].data, "base64"))
   }
   const filter = "split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
-  const r = spawn("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", "-framerate", String(FPS), "-i", path.join(dir, "f%05d.png"), "-vf", filter, "-loop", "0", file], { stdio: "inherit" })
+  const r = spawn("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", "-framerate", String(fps), "-i", path.join(dir, "f%05d.png"), "-vf", filter, "-loop", "0", file], { stdio: "inherit" })
   return new Promise((resolve, reject) => {
     r.on("exit", (code) => {
       if (!keep) rmSync(dir, { recursive: true, force: true })
@@ -260,7 +281,7 @@ try {
     const started = Date.now()
     const result = await scenario.run(page)
     if (scenario.file.endsWith(".gif")) {
-      const { ticks } = await encodeGif(result.frames, file, scenario.holdMs ?? HOLD_MS)
+      const { ticks } = await encodeGif(result.frames, file, scenario.holdMs ?? HOLD_MS, scenario.fps ?? FPS)
       console.log(`${scenario.file}: ${result.frames.length} frames -> ${ticks} ticks, ${(Date.now() - started) / 1000}s`)
     } else {
       writeFileSync(file, result)
