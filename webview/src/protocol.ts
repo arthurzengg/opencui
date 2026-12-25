@@ -532,9 +532,10 @@ export type Outbound =
    * `tracked` names every one, pending or settled, so the card leaves those
    * paths to the host and does not also list them from tool results.
    * `undoWaits`: a turn is running, and the host refuses Undo of any row
-   * until it ends (#814).
+   * until it ends (#814). `autoKeep`: changes are kept with no review (#872),
+   * so the card lists nothing, what tool results say included.
    */
-  | { type: "reviewFiles"; files: ReviewFile[]; tracked: string[]; undoWaits: boolean }
+  | { type: "reviewFiles"; files: ReviewFile[]; tracked: string[]; undoWaits: boolean; autoKeep: boolean }
   | { type: "assistantError"; id: string; message: string }
   | { type: "assistantDone"; id: string; usage?: UsageDelta }
   /**

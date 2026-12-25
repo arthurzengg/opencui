@@ -7,6 +7,7 @@ import { splitReviewDiff } from "../chat/diff"
 import { reviewAllForPath } from "../chat/review-actions"
 import { openFileDocument, revealDocument, reviewPathExists } from "../chat/fs-ops"
 import { extractChanges, isTextReviewPathName, reviewKey, samePath, turnChanges } from "../../webview/src/review-extract"
+import { AUTO_KEEP, autoKeep } from "./auto-keep"
 import { ReviewBaselines, type ReviewEntry } from "./baselines"
 import { BaselineFile } from "./baseline-file"
 import { BeforeDocuments, reviewedFile } from "./before-documents"
@@ -90,17 +91,57 @@ export class ReviewController {
    * turn ended. The review reads such a turn until it ends.
    */
   private turnOutOfSight = false
+  /**
+   * The turn auto keep was on for (#872), by its user message's id in the
+   * panel. It is kept to its end whatever the setting says since: the
+   * server's diff is of the whole turn, and read once the setting is off it
+   * would bring back what was kept.
+   */
+  private keptTurn?: string
 
   constructor(private deps: ReviewControllerDeps) {
     this.baselineFile = new BaselineFile(deps.storage)
-    this.baselines = new ReviewBaselines(workspaceFiles(), () => {
-      this.queueReviewFiles()
-      this.redrawEditors()
-      this.beforeDocuments?.refresh()
-    })
-    // Once, with the before-copies it feeds, and not with each webview: a
-    // second listener would have every change settle the one before it.
-    deps.subscriptions.push(vscode.workspace.onDidChangeTextDocument((event) => this.documentChanged(event)))
+    this.baselines = new ReviewBaselines(workspaceFiles(), () => this.reviewChanged())
+    deps.subscriptions.push(
+      // Once, with the before-copies it feeds, and not with each webview: a
+      // second listener would have every change settle the one before it.
+      vscode.workspace.onDidChangeTextDocument((event) => this.documentChanged(event)),
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (event.affectsConfiguration(AUTO_KEEP)) this.autoKeepChanged()
+      }),
+    )
+  }
+
+  /** Changes are kept with no review (#872): the setting is on, or the last turn is one it was on for. */
+  private get keeping(): boolean {
+    return autoKeep() || (this.keptTurn !== undefined && this.keptTurn === this.lastUserMessageID())
+  }
+
+  /** What the review holds changed: the card, the editors and the open before-copies follow. */
+  private reviewChanged() {
+    // Kept with no review, nothing held may wait, however it came to be
+    // held: stored with the conversation, brought back by `/redo`, or taken
+    // from a read that was under way when the setting went on.
+    if (this.keeping) this.baselines.keepAll()
+    this.queueReviewFiles()
+    this.redrawEditors()
+    this.beforeDocuments?.refresh()
+  }
+
+  /** The setting was flipped. */
+  private autoKeepChanged() {
+    if (!autoKeep()) {
+      this.postReviewFiles()
+      return
+    }
+    // What waits is kept where it stands, no file written, and so is the
+    // rest of a turn that is running.
+    this.keptTurn = this.lastUserMessageID()
+    this.stopTurnDiffReads()
+    this.unreadTurn = undefined
+    this.keepToolResults()
+    this.reviewChanged()
+    this.flushReviewFiles()
   }
 
   /** While the agent works, its writes are its own and Undo waits. */
@@ -176,6 +217,10 @@ export class ReviewController {
   posted(msg: Outbound) {
     switch (msg.type) {
       case "restore":
+        // A webview that has just come up takes the review to be on, and would
+        // draw the card for what tool results list. Posted from here, this
+        // goes out ahead of the `restore` itself.
+        if (this.keeping) this.postReviewFiles()
         this.queueReviewHunkSync()
         void this.loadBaselines()
         return
@@ -523,7 +568,7 @@ export class ReviewController {
   }
 
   private postReviewFiles() {
-    this.deps.post({ type: "reviewFiles", files: this.baselines.rows(), tracked: this.baselines.paths(), undoWaits: this.agentWorking })
+    this.deps.post({ type: "reviewFiles", files: this.baselines.rows(), tracked: this.baselines.paths(), undoWaits: this.agentWorking, autoKeep: this.keeping })
     // Here, and not on every change to the review: the count costs what the
     // card's rows cost, and is worked out with them.
     this.editorNavigation?.refresh()
@@ -549,7 +594,16 @@ export class ReviewController {
 
   /** A turn begins with this user message: until its end has been read, the review owes it a read. */
   turnStarted(userMessageID: string) {
+    const wasKeeping = this.keeping
+    this.keptTurn = autoKeep() ? userMessageID : undefined
     this.baselines.startTurn()
+    if (this.keptTurn) return
+    if (wasKeeping) {
+      // The review is back with this turn. A tool result of the last moments
+      // may not be marked yet, and the card would list it.
+      this.keepToolResults()
+      this.postReviewFiles()
+    }
     this.unreadTurn = userMessageID
     this.queueBaselineSave()
   }
@@ -592,7 +646,7 @@ export class ReviewController {
     const stored = id ? await this.baselineFile.load(id) : { entries: [] }
     if (load !== this.baselineLoads) return
     this.baselineConversation = id
-    this.unreadTurn = stored.turn !== undefined && stored.turn === this.lastUserMessageID() ? stored.turn : undefined
+    this.unreadTurn = !this.keeping && stored.turn !== undefined && stored.turn === this.lastUserMessageID() ? stored.turn : undefined
     this.baselines.load(stored.entries)
     if (this.unreadTurn) {
       void this.catchUpTurn(this.unreadTurn)
@@ -657,8 +711,13 @@ export class ReviewController {
     // the card has no row for a file until the list of files arrives, and the
     // row is gone for a moment (#825).
     this.flushReviewFiles()
+    this.keepToolResults((path) => tracked.some((held) => samePath(held, path)))
+  }
+
+  /** Marks what tool results say about the files `of` picks as kept, where it carries no mark yet. */
+  private keepToolResults(of: (path: string) => boolean = () => true) {
     for (const change of turnChanges(this.deps.getMessages())) {
-      if (!tracked.some((held) => samePath(held, change.path))) continue
+      if (!of(change.path)) continue
       for (const hunk of splitReviewDiff(change.patch).hunks) {
         const key = reviewKey(change, hunk.id)
         if (!this.deps.getReviewHunks()[key]) this.deps.post({ type: "reviewHunkState", key, state: "accepted" })
@@ -685,6 +744,7 @@ export class ReviewController {
    * does not after the time it was seen to need.
    */
   private queueTurnDiff(delay = TURN_DIFF_DEBOUNCE_MS) {
+    if (this.keeping) return
     this.turnDiffTimer ??= setTimeout(() => {
       this.turnDiffTimer = undefined
       void this.readTurnDiff()
@@ -775,6 +835,11 @@ export class ReviewController {
   }
 
   private async syncReviewHunks() {
+    if (this.keeping) {
+      // Marked as kept, so they are not waiting once the review is back.
+      this.keepToolResults()
+      return
+    }
     // All editor-side review UI (line highlights, ghost-text deletions,
     // unlocatable banner) was removed — review actions live exclusively in
     // the Review Card now. This sync only purges hunks for files that have

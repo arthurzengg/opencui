@@ -85,6 +85,8 @@ export type ChatState = Transcript & {
   reviewTracked: string[]
   /** A turn is running: the host refuses Undo until it ends (#814). */
   reviewUndoWaits: boolean
+  /** Changes are kept with no review (#872). The window's, not a conversation's: a `restore` leaves it. */
+  reviewAutoKeep: boolean
   /**
    * Bumped only by the arms that can change what the Review panel extracts
    * from `messages`: completed tools, patches, restore, removal. Streamed
@@ -135,6 +137,7 @@ const initial: ChatState = {
   reviewFiles: [],
   reviewTracked: [],
   reviewUndoWaits: false,
+  reviewAutoKeep: false,
   reviewRevision: 0,
   queued: [],
   idleNonce: 0,
@@ -223,7 +226,7 @@ export function reducer(state: ChatState, action: Action): ChatState {
     case "patch":
       return { ...reduceTranscript(state, action), reviewRevision: state.reviewRevision + 1 }
     case "reviewFiles":
-      return { ...state, reviewFiles: action.files, reviewTracked: action.tracked, reviewUndoWaits: action.undoWaits }
+      return { ...state, reviewFiles: action.files, reviewTracked: action.tracked, reviewUndoWaits: action.undoWaits, reviewAutoKeep: action.autoKeep }
     case "aborted": {
       const next = reduceTranscript(state, action)
       // A Stop that found no turn left to stop stops nothing here either.

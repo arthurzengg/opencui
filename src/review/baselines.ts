@@ -171,6 +171,15 @@ export class ReviewBaselines {
   }
 
   /**
+   * Keeps every file as the review last saw it. Nothing is read and no
+   * change is announced: this is for the one told of a change, to have none
+   * of it wait (#872).
+   */
+  keepAll() {
+    for (const entry of this.entries.values()) entry.before = entry.after
+  }
+
+  /**
    * Folds a turn's diff in. A file the review does not hold gets its
    * before-copy from the diff; one it already holds keeps the older copy and
    * follows the file. Answers the paths taken on.

@@ -240,6 +240,11 @@
           "default": "user",
           "description": "Whether the opencode server started by OpenCode Panel loads your opencode plugins. Your opencode config files load in both modes."
         },
+        "opencui.review.autoKeep": {
+          "type": "boolean",
+          "default": false,
+          "description": "Keep the changes opencode makes without a review. The Review changes card does not appear, and the editor shows no highlights, Keep / Undo rows or change count. Files are written to disk either way: this only removes the step of accepting them. opencode's permission rules still apply, and /undo still reverts a turn. Turned on, it keeps what is waiting; turned off, the review starts with your next prompt."
+        },
         "opencui.review.showInEditor": {
           "type": "boolean",
           "default": true,
