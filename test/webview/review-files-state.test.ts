@@ -13,6 +13,15 @@ describe("the host's files under review in webview state (#809)", () => {
     expect(reducer(state, { type: "reviewFiles", files, tracked: [], undoWaits: false }).reviewUndoWaits).toBe(false)
   })
 
+  // The setting is the window's (#872): the host says it once, and it holds
+  // for every conversation shown after.
+  it("takes the host's word that changes are kept with no review, and keeps it across a restore", () => {
+    const kept = reducer(initialChatState, { type: "reviewFiles", files: [], tracked: [], undoWaits: false, autoKeep: true })
+    expect(kept.reviewAutoKeep).toBe(true)
+    expect(reducer(kept, { type: "restore", conversationID: "conv_2", messages: [] }).reviewAutoKeep).toBe(true)
+    expect(reducer(kept, { type: "reviewFiles", files: [], tracked: [], undoWaits: false, autoKeep: false }).reviewAutoKeep).toBe(false)
+  })
+
   // Another conversation's files must not show until the host sends this one's.
   it("drops the list when a conversation is restored", () => {
     const held = reducer(initialChatState, { type: "reviewFiles", files, tracked: ["src/a.ts"], undoWaits: false })

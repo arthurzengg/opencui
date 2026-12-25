@@ -487,6 +487,7 @@ export default function App() {
           files={state.reviewFiles}
           tracked={state.reviewTracked}
           undoWaits={state.reviewUndoWaits}
+          autoKeep={state.reviewAutoKeep}
           onReviewFile={reviewFile}
           onReviewAllFiles={reviewAllFiles}
           onSelectPath={openReviewFile}

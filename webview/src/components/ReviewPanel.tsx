@@ -20,6 +20,7 @@ type DiffHunk = {
 const HOST_REVIEWED = "before-copy"
 const NO_FILES: ReviewFile[] = []
 const NO_PATHS: string[] = []
+const NO_CHANGES: ReviewChange[] = []
 const UNDO_WAITS = "Undo is available when opencode finishes"
 
 /**
@@ -39,6 +40,7 @@ export function ReviewPanel({
   files = NO_FILES,
   tracked = NO_PATHS,
   undoWaits = false,
+  autoKeep = false,
   onSelectPath,
   onOpenReviewChange,
   onReviewAllInChange,
@@ -56,6 +58,8 @@ export function ReviewPanel({
   tracked?: string[]
   /** A turn is running: Undo is shown but waits for its end (#814). The host refuses it too. */
   undoWaits?: boolean
+  /** Changes are kept with no review (#872): tool results are not read for any to list. */
+  autoKeep?: boolean
   onSelectPath?: (path: string) => void
   onOpenReviewChange?: (change: ReviewChange) => void
   onReviewAllInChange?: (source: string, path: string, action: ReviewHunkState) => void
@@ -67,7 +71,7 @@ export function ReviewPanel({
   // every block of every message and splits every patch. Only the reducer
   // arms that can change the review set bump `reviewRevision`, so the memo
   // keys on that and reads `messages` as of the bump (#603).
-  const changes = useMemo(() => turnChanges(messages), [reviewRevision])
+  const changes = useMemo(() => (autoKeep ? NO_CHANGES : turnChanges(messages)), [reviewRevision, autoKeep])
   // The host's files come first: where it holds a before-copy it is the one
   // source for that path, and what tool results say about it is left out.
   const pendingChanges = useMemo(
