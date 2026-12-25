@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup, fireEvent } from "@testing-library/react"
 import { PromptBox } from "../../webview/src/components/PromptBox"
+import { fitPromptLayers } from "../../webview/src/hooks/usePromptText"
 
 afterEach(() => {
   cleanup()
@@ -44,5 +45,43 @@ describe("the layer behind the composer's text (#842)", () => {
     textarea.scrollTop = 60
     fireEvent.scroll(textarea)
     expect(backdrop.scrollTop).toBe(60)
+  })
+})
+
+describe("fitPromptLayers height resizing", () => {
+  it("does not collapse to auto on growth, and resets so deleted lines can shrink", () => {
+    const style = { height: "", right: "" }
+    const writes: string[] = []
+    let height = ""
+    Object.defineProperty(style, "height", {
+      get: () => height,
+      set: (value: string) => {
+        height = value
+        if (value === "auto") writes.push(value)
+      },
+    })
+    const textarea = {
+      value: "a",
+      scrollHeight: 50,
+      offsetWidth: 100,
+      clientWidth: 100,
+      scrollTop: 0,
+      style,
+    } as unknown as HTMLTextAreaElement
+
+    fitPromptLayers(textarea, null)
+    expect(height).toBe("50px")
+    writes.length = 0
+
+    textarea.value = "ab"
+    fitPromptLayers(textarea, null)
+    expect(writes).toEqual([])
+    expect(height).toBe("50px")
+
+    textarea.value = "a"
+    textarea.scrollHeight = 30
+    fitPromptLayers(textarea, null)
+    expect(writes).toEqual(["auto"])
+    expect(height).toBe("30px")
   })
 })

@@ -13,15 +13,18 @@ function bodyOf(selector: string): string {
 }
 
 describe("transcript isolation", () => {
-  // Offscreen turns in a long transcript otherwise make every composer
-  // keystroke lay out and paint the whole conversation.
-  it("skips offscreen turns while keeping an intrinsic height", () => {
-    const turn = bodyOf(".turn")
-    expect(turn).toContain("content-visibility: auto")
-    expect(turn).toMatch(/contain-intrinsic-size:\s*auto\s+\d+px/)
-  })
-
   it("keeps composer edits from repainting the transcript", () => {
     expect(bodyOf(".messages")).toContain("contain: paint")
+  })
+
+  it("contains the composer's text layouts instead of invalidating the transcript", () => {
+    // Native typing and the textarea's measured height stay inside the
+    // textarea; the mirrored backdrop text stays inside the backdrop.
+    expect(bodyOf(".promptbox textarea")).toContain("contain: layout size")
+    expect(bodyOf(".promptbox-backdrop")).toContain("contain: layout size paint")
+  })
+
+  it("leaves transcript turns in normal flow", () => {
+    expect(bodyOf(".turn")).not.toContain("content-visibility")
   })
 })

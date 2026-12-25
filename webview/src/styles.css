@@ -1056,7 +1056,9 @@ button:focus-visible {
   /* No transition: .messages:hover changes an inherited property, and
      animating it would recalc style for every turn and code block per frame. */
   transition: none;
-  /* Keep composer edits from repainting the transcript. */
+  /* Paint containment makes the transcript its own paint boundary. Without
+     it a composer edit invalidates the document's paint layer and repaints/
+     prepaints the whole transcript, even though nothing in it changed. */
   contain: paint;
 }
 .messages:hover {
@@ -1074,11 +1076,6 @@ button:focus-visible {
    of the shared scroll container and they overlap as you scroll up. */
 .turn {
   display: block;
-  /* Offscreen turns are skipped by layout and paint. Without this every
-     composer keystroke lays out and paints the whole long conversation;
-     Chromium remembers each turn's measured height once it has rendered. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 1200px;
 }
 /* Reserve a roughly viewport-tall slot under the most recent turn so scrolling
    to the bottom lands its user question at the top of the view (ChatGPT-style),
@@ -3233,6 +3230,11 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   pointer-events: none;
   user-select: none;
   box-sizing: border-box;
+  /* The backdrop mirrors the textarea's text, so its text changes are layout
+     work too. Its inset gives it a definite size; layout, size and paint
+     containment keep that work inside the backdrop instead of dirtying the
+     composer's ancestors and the transcript. */
+  contain: layout size paint;
 }
 /* A mention in the composer is the pill a sent message shows, one rule for
    both (see `.msg.role-user .user-text .mention-chip`). */
@@ -3261,6 +3263,12 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
      in-place edit (or a sent long message) all collapse to the same
      visual ceiling. */
   max-height: var(--message-max-height);
+  /* The script owns the height (it has to stay explicit for size containment
+     to isolate the box). Size/layout containment stops native typing from
+     propagating a content-size dependency to the document root, so each
+     keystroke becomes a partial layout of the textarea instead of a full
+     layout walk over the transcript. */
+  contain: layout size;
   overflow-y: auto;
   /* Stop wheel events from chaining to `.messages` once the textarea
      hits its own scroll boundary — without this, scrolling past the
