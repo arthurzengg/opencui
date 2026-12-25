@@ -25,6 +25,8 @@ suite("Command registration", () => {
     "opencui.chat.new",
     "opencui.conversation.select",
     "opencui.inlineEdit",
+    "opencui.review.autoKeepOff",
+    "opencui.review.autoKeepOn",
     "opencui.review.keepChange",
     "opencui.review.keepFile",
     "opencui.review.nextChange",
@@ -57,6 +59,24 @@ suite("Settings", () => {
     const config = vscode.workspace.getConfiguration("opencui")
     const port = config.get<number>("serverPort")
     assert.strictEqual(port, 0)
+  })
+})
+
+// The Command Palette's way to the setting (#872): the write is the editor's.
+suite("Auto keep", () => {
+  const value = () => vscode.workspace.getConfiguration("opencui").get<boolean>("review.autoKeep")
+
+  teardown(async () => {
+    await vscode.workspace.getConfiguration("opencui").update("review.autoKeep", undefined, vscode.ConfigurationTarget.Global)
+  })
+
+  test("is off until asked for, and its two commands turn it on and off", async function () {
+    this.timeout(30_000)
+    assert.strictEqual(value(), false)
+    await vscode.commands.executeCommand("opencui.review.autoKeepOn")
+    assert.strictEqual(value(), true)
+    await vscode.commands.executeCommand("opencui.review.autoKeepOff")
+    assert.strictEqual(value(), false)
   })
 })
 

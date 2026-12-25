@@ -8,6 +8,8 @@ import { DEFAULT_MENTION_MAX_BYTES } from "../../src/chat/prompt-builder"
 import {
   ACTIVE_CONVERSATION_KEY,
   CONVERSATIONS_KEY,
+  CONVERSATION_INDEX_KEY,
+  MESSAGES_PER_CHUNK,
   type SavedConversation,
 } from "../../src/chat/conversation-store"
 import { getOutputChannel } from "../../src/output"
@@ -117,6 +119,8 @@ let harness: {
   taskStore: AgentTaskStore
   prefs: Preferences
   reopen: () => Promise<ReturnType<typeof makeFakeWebviewView>>
+  /** A setting changed, as the views of this test are told. */
+  settingChanged: (section: string) => void
 }
 
 beforeEach(async () => {
@@ -152,6 +156,12 @@ beforeEach(async () => {
   } as unknown as vscode.ExtensionContext
 
   const taskStore = new AgentTaskStore(makeMemento() as unknown as vscode.Memento)
+  // The stub keeps every listener ever registered, those of earlier tests' views too.
+  const listening = vi.mocked(vscode.workspace.onDidChangeConfiguration).mock.calls
+  const listenedBefore = listening.length
+  const settingChanged = (section: string) => {
+    for (const [listener] of listening.slice(listenedBefore)) listener({ affectsConfiguration: (name: string) => name === section })
+  }
   const chatView = new ChatView(
     context,
     servers,
@@ -173,7 +183,7 @@ beforeEach(async () => {
     fake.disposeView()
     for (const dispose of reopened) dispose()
   }
-  harness = { chatView, posted: fake.posted, send: fake.send, disposeView, setVisible: fake.setVisible, badge: fake.badge, workspaceState, servers, taskStore, prefs, reopen }
+  harness = { chatView, posted: fake.posted, send: fake.send, disposeView, setVisible: fake.setVisible, badge: fake.badge, workspaceState, servers, taskStore, prefs, reopen, settingChanged }
 })
 
 afterEach(async () => {
@@ -181,8 +191,24 @@ afterEach(async () => {
   await server.close()
 })
 
-function savedConversations(): SavedConversation[] {
-  return (harness.workspaceState.get(CONVERSATIONS_KEY) ?? []) as SavedConversation[]
+function savedConversations(storageBase = "/storage"): SavedConversation[] {
+  const fsFiles = (vscode as unknown as { __fsFiles: Map<string, Uint8Array> }).__fsFiles
+  const stored = (harness.workspaceState.get(CONVERSATION_INDEX_KEY) ??
+    harness.workspaceState.get(CONVERSATIONS_KEY) ??
+    []) as Array<Record<string, unknown>>
+  return stored.map((meta) => {
+    if (Array.isArray(meta.messages)) return meta as unknown as SavedConversation
+    const id = meta.id as string
+    const count = typeof meta.messageCount === "number" ? meta.messageCount : 0
+    const chunks = Math.ceil(count / MESSAGES_PER_CHUNK)
+    const messages = []
+    const decoder = new TextDecoder()
+    for (let index = 0; index < chunks; index++) {
+      const bytes = fsFiles.get(`file://${storageBase}/conversations/${id}/${index}.json`)
+      if (bytes) messages.push(...(JSON.parse(decoder.decode(bytes)) as unknown[]))
+    }
+    return { ...(meta as unknown as SavedConversation), messages: messages.slice(0, count) as SavedConversation["messages"] }
+  })
 }
 
 /** The open conversation, as the webview was last told. */
@@ -785,6 +811,40 @@ describe("ChatView harness: attachment storage", () => {
     }
   }
 
+  it("warns with the chat's title when its transcript cannot be loaded", async () => {
+    const warn = vi.mocked(vscode.window.showWarningMessage)
+    warn.mockClear()
+    const storageBase = "/store-broken"
+    fsFiles.set(
+      `file://${storageBase}/conversations/conv_bad/0.json`,
+      new TextEncoder().encode("{broken"),
+    )
+    const workspaceState = makeMemento()
+    await workspaceState.update(CONVERSATION_INDEX_KEY, [
+      { id: "conv_bad", title: "broken chat", createdAt: 1, updatedAt: 1, messageCount: 1 },
+    ])
+    await workspaceState.update(ACTIVE_CONVERSATION_KEY, "conv_bad")
+    const context = {
+      workspaceState,
+      globalState: makeMemento(),
+      extensionUri: vscode.Uri.file("/ext"),
+      storageUri: vscode.Uri.file(storageBase),
+      subscriptions: [],
+    } as unknown as vscode.ExtensionContext
+    const prefs = { get: () => ({}), onChange: vi.fn(() => ({ dispose: vi.fn() })) } as unknown as Preferences
+    const chatView = new ChatView(
+      context,
+      harness.servers,
+      prefs,
+      {} as RecentEditsTracker,
+      new AgentTaskStore(makeMemento() as unknown as vscode.Memento),
+    )
+    const fake = makeFakeWebviewView()
+    await chatView.resolveWebviewView(fake.view)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"broken chat"'))
+    fake.disposeView()
+  })
+
   // Storing the bytes puts new messages in the conversation the host holds:
   // the rest of what it holds has to come through that (#864).
   it("leaves the conversation's review marks alone when it stores a sent attachment", async () => {
@@ -799,8 +859,10 @@ describe("ChatView harness: attachment storage", () => {
     await until(() => server.prompts.length === 1)
     await view.chatView.flushPersist()
 
-    const [saved] = view.workspaceState.get(CONVERSATIONS_KEY) as SavedConversation[]
-    expect(saved!.messages.at(-1)!.blocks[0]).toMatchObject({ type: "attachment", storageID: expect.stringMatching(/^att_/) })
+    const [saved] = view.workspaceState.get(CONVERSATION_INDEX_KEY) as Array<{ reviewHunks?: unknown }>
+    const bytes = fsFiles.get("file:///storage-marks/conversations/conv_seed/0.json")!
+    const messages = JSON.parse(new TextDecoder().decode(bytes)) as SavedConversation["messages"]
+    expect(messages.at(-1)!.blocks[0]).toMatchObject({ type: "attachment", storageID: expect.stringMatching(/^att_/) })
     expect(saved!.reviewHunks).toEqual(seed.reviewHunks)
     view.disposeView()
   })
@@ -881,7 +943,12 @@ describe("ChatView harness: attachment storage", () => {
 
     // Persisted state is stripped, and the bytes are on disk.
     await fresh.chatView.flushPersist()
-    const persisted = (fresh.workspaceState.get(CONVERSATIONS_KEY) as SavedConversation[])[0]!
+    const persisted = (() => {
+      const meta = (fresh.workspaceState.get(CONVERSATION_INDEX_KEY) as Array<Record<string, unknown>>)[0]!
+      const bytes = fsFiles.get("file:///storeC/conversations/conv_seed/0.json")!
+      const messages = JSON.parse(new TextDecoder().decode(bytes)) as SavedConversation["messages"]
+      return { ...(meta as unknown as SavedConversation), messages }
+    })()
     const block = persisted.messages[0]!.blocks[0]! as { storageID?: string; dataUrl?: string }
     expect(block.storageID).toBe(restored.storageID)
     expect(block.dataUrl).toBeUndefined()
@@ -2592,6 +2659,228 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
 
   // What the review holds is right while one chat stays open and its turns
   // run to their end. These are the other cases (#818).
+  // The setting itself and its two commands are in review-auto-keep.test.ts;
+  // this is the review under it.
+  describe("kept with no review (#872)", () => {
+    /** The setting as it reads, with nobody told: a window that opens with it. */
+    const setting = (on: boolean) => {
+      vi.mocked(vscode.workspace.getConfiguration).mockImplementation(() => ({ get: (key: string) => (key === "review.autoKeep" ? on : undefined) }) as unknown as vscode.WorkspaceConfiguration)
+    }
+    const flip = (on: boolean) => {
+      setting(on)
+      harness.settingChanged("opencui.review.autoKeep")
+    }
+    afterEach(() => setting(false))
+
+    const count = (type: Outbound["type"], posted = harness.posted) => posted.filter((m) => m.type === type).length
+    const marks = () => harness.posted.filter((m): m is Extract<Outbound, { type: "reviewHunkState" }> => m.type === "reviewHunkState")
+    const listed = (posted = harness.posted) => posted.filter((m): m is Rows => m.type === "reviewFiles")
+    /** Long enough for a read of the turn's diff that is owed to have been made: 150 ms after a step, 900 ms after the turn. */
+    const awhile = (ms = 400) => new Promise((r) => setTimeout(r, ms))
+
+    async function prompt(user: string) {
+      const sent = count("userMessageBackendID")
+      await harness.send({ type: "send", text: "make the edits" })
+      server.push({ type: "message.updated", info: { id: user, role: "user", sessionID: SESSION_ID } })
+      await until(() => count("userMessageBackendID") > sent)
+    }
+    /**
+     * The step that edited `src/sample.ts` ends. `reply` makes it a later
+     * step: the recorded parts under ids of their own, the patch under
+     * another hash, as each step's is.
+     */
+    async function stepEnds(reply?: string) {
+      const steps = count("patch")
+      const { edit, patch } = recordedTurn.parts
+      const parts = reply ? [{ ...edit, messageID: reply, id: `${reply}_edit`, callID: `${reply}_call` }, { ...patch, messageID: reply, id: `${reply}_patch`, hash: `${reply}_hash` }] : [edit, patch]
+      server.push({ type: "message.updated", info: { id: parts[0]!.messageID, role: "assistant", sessionID: SESSION_ID } })
+      for (const part of parts) server.push({ type: "message.part.updated", part })
+      await until(() => count("patch") > steps)
+    }
+    async function turnEnds() {
+      const ended = count("sessionIdle")
+      server.push({ type: "session.idle", sessionID: SESSION_ID })
+      await until(() => count("sessionIdle") > ended)
+    }
+    const unchangedOnDisk = () => {
+      for (const [path, value] of Object.entries(turn.after)) expect(onDisk(path)).toBe(value ? value.text : null)
+    }
+
+    it("reads no diff, lists no file, and marks what tool results say as kept", async () => {
+      flip(true)
+      await harness.send({ type: "mounted" })
+      server.setTurnDiff("usr_1", turn.diff)
+      await prompt("usr_1")
+      await stepEnds()
+      await turnEnds()
+      await until(() => marks().length > 0)
+      await awhile(1100)
+      expect(server.turnDiffQueries).toEqual([])
+      expect(listed().every((m) => m.files.length === 0 && m.tracked.length === 0 && m.autoKeep)).toBe(true)
+      expect(marks().every((m) => m.state === "accepted" && m.key.includes("src/sample.ts"))).toBe(true)
+      unchangedOnDisk()
+    })
+
+    it("tells the card at once, both ways", async () => {
+      await harness.send({ type: "mounted" })
+      await until(() => rows() !== undefined)
+      expect(rows()!.autoKeep).toBe(false)
+      flip(true)
+      expect(rows()!.autoKeep).toBe(true)
+      flip(false)
+      expect(rows()!.autoKeep).toBe(false)
+      // Another setting's change is none of the review's.
+      const told = listed().length
+      harness.settingChanged("opencui.model")
+      expect(listed().length).toBe(told)
+    })
+
+    // A webview starts out taking the review to be on.
+    it("tells a webview that has just come up before it is shown its conversation", async () => {
+      setting(true)
+      const next = await harness.reopen()
+      await next.send({ type: "mounted" })
+      const shown = next.posted.findIndex((m) => m.type === "restore")
+      expect(shown).toBeGreaterThan(0)
+      expect(listed(next.posted.slice(0, shown)).at(-1)).toMatchObject({ autoKeep: true })
+    })
+
+    it("turned on during a turn, keeps what waits where it stands and the rest of the turn, even once it is off again", async () => {
+      await runToFirstStep()
+      expect(rows()!.files).toHaveLength(5)
+      // The next step's end has a read of the diff coming; it is called off.
+      await stepEnds("msg_second")
+      flip(true)
+      expect(rows()).toMatchObject({ files: [], autoKeep: true })
+      const asked = server.turnDiffQueries.length
+
+      flip(false)
+      expect(rows()).toMatchObject({ files: [], autoKeep: true })
+      await stepEnds("msg_third")
+      await turnEnds()
+      await awhile(1100)
+      expect(server.turnDiffQueries.length).toBe(asked)
+      expect(rows()).toMatchObject({ files: [], autoKeep: true })
+      unchangedOnDisk()
+    })
+
+    it("turned on, keeps what tool results list as waiting", async () => {
+      await harness.send({ type: "mounted" })
+      await prompt("usr_1")
+      // No diff from the server: the card lists the file from the edit tool's result.
+      await stepEnds()
+      await awhile(250)
+      expect(marks()).toEqual([])
+      flip(true)
+      expect(marks().length).toBeGreaterThan(0)
+      expect(marks().every((m) => m.state === "accepted")).toBe(true)
+    })
+
+    it("turned off, keeps the turn it was on for to its end and reviews the next", async () => {
+      flip(true)
+      await harness.send({ type: "mounted" })
+      server.setTurnDiff("usr_1", turn.diff)
+      await prompt("usr_1")
+      flip(false)
+      await stepEnds()
+      await turnEnds()
+      await awhile(1100)
+      expect(server.turnDiffQueries).toEqual([])
+      expect(rows()).toMatchObject({ files: [], autoKeep: true })
+
+      server.setTurnDiff("usr_2", turn.diff)
+      await prompt("usr_2")
+      expect(rows()!.autoKeep).toBe(false)
+      await stepEnds("msg_next")
+      await until(() => rows()!.files.length === 5)
+      expect(server.turnDiffQueries.at(-1)).toMatchObject({ messageID: "usr_2" })
+    })
+
+    // A queued prompt is sent the moment a turn ends, sooner than the tool
+    // results of that turn's last step are gone through.
+    it("marks a tool result of the last moments before the card is told the review is back", async () => {
+      flip(true)
+      await harness.send({ type: "mounted" })
+      await prompt("usr_1")
+      flip(false)
+      await stepEnds()
+      await turnEnds()
+      await prompt("usr_2")
+      const back = harness.posted.findIndex((m) => m.type === "reviewFiles" && !m.autoKeep)
+      expect(back).toBeGreaterThan(-1)
+      const before = harness.posted.slice(0, back).filter((m) => m.type === "reviewHunkState")
+      expect(before.length).toBeGreaterThan(0)
+      await awhile(250)
+      expect(marks()).toEqual(before)
+    })
+
+    it("leaves a turn it kept alone in the next window", async () => {
+      flip(true)
+      await harness.send({ type: "mounted" })
+      server.setTurnDiff("usr_1", turn.diff)
+      await prompt("usr_1")
+      await stepEnds()
+      await harness.chatView.flushPersist()
+      setting(false)
+      const next = await harness.reopen()
+      await next.send({ type: "mounted" })
+      await awhile(500)
+      expect(server.turnDiffQueries).toEqual([])
+      expect(listed(next.posted).every((m) => m.files.length === 0)).toBe(true)
+    })
+
+    it("leaves a turn it took over alone in the next window", async () => {
+      await runToFirstStep()
+      flip(true)
+      await harness.chatView.flushPersist()
+      const asked = server.turnDiffQueries.length
+      setting(false)
+      const next = await harness.reopen()
+      await next.send({ type: "mounted" })
+      await awhile(500)
+      expect(server.turnDiffQueries.length).toBe(asked)
+      expect(listed(next.posted).every((m) => m.files.length === 0)).toBe(true)
+    })
+
+    const shown = () => harness.posted.filter((m): m is Extract<Outbound, { type: "restore" }> => m.type === "restore").at(-1)!.conversationID
+
+    // What is kept past the setting is one turn, not whatever is shown next.
+    it("turned off, reviews another conversation as always", async () => {
+      await runToFirstStep()
+      const first = shown()
+      await harness.send({ type: "createConversation" })
+      await until(() => rows()!.files.length === 0)
+      flip(true)
+      await harness.send({ type: "send", text: "a turn of this conversation's own" })
+      flip(false)
+      expect(rows()!.autoKeep).toBe(true)
+      await harness.send({ type: "openConversation", id: first })
+      await until(() => rows()!.files.length === 5)
+      expect(rows()!.autoKeep).toBe(false)
+    })
+
+    // Left while its turn ran, with files waiting and the turn not read to its end.
+    it("keeps what a conversation had waiting when it is shown, and reads nothing for it", async () => {
+      await runToFirstStep()
+      const first = shown()
+      await harness.send({ type: "createConversation" })
+      await until(() => rows()!.files.length === 0)
+      const asked = server.turnDiffQueries.length
+      flip(true)
+      const from = harness.posted.length
+      await harness.send({ type: "openConversation", id: first })
+      await awhile(500)
+      expect(server.turnDiffQueries.length).toBe(asked)
+      expect(listed(harness.posted.slice(from)).length).toBeGreaterThan(0)
+      expect(listed(harness.posted.slice(from)).every((m) => m.files.length === 0)).toBe(true)
+      // Kept, not hidden: it is not waiting again once the setting is off.
+      flip(false)
+      await awhile(250)
+      expect(rows()).toMatchObject({ files: [], autoKeep: false })
+      unchangedOnDisk()
+    })
+  })
+
   describe("after /undo, another chat or a reload (#818)", () => {
     const put = (contents: Record<string, { text: string } | null>) => {
       for (const [path, value] of Object.entries(contents)) {

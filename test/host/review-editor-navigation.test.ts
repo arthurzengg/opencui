@@ -172,7 +172,7 @@ describe("getting around the changes awaiting review (#816)", () => {
     expect(title.map((entry) => entry.group)).toEqual(["navigation@0.1", "navigation@0.2", "navigation@0.3", "navigation@0.4", "opencui"])
     expect(commands.find((entry) => entry.command === UNDO_FILE)!.enablement).toBe(`!${UNDO_WAITS}`)
     // Run by name, the file commands are offered only where they would act.
-    expect(menus.commandPalette!.map((entry) => [entry.command, entry.when])).toEqual([OPEN_DIFF, KEEP_FILE, UNDO_FILE].map((command) => [command, `resource in ${PENDING_URIS}`]))
+    expect(menus.commandPalette!.filter((entry) => ours.includes(entry.command)).map((entry) => [entry.command, entry.when])).toEqual([OPEN_DIFF, KEEP_FILE, UNDO_FILE].map((command) => [command, `resource in ${PENDING_URIS}`]))
     expect(keybindings.filter((entry) => ours.includes(entry.command)).map((entry) => [entry.command, entry.key, entry.when])).toEqual([
       [NEXT_CHANGE, "alt+f5", `editorTextFocus && !isInDiffEditor && resource in ${PENDING_URIS}`],
       [PREVIOUS_CHANGE, "shift+alt+f5", `editorTextFocus && !isInDiffEditor && resource in ${PENDING_URIS}`],

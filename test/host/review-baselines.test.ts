@@ -84,6 +84,20 @@ describe("files under review against their before-copy (#809)", () => {
     expect(files.get(uriOf(sample))).toBe(edits.after[sample]!.text)
   })
 
+  // For the review under auto keep (#872). It is called by the one told of
+  // every change: announcing this one would call it again without end.
+  it("keeps every file as last seen, with no word to anyone", async () => {
+    const { review, files, changed } = reviewOf(edits)
+    await review.seed(targets(edits))
+    changed.mockClear()
+    review.keepAll()
+    expect(review.rows()).toEqual([])
+    expect(changed).not.toHaveBeenCalled()
+    // Kept, not let go: a diff left open reads as no change.
+    expect(review.beforeOf(uriOf(sample))).toBe(edits.after[sample]!.text)
+    expect(files.get(uriOf(sample))).toBe(edits.after[sample]!.text)
+  })
+
   // While the agent is still writing, the diff can describe a file one step
   // behind the disk. A before-copy taken then would not be the file's.
   // What the editor's marks are drawn from (#811).

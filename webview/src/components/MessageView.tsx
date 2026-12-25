@@ -9,6 +9,7 @@ import { MentionPill } from "./MentionPill"
 import { conversationDisplayTitle } from "../conversation-groups"
 import { vscode } from "../vscode"
 import {
+  answerMarkdown,
   answerStartIndex,
   firstLineSettled,
   hasProcessBlocks,
@@ -145,17 +146,56 @@ function MessageViewComponent({
         // intermediate step: a step's usage beside a panel still at work
         // reads as finished and working at once.
         const usage = !busy && !processOnly ? (turnUsage ?? message.usage) : undefined
-        const chip = usage ? <UsageChip usage={usage} /> : null
+        // Copying needs only this reply settled, not the chat: an earlier
+        // answer can be taken while a later turn runs (#873).
+        const answer = !processOnly && !message.pending ? answerMarkdown(message.blocks) : ""
+        const foot = replyFoot(answer, usage)
         // Nothing can be sent again while a turn runs or is being stopped.
         const again = onRetry && !busy ? () => onRetry(message.id) : undefined
         // Stopped outranks an error: a message can carry both, and an
         // `error: "Aborted"` saved by an old version is a stop too.
         const stopped = message.stopped || /^aborted$/i.test((message.error ?? "").trim())
-        if (stopped) return <EndLine kind="stopped" onRetry={again} side={chip} />
-        if (message.error) return <EndLine kind="failed" detail={message.error} onRetry={again} side={chip} />
-        return chip
+        if (stopped) return <EndLine kind="stopped" onRetry={again} side={foot} />
+        if (message.error) return <EndLine kind="failed" detail={message.error} onRetry={again} side={foot} />
+        return foot
       })()}
     </div>
+  )
+}
+
+/** The foot of a settled reply: the copy action where its text ends, what the turn cost in the far corner. */
+function replyFoot(answer: string, usage: Message["usage"] | undefined): ReactNode {
+  const chip = usage && usageSummary(usage) ? <UsageChip usage={usage} /> : null
+  if (!answer && !chip) return null
+  return (
+    <div className="msg-foot">
+      {answer && <CopyReply text={answer} />}
+      {chip}
+    </div>
+  )
+}
+
+/** How long the check stands in for the copy icon, as on a code block. */
+const COPIED_MS = 1200
+
+/** Copies a reply as the Markdown the model wrote, leaving its process out (#873). */
+function CopyReply({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const onCopy = () =>
+    navigator.clipboard?.writeText(text).then(
+      () => {
+        setCopied(true)
+        clearTimeout(timer.current)
+        timer.current = setTimeout(() => setCopied(false), COPIED_MS)
+      },
+      () => {},
+    )
+  return (
+    <button type="button" className="msg-copy" onClick={onCopy} aria-label={copied ? "Copied" : "Copy reply as Markdown"} title="Copy as Markdown">
+      <span className={`codicon codicon-${copied ? "check" : "copy"}`} aria-hidden="true" />
+    </button>
   )
 }
 
@@ -187,18 +227,16 @@ function UsageChip({ usage }: { usage: NonNullable<Message["usage"]> }) {
     setBelow(room < popover.offsetHeight + USAGE_POPOVER_GAP)
   }
   return (
-    <div className="msg-usage-row">
-      <span ref={chipRef} className="msg-usage" role="note" tabIndex={0} aria-label={usageDetail(usage)} onMouseEnter={place} onFocus={place}>
-        {summary}
-        {totals.length + kinds.length > 0 && (
-          <span ref={popoverRef} className={below ? "msg-usage-popover is-below" : "msg-usage-popover"} aria-hidden="true">
-            {model && <span className="msg-usage-model">{model}</span>}
-            {totals.length > 0 && <UsageRows rows={totals} />}
-            {kinds.length > 0 && <UsageRows rows={kinds} className="msg-usage-kinds" />}
-          </span>
-        )}
-      </span>
-    </div>
+    <span ref={chipRef} className="msg-usage" role="note" tabIndex={0} aria-label={usageDetail(usage)} onMouseEnter={place} onFocus={place}>
+      {summary}
+      {totals.length + kinds.length > 0 && (
+        <span ref={popoverRef} className={below ? "msg-usage-popover is-below" : "msg-usage-popover"} aria-hidden="true">
+          {model && <span className="msg-usage-model">{model}</span>}
+          {totals.length > 0 && <UsageRows rows={totals} />}
+          {kinds.length > 0 && <UsageRows rows={kinds} className="msg-usage-kinds" />}
+        </span>
+      )}
+    </span>
   )
 }
 

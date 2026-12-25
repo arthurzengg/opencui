@@ -2,6 +2,7 @@ import * as vscode from "vscode"
 import { ServerManager, UnsupportedOpencodeError } from "./server"
 import { StatusBar } from "./status"
 import { ChatView } from "./chat/view"
+import { AUTO_KEEP_OFF, AUTO_KEEP_ON, setAutoKeep } from "./review/auto-keep"
 import type { EditorChange } from "./review/editor-changes"
 import { OPEN_DIFF } from "./review/before-documents"
 import { KEEP_FILE, NEXT_CHANGE, PREVIOUS_CHANGE, UNDO_FILE } from "./review/editor-navigation"
@@ -75,6 +76,9 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand(PREVIOUS_CHANGE, () => chat.review.navigate(-1)),
     vscode.commands.registerCommand(KEEP_FILE, (target?: vscode.Uri) => chat.review.settleEditorFile(target, "accepted")),
     vscode.commands.registerCommand(UNDO_FILE, (target?: vscode.Uri) => chat.review.settleEditorFile(target, "rejected")),
+    // The setting, from the Command Palette (#872). The review follows the setting itself.
+    vscode.commands.registerCommand(AUTO_KEEP_ON, () => setAutoKeep(true)),
+    vscode.commands.registerCommand(AUTO_KEEP_OFF, () => setAutoKeep(false)),
     vscode.commands.registerCommand("opencui.selectAgent", () => picker.pickAgent()),
     vscode.commands.registerCommand("opencui.selectModel", () => picker.pickModel()),
     vscode.commands.registerCommand("opencui.selectVariant", () => picker.pickVariantForCurrent()),

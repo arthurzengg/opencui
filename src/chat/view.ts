@@ -1,6 +1,5 @@
 import * as vscode from "vscode"
-import * as path from "path"
-import { readConfigMode, type ServerManager, type Backend } from "../server"
+import type { ServerManager, Backend } from "../server"
 import type { Preferences } from "../preferences"
 import {
   subscribeSession,
@@ -17,16 +16,14 @@ import { searchWorkspaceFiles, listWorkspaceDir } from "../file-search"
 import { pickAttachments, bytesToDataUrl } from "../attachments"
 import { AttachmentStore, dataUrlToBytes } from "./attachment-store"
 import { log } from "../output"
-import { getWorkspaceRoots, primaryWorkspaceRoot } from "../workspace-root"
 import { buildModelCatalog, isUserSelectableAgent, listModels, validVariant, type ModelInfo, type ProviderShape } from "../picker"
 import { unlistedModelNote } from "./turn-error"
-import type { AgentCatalogEntry, WorkspaceInfo } from "../protocol"
+import type { AgentCatalogEntry } from "../protocol"
 import type {
   Attachment,
   ChatBlock,
   ChatMessage,
   CommandInfo,
-  ConversationMention,
   ExternalSessionSummary,
   Inbound,
   Outbound,
@@ -34,7 +31,7 @@ import type {
   Selection,
   ReviewHunkState,
 } from "../protocol"
-import { BUILTIN_COMMAND_NAMES, withBuiltinCommands } from "./builtin-commands"
+import { withBuiltinCommands } from "./builtin-commands"
 import { BuiltinRunners } from "./builtin-runners"
 import { readContextUsage } from "./context-usage"
 import { adoptStorageIDs, migrateConversationsToWorkspace } from "./conversation-store"
@@ -43,16 +40,12 @@ import { PermissionRuleStore } from "./permission-rules"
 import { ConversationManager } from "./conversation-manager"
 import { ContinuationState, isContinuationToast } from "./continuation-state"
 import { sweepAbortTree, drainAbortTree } from "./abort-tree"
-import type { PromptBody } from "../backend/api"
 import { SubagentDispatch } from "./subagent-dispatch"
 import { relativeToCwd } from "./paths"
 import { emptyTranscript, reduceTranscript, type Transcript } from "../../webview/src/transcript"
 import { ReviewController } from "../review/controller"
-import { attachableConversationIDs, buildPrompt, mentionFiles, readMentions, readConversationMentions, parseMention } from "./prompt-builder"
-import { buildManifest } from "../workspace-context/manifest"
-import { collectAutoContext } from "../workspace-context/collector"
-import { RecentEditsTracker } from "../workspace-context/recent-edits"
-import { readContextSettings } from "../workspace-context/budget"
+import { TurnStarter } from "./turn-starter"
+import type { RecentEditsTracker } from "../workspace-context/recent-edits"
 import { AgentTaskStore, classifyTerminal, type AgentTask } from "../agents/task-store"
 import { summarizeAgentTasks } from "../agents/summary"
 import { SubagentTracker } from "../agents/subagent-tracker"
@@ -66,15 +59,6 @@ import { applyCode, openFile } from "./fs-ops"
  */
 function alwaysPatterns(perm: PermissionRequest): string[] {
   return perm.always.length > 0 ? perm.always : perm.patterns
-}
-
-/**
- * Ids were "u_" + Date.now(). Two bubbles minted in the same millisecond
- * shared an id, and the transcript keys its turns by it, so React orphaned
- * one of them: a bubble no restore could remove (#706).
- */
-function mintUserMessageID(): string {
-  return "u_" + crypto.randomUUID()
 }
 
 export class ChatView implements vscode.WebviewViewProvider {
@@ -202,6 +186,8 @@ export class ChatView implements vscode.WebviewViewProvider {
    * (`/compact`, `/init`, `/undo`, `/redo`, `/fork`). See {@link BuiltinRunners}.
    */
   private builtinRunners: BuiltinRunners
+  /** What starts a turn: a prompt, a slash command, a sent prompt edited in place. */
+  private turnStarter: TurnStarter
   /**
    * Single per-conversation subagent state machine. Reset on
    * `createConversation` / `selectConversation` / `dispose`. Constructed
@@ -262,8 +248,8 @@ export class ChatView implements vscode.WebviewViewProvider {
       },
       hasSubscription: () => this.subscription !== undefined,
       attachSubscription: (backend, sessionID) => this.attachSubscription(backend, sessionID),
-      beginBuiltinTurn: (display) => this.beginBuiltinTurn(display),
-      failTurn: (message) => this.failTurnUnstick(message, "Command failed"),
+      beginBuiltinTurn: (display) => this.turnStarter.beginBuiltinTurn(display),
+      failTurn: (message) => this.turnStarter.failTurnUnstick(message, "Command failed"),
       post: (msg) => this.post(msg),
       getMessages: () => this.messages,
       setMessages: (messages) => {
@@ -282,6 +268,50 @@ export class ChatView implements vscode.WebviewViewProvider {
       resetSessionState: () => this.resetSessionState(),
       applyActiveSnapshot: () => this.applyActiveSnapshot(),
       refreshContextUsage: (backend) => this.refreshContextUsage(backend),
+    })
+    this.turnStarter = new TurnStarter({
+      servers: this.servers,
+      prefs: this.prefs,
+      manager: this.manager,
+      recentEdits: this.recentEdits,
+      review: this.review,
+      subagentDispatch: this.subagentDispatch,
+      builtinRunners: this.builtinRunners,
+      post: (msg) => this.post(msg),
+      getSessionID: () => this.sessionID,
+      setSessionID: (id) => {
+        this.sessionID = id
+      },
+      getSubscription: () => this.subscription,
+      attachSubscription: (backend, sessionID) => this.attachSubscription(backend, sessionID),
+      getMessages: () => this.messages,
+      setMessages: (messages) => {
+        this.messages = messages
+      },
+      clearReviewHunks: () => {
+        this.reviewHunks = {}
+      },
+      saveActive: () => this.saveActive(),
+      sendConversationState: () => this.sendConversationState(),
+      postConversationsList: () => this.postConversationsList(),
+      markTurnActive: () => {
+        this.turnActive = true
+      },
+      clearRedoStack: () => {
+        this.redoStack = []
+      },
+      setPendingUserBackendID: (userMessageID) => {
+        this.pendingUserBackendID = userMessageID
+      },
+      supersedeAbortDrain: () => {
+        this.abortGen++
+      },
+      postIdle: () => this.postIdle(),
+      surfaceToast: (toast) => this.surfaceToast(toast),
+      stashAttachments: (messageID, attachments) => this.stashAttachments(messageID, attachments),
+      attachmentPartUrl: (a) => this.attachmentPartUrl(a),
+      isCustomCommand: (name) => this.customCommandNames.has(name),
+      newSession: () => this.newSession(),
     })
     this.applyActiveSnapshot()
     void this.manager.persist()
@@ -409,6 +439,20 @@ export class ChatView implements vscode.WebviewViewProvider {
   async resolveWebviewView(view: vscode.WebviewView) {
     log("ChatView.resolveWebviewView called")
     this.view = view
+    try {
+      await this.manager.load()
+    } catch (e) {
+      log("conversation load failed", e)
+    }
+    const failedLoads = this.manager.failedLoadTitles()
+    if (failedLoads.length > 0) {
+      const titles = failedLoads.map((title) => `"${title}"`).join(", ")
+      log("conversation chunks failed to load", failedLoads)
+      void vscode.window.showWarningMessage(
+        `OpenCode Panel: couldn't load ${titles}. The saved transcript was left untouched, and new messages in that chat won't be saved.`,
+      )
+    }
+    this.applyActiveSnapshot()
     view.webview.options = {
       enableScripts: true,
       localResourceRoots: [
@@ -1098,12 +1142,6 @@ export class ChatView implements vscode.WebviewViewProvider {
     return a.dataUrl
   }
 
-  private updateTitleFromPrompt(text: string) {
-    if (this.manager.updateTitleFromPrompt(text, this.messages.length)) {
-      this.postConversationsList()
-    }
-  }
-
   private applyLocal(msg: Outbound) {
     const { messages, reviewHunks } = this.transcript
     this.transcript = reduceTranscript(this.transcript, msg)
@@ -1204,19 +1242,6 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.post({ type: "context", ref: { path: ctx.filePath, label } })
   }
 
-  private workspaceInfo(): WorkspaceInfo | undefined {
-    const root = primaryWorkspaceRoot()
-    if (!root) return undefined
-    const all = getWorkspaceRoots()
-    return {
-      name: root.name,
-      root: root.fsPath,
-      isDefault: root.isDefault,
-      multiRoot: all.length > 1,
-      configMode: readConfigMode(vscode.workspace.getConfiguration("opencui")),
-    }
-  }
-
   private async refreshContextUsage(backend?: Backend) {
     const sessionID = this.sessionID
     if (!sessionID) {
@@ -1300,13 +1325,13 @@ export class ChatView implements vscode.WebviewViewProvider {
       }
       case "send":
         this.activityEmitter.fire()
-        await this.handleSend(msg.text, msg.mentions, msg.attachments, msg.conversationMentions)
+        await this.turnStarter.handleSend(msg.text, msg.mentions, msg.attachments, msg.conversationMentions)
         return
       case "runCommand":
-        await this.handleRunCommand(msg.command, msg.arguments)
+        await this.turnStarter.handleRunCommand(msg.command, msg.arguments)
         return
       case "editMessage":
-        await this.handleEdit(msg.id, msg.text, msg.mentions, msg.attachments, msg.conversationMentions)
+        await this.turnStarter.handleEdit(msg.id, msg.text, msg.mentions, msg.attachments, msg.conversationMentions)
         return
       case "fileSearch":
         try {
@@ -1677,475 +1702,6 @@ export class ChatView implements vscode.WebviewViewProvider {
     } catch {
       void vscode.window.showWarningMessage(`OpenCode Panel: could not open ${path}.`)
     }
-  }
-
-  private async handleSend(text: string, mentions?: string[], attachments?: Attachment[], conversationMentions?: ConversationMention[]) {
-    // A new turn supersedes any in-flight abort drain from a prior Stop so it
-    // can't abort the session tree the new turn is about to (re)use.
-    this.abortGen++
-    this.turnActive = true
-    this.redoStack = [] // a new turn diverges the history; nothing to redo
-    const ctx = getEditorContext()
-    const label = formatContextHeader(ctx)
-    const userMessageID = mintUserMessageID()
-    this.review.turnStarted(userMessageID)
-    // The message persists every chip pair as written — the edit flow rebuilds
-    // label→id bindings from them. Self-mentions and duplicate chips are
-    // filtered out of what the PROMPT attaches, never out of the message.
-    const attachedConversationIDs = attachableConversationIDs(
-      conversationMentions,
-      this.manager.getActiveID(),
-    )
-    this.pendingUserBackendID = userMessageID
-    this.post({
-      type: "userMessage",
-      id: userMessageID,
-      text,
-      ref: { path: ctx.filePath, label },
-      attachments,
-      mentions,
-      conversationMentions: conversationMentions?.length ? conversationMentions : undefined,
-    })
-    this.updateTitleFromPrompt(text)
-    // After the optimistic bubble post (attachment writes must not delay the
-    // user's message appearing) but before the prompt parts are built, which
-    // prefer the stored copy over inline base64.
-    const storedAttachments = await this.stashAttachments(userMessageID, attachments)
-
-    let backend: Backend
-    try {
-      backend = await this.servers.ensure()
-    } catch (e) {
-      this.post({ type: "connected", connected: false, error: (e as Error).message })
-      this.failSend((e as Error).message || "Could not start the opencode server.")
-      return
-    }
-
-    if (!this.sessionID) {
-      const sessionID = await this.createSessionForSend(backend)
-      if (!sessionID) return
-      this.sessionID = sessionID
-      this.manager.updateActive((conversation) => ({ ...conversation, sessionID: this.sessionID }))
-      await this.manager.flushPersist()
-      log("created session", this.sessionID)
-      await this.attachSubscription(backend, this.sessionID)
-    } else if (!this.subscription) {
-      await this.attachSubscription(backend, this.sessionID)
-    }
-
-    await this.subagentDispatch.clearFailedRows()
-
-    const sel = this.prefs.get()
-    const settings = readContextSettings(vscode.workspace.getConfiguration("opencui"))
-    const symbolFocus = collectSymbolFocus(ctx.relativePath, mentions)
-    // A server that takes a mentioned file as a file of the prompt gets it
-    // that way; elsewhere its text goes into the context part (#844).
-    const asFiles = backend.api.mentionsAsFiles
-    const [mentionResult, auto] = await Promise.all([
-      readMentions(mentions, settings.maxMentionBytes, { asFiles }),
-      backend.workspace
-        ? collectAutoContext({
-            workspace: backend.workspace,
-            recentEdits: this.recentEdits,
-            symbolFocus,
-            enabled: settings.enabled,
-            maxAutoBytes: settings.maxAutoBytes,
-          })
-        : Promise.resolve({ items: [], blocks: [] }),
-    ])
-    const manifest = buildManifest({
-      workspace: backend.workspace,
-      workspaceInfo: this.workspaceInfo(),
-      configMode: backend.configMode,
-      editor: ctx,
-      mentions,
-      attachments,
-      mentionBytes: mentionResult.bytes,
-    })
-    // Merge automatic collector items into the manifest. The auto-context
-    // builder already classified them by source / status / priority.
-    manifest.items.push(...auto.items)
-    for (const item of auto.items) {
-      if (item.status === "included") manifest.totals.includedItems += 1
-      if (item.status === "truncated") {
-        manifest.totals.includedItems += 1
-        manifest.totals.truncatedItems += 1
-      }
-      if (item.status === "skipped") manifest.totals.skippedItems += 1
-      if (item.bytes && (item.status === "included" || item.status === "truncated")) {
-        manifest.totals.includedBytes += item.bytes
-      }
-    }
-    // Tag capped/failed mentions explicitly so the manifest shows them.
-    for (const rel of mentionResult.capped) {
-      manifest.items.push({
-        id: `mention_skipped_${rel}`,
-        source: "mention",
-        kind: "file",
-        label: rel,
-        path: parseMention(rel).path,
-        reason: "Skipped: per-prompt mention cap exceeded",
-        status: "skipped",
-      })
-      manifest.totals.skippedItems += 1
-    }
-    for (const rel of mentionResult.failed) {
-      manifest.items.push({
-        id: `mention_failed_${rel}`,
-        source: "mention",
-        kind: "file",
-        label: rel,
-        path: parseMention(rel).path,
-        reason: "Skipped: file unreadable (ENOENT or permission denied)",
-        status: "skipped",
-      })
-      manifest.totals.skippedItems += 1
-    }
-    const convResult = readConversationMentions(
-      attachedConversationIDs,
-      (id) => this.manager.getMessages(id),
-      (id) => this.manager.getTitle(id),
-    )
-    for (const [id, info] of Object.entries(convResult.bytes)) {
-      const title = this.manager.getTitle(id) ?? id
-      manifest.items.push({
-        id: `conv_mention_${id}`,
-        source: "conversation",
-        kind: "conversation",
-        label: title,
-        reason: "Past conversation attached via @-mention",
-        status: info.truncated ? "truncated" : "included",
-        bytes: info.included,
-      })
-      manifest.totals.includedItems += 1
-      manifest.totals.includedBytes += info.included
-      if (info.truncated) manifest.totals.truncatedItems += 1
-    }
-    for (const id of convResult.capped) {
-      manifest.items.push({
-        id: `conv_capped_${id}`,
-        source: "conversation",
-        kind: "conversation",
-        label: this.manager.getTitle(id) ?? id,
-        reason: "Skipped: conversation mention byte cap exceeded",
-        status: "skipped",
-      })
-      manifest.totals.skippedItems += 1
-    }
-    for (const id of convResult.failed) {
-      manifest.items.push({
-        id: `conv_failed_${id}`,
-        source: "conversation",
-        kind: "conversation",
-        label: id,
-        reason: "Skipped: conversation not found",
-        status: "skipped",
-      })
-      manifest.totals.skippedItems += 1
-    }
-    manifest.totals.budgetBytes = settings.maxBytes
-    if (settings.showManifest) {
-      this.post({ type: "userMessageContext", id: userMessageID, context: manifest })
-    }
-    const parts: Array<Record<string, unknown>> = []
-    if (storedAttachments) {
-      for (const a of storedAttachments) {
-        const url = this.attachmentPartUrl(a)
-        if (!url) {
-          log("attachment has no resolvable source, skipping part", a.filename)
-          continue
-        }
-        parts.push({
-          type: "file",
-          mime: a.mime,
-          filename: a.filename,
-          url,
-        })
-      }
-    }
-    const prompt = buildPrompt(
-      text,
-      ctx,
-      [asFiles ? undefined : mentionResult.block, convResult.block].filter(Boolean).join("\n\n") || undefined,
-      backend.workspace,
-      auto.blocks,
-    )
-    if (prompt.context) parts.push({ type: "text", text: prompt.context, synthetic: true })
-    parts.push({ type: "text", text: prompt.text })
-    const body: PromptBody = {
-      parts: parts as PromptBody["parts"],
-    }
-    if (asFiles && mentionResult.files.length) {
-      body.mentionFiles = mentionFiles(prompt.text, mentions ?? [], mentionResult.files)
-    }
-    if (sel.agent) body!.agent = sel.agent
-    if (sel.modelProviderID && sel.modelID) {
-      body!.model = { providerID: sel.modelProviderID, modelID: sel.modelID }
-    }
-    if (sel.modelVariant) {
-      // `variant` is a **top-level** sibling of `model` on opencode's
-      // PromptInput schema — NOT nested inside the model object (see
-      // opencode source `packages/opencode/src/session/prompt.ts` →
-      // `ModelRef = Schema.Struct({ providerID, modelID })` and
-      // `PromptInput = Schema.Struct({ ..., model: …, variant:
-      // Schema.optional(Schema.String), … })`). Our bundled
-      // `@opencode-ai/sdk` types haven't been regenerated to expose
-      // this field yet; the HTTP server accepts it regardless.
-      ;(body as unknown as { variant?: string }).variant = sel.modelVariant
-    }
-    const modelLog =
-      sel.modelProviderID && sel.modelID
-        ? `${sel.modelProviderID}/${sel.modelID}${sel.modelVariant ? `:${sel.modelVariant}` : ""}`
-        : "default"
-    log("prompt dispatch", { sessionID: this.sessionID, agent: sel.agent ?? "default", model: modelLog })
-    try {
-      this.subscription?.turnStarting()
-      const res = await backend.api.session.promptAsync(this.sessionID, body)
-      if (!res.error) this.subscription?.expectTurn()
-      if (res.error) {
-        log("prompt failed", res.status, res.error)
-        // A session deleted from the TUI or another window leaves a bound
-        // conversation that can never send again; name that instead of the
-        // generic rejection so the user knows to delete it (#660).
-        this.failSend(
-          res.status === 404
-            ? "This chat's opencode session no longer exists; it may have been deleted from the TUI or another window. Delete this chat or start a new one."
-            : "opencode rejected the prompt; see the output log for details.",
-        )
-      }
-    } catch (e) {
-      log("prompt call threw", e)
-      this.failSend((e as Error).message || "Could not reach the opencode server.")
-    }
-    // No further UI action here — the SSE subscription owns assistant lifecycle.
-  }
-
-  /**
-   * Unstick a turn that failed without producing SSE events. A send that
-   * never reached opencode emits no session.idle, so the webview's `busy`
-   * would never clear (permanent "Working…"): post idle + toast.
-   * classifyTerminal keeps an "Aborted" outcome quiet (no toast), mirroring
-   * onSessionError.
-   */
-  private failTurnUnstick(message: string, toastTitle: string) {
-    const classified = classifyTerminal(message)
-    this.postIdle()
-    if (classified.status === "error") {
-      this.surfaceToast({ variant: "error", title: toastTitle, message })
-    }
-  }
-
-  private failSend(message: string) {
-    this.failTurnUnstick(message, "Send failed")
-  }
-
-  /**
-   * Create the opencode session for a first send. Returns undefined after
-   * routing the failure through failSend — a session that was never created
-   * produces no SSE events, so the caller must stop instead of dispatching.
-   */
-  private async createSessionForSend(backend: Backend): Promise<string | undefined> {
-    try {
-      const created = await backend.api.session.create()
-      if (created.error || !created.data) {
-        log("session.create failed", created.error)
-        this.failSend("opencode could not create a session; see the output log for details.")
-        return undefined
-      }
-      return created.data.id
-    } catch (e) {
-      log("session.create threw", e)
-      this.failSend((e as Error).message || "Could not reach the opencode server.")
-      return undefined
-    }
-  }
-
-  /**
-   * Run an opencode custom command. Unlike handleSend this skips the entire
-   * auto-context/manifest pipeline: `session.command` takes no `parts`, so the
-   * server expands the command's own template (including its `!shell` / `@file`
-   * substitutions) and runs the turn. The existing SSE subscription renders it.
-   */
-  private async handleRunCommand(command: string, args: string) {
-    // A built-in (/compact, /undo, …) maps to a dedicated session endpoint,
-    // not session.command — unless a custom command of the same name shadows it.
-    if (!this.customCommandNames.has(command) && BUILTIN_COMMAND_NAMES.has(command)) {
-      await this.handleBuiltinCommand(command)
-      return
-    }
-    this.turnActive = true
-    this.redoStack = [] // a custom-command turn diverges the history
-    const ctx = getEditorContext()
-    const label = formatContextHeader(ctx)
-    const userMessageID = mintUserMessageID()
-    this.review.turnStarted(userMessageID)
-    // Show the typed invocation, never the expanded template — the SSE
-    // onUserMessage only associates the backend id, it never rewrites the text.
-    const display = "/" + command + (args ? " " + args : "")
-    this.pendingUserBackendID = userMessageID
-    this.post({
-      type: "userMessage",
-      id: userMessageID,
-      text: display,
-      ref: { path: ctx.filePath, label },
-    })
-    this.updateTitleFromPrompt(display)
-
-    let backend: Backend
-    try {
-      backend = await this.servers.ensure()
-    } catch (e) {
-      this.post({ type: "connected", connected: false, error: (e as Error).message })
-      this.failSend((e as Error).message || "Could not start the opencode server.")
-      return
-    }
-
-    if (!this.sessionID) {
-      const sessionID = await this.createSessionForSend(backend)
-      if (!sessionID) return
-      this.sessionID = sessionID
-      this.manager.updateActive((conversation) => ({ ...conversation, sessionID: this.sessionID }))
-      await this.manager.flushPersist()
-      log("created session", this.sessionID)
-      await this.attachSubscription(backend, this.sessionID)
-    } else if (!this.subscription) {
-      await this.attachSubscription(backend, this.sessionID)
-    }
-
-    // A command is a real main-agent turn (it can spawn subagents), so it
-    // starts like a prompt's.
-    await this.subagentDispatch.clearFailedRows()
-
-    const sel = this.prefs.get()
-    // session.command's `model` is a single "providerID/modelID" string, unlike
-    // promptAsync's { providerID, modelID } object.
-    const model = sel.modelProviderID && sel.modelID ? `${sel.modelProviderID}/${sel.modelID}` : undefined
-    log("command dispatch", { sessionID: this.sessionID, command, agent: sel.agent ?? "default", model: model ?? "default" })
-    const body = {
-      command,
-      arguments: args,
-      ...(sel.agent ? { agent: sel.agent } : {}),
-      ...(model ? { model } : {}),
-    }
-    if (sel.modelVariant) {
-      // `variant` is a top-level field the command endpoint accepts (same as
-      // promptAsync in handleSend); the bundled SDK types don't expose it yet.
-      // Without this, custom /commands silently run at the model's default effort.
-      ;(body as unknown as { variant?: string }).variant = sel.modelVariant
-    }
-    try {
-      const res = await backend.api.session.command(this.sessionID, body)
-      if (res.error) {
-        log("command failed", res.error)
-        this.failSend("opencode rejected the command; see the output log for details.")
-      }
-    } catch (e) {
-      log("command call threw", e)
-      this.failSend((e as Error).message || "Could not reach the opencode server.")
-    }
-    // No further UI action here — the SSE subscription owns assistant lifecycle.
-  }
-
-  /**
-   * Dispatch an opencode built-in command to its dedicated session endpoint.
-   * `/compact` and `/init` run a server-side turn (rendered via the existing
-   * SSE subscription).
-   */
-  private async handleBuiltinCommand(command: string) {
-    // `/mcp` opens the native MCP management picker — it is NOT a session turn,
-    // so it posts no user bubble and does not ensure a backend here
-    // (the command's own handler does). Delegating to the registered command
-    // keeps a single source of truth for the picker.
-    if (command === "mcp") {
-      await vscode.commands.executeCommand("opencui.manageMcp")
-      return
-    }
-    // `/provider` opens the native AI-provider management picker — same
-    // no-bubble, no-backend-here contract as `/mcp`.
-    if (command === "provider") {
-      await vscode.commands.executeCommand("opencui.manageProviders")
-      return
-    }
-    // `/new` starts a fresh chat — no backend needed (the next prompt creates the
-    // session lazily), and it must not post a bubble.
-    if (command === "new") {
-      await this.newSession()
-      return
-    }
-    let backend: Backend
-    try {
-      backend = await this.servers.ensure()
-    } catch (e) {
-      this.post({ type: "connected", connected: false, error: (e as Error).message })
-      return
-    }
-    await this.builtinRunners.run(command, backend)
-  }
-
-  /** Post the typed-invocation bubble and start a built-in turn. */
-  private async beginBuiltinTurn(display: string) {
-    this.turnActive = true
-    this.redoStack = [] // a /compact or /init turn diverges the history
-    const ctx = getEditorContext()
-    const userMessageID = mintUserMessageID()
-    this.review.turnStarted(userMessageID)
-    this.pendingUserBackendID = userMessageID
-    this.post({
-      type: "userMessage",
-      id: userMessageID,
-      text: display,
-      ref: { path: ctx.filePath, label: formatContextHeader(ctx) },
-    })
-    this.updateTitleFromPrompt(display)
-    await this.subagentDispatch.clearFailedRows()
-  }
-
-  private async handleEdit(webviewID: string, text: string, mentions?: string[], attachments?: Attachment[], conversationMentions?: ConversationMention[]) {
-    const target = this.messages.find((m) => m.id === webviewID && m.role === "user")
-    if (!target) {
-      log("editMessage: user message not found", webviewID)
-      return
-    }
-    const trimmed = text.trim()
-    if (!trimmed) return
-
-    if (target.backendID && this.sessionID) {
-      // A failed revert means the opencode session still holds the original
-      // turns; truncating and resending anyway would silently diverge the
-      // panel from the model's context, so the edit is abandoned instead.
-      let revertFailed = false
-      try {
-        const backend = await this.servers.ensure()
-        this.review.beforeRevert()
-        const res = await backend.api.session.revert(this.sessionID, { messageID: target.backendID })
-        if (res.error) {
-          log("session.revert failed", res.error)
-          revertFailed = true
-        } else {
-          // Before the new turn begins, so the revert is not taken for its work.
-          await this.review.filesReverted()
-        }
-      } catch (e) {
-        log("session.revert threw", e)
-        revertFailed = true
-      }
-      if (revertFailed) {
-        void vscode.window.showErrorMessage("Failed to edit the message. The conversation is unchanged.")
-        return
-      }
-    } else {
-      log("editMessage: no backendID — truncating locally only", webviewID)
-    }
-
-    const idx = this.messages.findIndex((m) => m.id === webviewID)
-    if (idx >= 0) {
-      this.messages = this.messages.slice(0, idx)
-      this.reviewHunks = {}
-      this.saveActive()
-      this.sendConversationState()
-    }
-
-    await this.handleSend(trimmed, mentions, attachments, conversationMentions)
   }
 
   private lastStreamReattachAt = 0
@@ -2552,21 +2108,4 @@ export class ChatView implements vscode.WebviewViewProvider {
     )
     return html
   }
-}
-
-function collectSymbolFocus(activeRel: string | undefined, mentions: string[] | undefined): string[] {
-  const out: string[] = []
-  const seen = new Set<string>()
-  const push = (p: string | undefined) => {
-    if (!p) return
-    if (path.isAbsolute(p)) return
-    if (seen.has(p)) return
-    seen.add(p)
-    out.push(p)
-  }
-  push(activeRel)
-  for (const m of mentions ?? []) {
-    push(parseMention(m).path)
-  }
-  return out
 }

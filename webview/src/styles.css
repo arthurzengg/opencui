@@ -1471,9 +1471,13 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   padding-left: var(--bubble-text-padding);
 }
 
-.msg-usage-row {
+/* The foot of a settled reply: the copy action where its text ends, what the
+   turn cost in the far corner. */
+.msg-foot {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 6px;
   margin-top: 6px;
   /* Fade in on completion so the chip settles in rather than popping. No
      fill mode: a filled opacity animation keeps the row a stacking context,
@@ -1483,6 +1487,39 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
 @keyframes msg-usage-in {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+/* A fixed box, as tall as the chip: the icon turns into a check, and a reply
+   gains or loses its cost, without the foot changing size (#766). */
+.msg-copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  /* The glyph, not its box, lines up with the reply's text. */
+  margin: 0 auto 0 -3px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: color-mix(in srgb, var(--vscode-descriptionForeground) 60%, transparent);
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+.msg-copy .codicon {
+  font-size: 13px;
+}
+.msg-copy:hover,
+.msg-copy:focus-visible {
+  color: var(--vscode-foreground);
+}
+.msg-copy:hover {
+  background: var(--hover-bg-wash);
+}
+.msg-copy:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
 }
 .msg-usage {
   position: relative;
@@ -1712,9 +1749,12 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   outline: 1px solid var(--accent);
   outline-offset: 1px;
 }
-/* What the turn cost, at the end of the same row. */
-.turn-status .msg-usage-row {
+/* The reply's foot, at the end of the same row. */
+.turn-status .msg-foot {
   margin-top: 0;
+}
+.turn-status .msg-copy {
+  margin: 0;
 }
 /* The ring empties clockwise from the top over the length of the wait. */
 .turn-status-ring {
@@ -3156,9 +3196,10 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   .process-body-clip {
     transition: none;
   }
-  .msg-usage-row {
+  .msg-foot {
     animation: none;
   }
+  .msg-copy,
   .msg-usage,
   .msg-usage-popover {
     transition: none;

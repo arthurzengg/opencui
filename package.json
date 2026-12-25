@@ -3,7 +3,7 @@
   "name": "opencui",
   "displayName": "OpenCode Panel",
   "description": "OpenCode Panel: opencode-powered AI assistant with a modern React chat UI",
-  "version": "2.1.3",
+  "version": "2.1.4",
   "private": true,
   "publisher": "haoyangzeng",
   "license": "MIT",
@@ -113,6 +113,16 @@
         "icon": "$(arrow-up)"
       },
       {
+        "command": "opencui.review.autoKeepOn",
+        "title": "Turn On Auto Keep",
+        "category": "OpenCode Panel"
+      },
+      {
+        "command": "opencui.review.autoKeepOff",
+        "title": "Turn Off Auto Keep",
+        "category": "OpenCode Panel"
+      },
+      {
         "command": "opencui.review.openDiff",
         "title": "Open Diff of opencode's Changes",
         "category": "OpenCode Panel",
@@ -161,6 +171,14 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "opencui.review.autoKeepOn",
+          "when": "!config.opencui.review.autoKeep"
+        },
+        {
+          "command": "opencui.review.autoKeepOff",
+          "when": "config.opencui.review.autoKeep"
+        },
         {
           "command": "opencui.review.openDiff",
           "when": "resource in opencui.review.pendingUris"
@@ -239,6 +257,11 @@
           ],
           "default": "user",
           "description": "Whether the opencode server started by OpenCode Panel loads your opencode plugins. Your opencode config files load in both modes."
+        },
+        "opencui.review.autoKeep": {
+          "type": "boolean",
+          "default": false,
+          "description": "Keep the changes opencode makes without a review. The Review changes card does not appear, and the editor shows no highlights, Keep / Undo rows or change count. Files are written to disk either way: this only removes the step of accepting them. opencode's permission rules still apply, and /undo still reverts a turn. Turned on, it keeps what is waiting; turned off, the review starts with your next prompt. Also in the Command Palette: Turn On Auto Keep, Turn Off Auto Keep."
         },
         "opencui.review.showInEditor": {
           "type": "boolean",
