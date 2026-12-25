@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
+type FitState = { length: number }
+const fitState = new WeakMap<HTMLTextAreaElement, FitState>()
+
 /**
  * Size the textarea to its text and put the layer behind it on the same box.
  * The backdrop paints what belongs to the textarea's glyphs (mention pills,
@@ -8,13 +11,32 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
  * and its scrollbar takes width, so the backdrop gives up the same width and
  * follows the scroll position. A backdrop sized by its own rule drew a
  * mention's highlight 55px away from its text in a ten-line prompt (#842).
+ *
+ * The textarea is size-contained (styles.css) so its content cannot dirty
+ * layout outside the box; that also means its height is explicit, set here.
+ * Only collapse to auto when the text shrank or the box width changed:
+ * resetting to auto on every keystroke forced two synchronous document
+ * layouts per character. Growing text can be measured at its current height
+ * because scrollHeight reports the taller content.
  */
-export function fitPromptLayers(textarea: HTMLTextAreaElement, backdrop: HTMLElement | null) {
-  textarea.style.height = "auto"
-  textarea.style.height = textarea.scrollHeight + "px"
+export function fitPromptLayers(
+  textarea: HTMLTextAreaElement,
+  backdrop: HTMLElement | null,
+  resetHeight = false,
+) {
+  const length = textarea.value.length
+  const previous = fitState.get(textarea)
+  if (!previous || resetHeight || length < previous.length) {
+    textarea.style.height = "auto"
+  }
+  const height = textarea.scrollHeight + "px"
+  if (textarea.style.height !== height) textarea.style.height = height
+  fitState.set(textarea, { length })
   if (!backdrop) return
-  backdrop.style.right = textarea.offsetWidth - textarea.clientWidth + "px"
-  backdrop.scrollTop = textarea.scrollTop
+  const scrollbar = textarea.offsetWidth - textarea.clientWidth
+  const right = scrollbar > 0 ? `${scrollbar}px` : ""
+  if (backdrop.style.right !== right) backdrop.style.right = right
+  if (backdrop.scrollTop !== textarea.scrollTop) backdrop.scrollTop = textarea.scrollTop
 }
 
 /**
@@ -48,7 +70,8 @@ export function usePromptText(initialText: string = "") {
     const observer = new ResizeObserver(() => {
       if (textarea.offsetWidth === width) return
       width = textarea.offsetWidth
-      fitPromptLayers(textarea, backdropRef.current)
+      // The wrap width changed, so the line count can shrink as well as grow.
+      fitPromptLayers(textarea, backdropRef.current, true)
     })
     observer.observe(textarea)
     return () => observer.disconnect()
