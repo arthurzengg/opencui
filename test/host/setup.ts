@@ -118,6 +118,7 @@ vi.mock("vscode", () => {
     TextEditorRevealType: { Default: 0, InCenterIfOutsideViewport: 2 },
     ViewColumn: { One: 1, Two: 2, Three: 3 },
     StatusBarAlignment: { Left: 1, Right: 2 },
+    ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
     QuickPickItemKind: { Separator: -1, Default: 0 },
     ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
     env: {

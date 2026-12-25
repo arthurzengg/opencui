@@ -85,7 +85,7 @@ If `opencode` isn't on `PATH`, set `opencui.binaryPath` in settings to its absol
 | `opencui.binaryPath` | `opencode` | Path to the opencode binary. |
 | `opencui.serverPort` | `0` | Local opencode HTTP port (`0` = auto). |
 | `opencui.model` | `""` | Default model (`providerID/modelID`). Change at runtime via the chat header. |
-| `opencui.review.autoKeep` | `false` | Keep the changes opencode makes without a review: no Review changes card, and nothing drawn in the editor. |
+| `opencui.review.autoKeep` | `false` | Keep the changes opencode makes without a review: no Review changes card, and nothing drawn in the editor. Also in the Command Palette as Turn On Auto Keep / Turn Off Auto Keep. |
 | `opencui.review.showInEditor` | `true` | Show the changes awaiting review in the editor: a Keep / Undo row above each, buttons in the editor title, and a count in the status bar. |
 
 ## Develop
