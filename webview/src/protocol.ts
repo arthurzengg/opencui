@@ -501,6 +501,9 @@ export type Attachment = {
 }
 
 /** Messages sent from the extension host to the webview. */
+/** What a sound tells of (#874): a request waiting for an answer, or how a turn ended. */
+export type SoundName = "permission" | "question" | "done" | "failed"
+
 export type Outbound =
   | { type: "ready"; connected: boolean; selection: Selection }
   | { type: "connected"; connected: boolean; error?: string }
@@ -549,6 +552,12 @@ export type Outbound =
   /** opencode is waiting to retry a failed provider call; no `retry` means it moved on (#611). */
   | { type: "sessionRetry"; retry?: SessionRetryInfo }
   | { type: "sessionIdle" }
+  /**
+   * Play these, one after another (#874). The host has checked that the user
+   * asked for them; `volume` is 0 to 1. `test`: the user asked to hear them,
+   * and the webview says so when it cannot play (`soundBlocked`).
+   */
+  | { type: "sound"; sounds: SoundName[]; volume: number; test?: boolean }
   /**
    * Sent when the host is deferring a `sessionIdle` because a continuation
    * is imminent (background subagents running, or a continuation toast
@@ -627,6 +636,8 @@ export type Inbound =
    * marks in them and has no way to read a theme itself (#821).
    */
   | { type: "gutterColors"; added: string; removed: string }
+  /** A test of the sounds could not play: nobody has clicked or typed in the panel yet (#874). */
+  | { type: "soundBlocked" }
   /**
    * Direct agent selection from the picker's Agent chips. Undefined name
    * means "reset to the opencode default agent".
