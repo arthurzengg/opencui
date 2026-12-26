@@ -3380,3 +3380,216 @@ describe("ChatView harness: what is saved is what the panel showed (#864)", () =
     expect((await saved()).updatedAt).toBe(updatedAt)
   })
 })
+
+// Whether a sound is due at all is settled in sounds.test.ts; this is the
+// panel's events reaching it, and no others.
+describe("ChatView harness: a sound for a request and for a turn's end (#874)", () => {
+  type Sound = Extract<Outbound, { type: "sound" }>
+  const sounds = () => harness.posted.filter((m): m is Sound => m.type === "sound")
+  const heard = () => sounds().map((m) => m.sounds.join())
+  const settings = (set: Record<string, unknown>) =>
+    vi.mocked(vscode.workspace.getConfiguration).mockImplementation(() => ({ get: (key: string) => set[key] }) as unknown as vscode.WorkspaceConfiguration)
+  const window = vscode.window as unknown as { state: { focused: boolean } }
+  const ask = (id: string, permission = "bash", patterns = ["git status"], always = ["git *"]) =>
+    server.push({ type: "permission.asked", id, sessionID: SESSION_ID, permission, patterns, always, metadata: {} })
+  const asked = (id: string) => harness.posted.some((m) => m.type === "permission" && m.id === id)
+  const idles = () => harness.posted.filter((m) => m.type === "sessionIdle").length
+  const quiet = () => new Promise((r) => setTimeout(r, 150))
+  /** Requests a second apart are not one burst; the clock is moved, not waited for. */
+  let later = 0
+  const aSecondLater = () => {
+    later += 1500
+  }
+
+  beforeEach(() => {
+    later = 0
+    const now = Date.now.bind(Date)
+    vi.spyOn(Date, "now").mockImplementation(() => now() + later)
+    settings({ "sounds.enabled": true })
+  })
+  afterEach(() => {
+    vi.mocked(Date.now).mockRestore()
+    vi.mocked(vscode.workspace.getConfiguration).mockImplementation(() => ({ get: vi.fn() }) as unknown as vscode.WorkspaceConfiguration)
+    window.state.focused = true
+  })
+
+  async function reply() {
+    server.push({ type: "message.updated", info: { id: "usr_1", role: "user", sessionID: SESSION_ID } })
+    server.push({ type: "message.updated", info: { id: "msg_a", role: "assistant", sessionID: SESSION_ID } })
+    server.push({ type: "message.part.updated", part: { id: "part_1", messageID: "msg_a", sessionID: SESSION_ID, type: "text", text: "Done." } })
+    await until(() => harness.posted.some((m) => m.type === "textDelta"))
+  }
+
+  it("makes none until sounds are turned on", async () => {
+    settings({})
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "run git" })
+    ask("perm_1")
+    await until(() => asked("perm_1"))
+    await harness.send({ type: "permissionReply", id: "perm_1", response: "once" })
+    await reply()
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() === 1)
+    expect(sounds()).toEqual([])
+  })
+
+  it("sounds once for a request that waits, and not for one a saved rule answers", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "run git" })
+    ask("perm_1")
+    await until(() => asked("perm_1"))
+    expect(sounds()).toEqual([{ type: "sound", sounds: ["permission"], volume: 0.5 }])
+    // The server may say it again: after a reconnect it does.
+    aSecondLater()
+    ask("perm_1")
+    await quiet()
+    expect(heard()).toEqual(["permission"])
+
+    await harness.send({ type: "permissionReply", id: "perm_1", response: "always" })
+    await until(() => server.permissionReplies.length === 1)
+    aSecondLater()
+    ask("perm_2", "bash", ["git log --oneline"])
+    await until(() => server.permissionReplies.length === 2)
+    expect(heard()).toEqual(["permission"])
+    aSecondLater()
+    ask("perm_3", "edit", ["*"], ["*"])
+    await until(() => asked("perm_3"))
+    expect(heard()).toEqual(["permission", "permission"])
+  })
+
+  it("sounds once for requests that arrive together", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "three agents at work" })
+    ask("perm_1")
+    ask("perm_2", "edit", ["*"], ["*"])
+    await until(() => asked("perm_2"))
+    expect(heard()).toEqual(["permission"])
+  })
+
+  it("sounds for a question", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "do the thing" })
+    const question = { type: "question.asked", id: "q_1", sessionID: SESSION_ID, questions: [{ question: "Which flavor?", options: [{ label: "a" }, { label: "b" }] }] } as const
+    server.push(question)
+    await until(() => harness.posted.some((m) => m.type === "question"))
+    expect(heard()).toEqual(["question"])
+    aSecondLater()
+    server.push(question)
+    await quiet()
+    expect(heard()).toEqual(["question"])
+  })
+
+  // Ahead of the idle: at the idle the webview sends a queued prompt, and
+  // it decides by its queue whether the turn was the last.
+  it("sounds for a finished turn, ahead of the idle, and once though the server may report idle twice", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hi" })
+    await reply()
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() === 1)
+    expect(heard()).toEqual(["done"])
+    expect(harness.posted.findIndex((m) => m.type === "sound")).toBeLessThan(harness.posted.findIndex((m) => m.type === "sessionIdle"))
+
+    aSecondLater()
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await quiet()
+    expect(heard()).toEqual(["done"])
+  })
+
+  // A queued prompt's turn can end within a second of the one before it,
+  // whose sound the webview left out: the second must not be taken for an echo.
+  it("sounds for each of two turns that end close together", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hi" })
+    await reply()
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() === 1)
+    await harness.send({ type: "send", text: "and again" })
+    server.push({ type: "message.updated", info: { id: "usr_2", role: "user", sessionID: SESSION_ID } })
+    server.push({ type: "message.updated", info: { id: "msg_b", role: "assistant", sessionID: SESSION_ID } })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() === 2)
+    expect(heard()).toEqual(["done", "done"])
+  })
+
+  // A 1.x server's provider error: the error, an idle, the reply closed with
+  // the error, and a second idle (recorded).
+  it("sounds failed, once, for a turn that ends in an error", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hello" })
+    for (const { type, properties } of refused.v1.provider.events) {
+      const about = properties.info ? { info: { ...properties.info, sessionID: SESSION_ID } } : { sessionID: SESSION_ID }
+      server.push({ type, ...properties, ...about } as Parameters<typeof server.push>[0])
+    }
+    await until(() => idles() > 0)
+    aSecondLater()
+    await quiet()
+    expect(heard()).toEqual(["failed"])
+  })
+
+  // The reply's own word is enough: the same recorded turn, with the
+  // session's error left out.
+  it("sounds failed for a turn whose reply closed with an error", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "say hello" })
+    for (const { type, properties } of refused.v1.provider.events) {
+      if (type !== "message.updated") continue
+      server.push({ type, ...properties, info: { ...properties.info, sessionID: SESSION_ID } } as Parameters<typeof server.push>[0])
+    }
+    await until(() => harness.posted.some((m) => m.type === "assistantError"))
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() === 1)
+    expect(heard()).toEqual(["failed"])
+  })
+
+  it("makes none for a turn the user stopped", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "long task" })
+    await reply()
+    await harness.send({ type: "abort" })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => idles() === 1)
+    expect(sounds()).toEqual([])
+  })
+
+  it("can keep them for when the window is not in front or the panel is hidden", async () => {
+    settings({ "sounds.enabled": true, "sounds.when": "away" })
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "run git" })
+    ask("perm_1")
+    await until(() => asked("perm_1"))
+    expect(sounds()).toEqual([])
+
+    aSecondLater()
+    harness.setVisible(false)
+    ask("perm_2", "edit", ["*"], ["*"])
+    await until(() => asked("perm_2"))
+    expect(heard()).toEqual(["permission"])
+
+    aSecondLater()
+    harness.setVisible(true)
+    window.state.focused = false
+    ask("perm_3", "webfetch", ["*"], ["*"])
+    await until(() => asked("perm_3"))
+    expect(heard()).toEqual(["permission", "permission"])
+  })
+
+  it("plays a test of all four from the command, and says why when the panel cannot play", async () => {
+    settings({})
+    await harness.send({ type: "mounted" })
+    harness.chatView.sounds.test()
+    expect(sounds()).toEqual([{ type: "sound", sounds: ["permission", "question", "done", "failed"], volume: 0.5, test: true }])
+    vi.mocked(vscode.window.showInformationMessage).mockClear()
+    await harness.send({ type: "soundBlocked" })
+    expect(vi.mocked(vscode.window.showInformationMessage).mock.calls[0]![0]).toMatch(/^Click once in the OpenCode Panel/)
+  })
+
+  // Run from the Command Palette in a window where the panel was never shown.
+  it("says why at once when there is no panel to play the test", () => {
+    const context = { workspaceState: makeMemento(), globalState: makeMemento(), extensionUri: vscode.Uri.file("/ext"), storageUri: vscode.Uri.file("/unopened"), subscriptions: [] } as unknown as vscode.ExtensionContext
+    const unopened = new ChatView(context, harness.servers, harness.prefs, {} as RecentEditsTracker, harness.taskStore)
+    vi.mocked(vscode.window.showInformationMessage).mockClear()
+    unopened.sounds.test()
+    expect(vi.mocked(vscode.window.showInformationMessage).mock.calls[0]![0]).toMatch(/^Click once in the OpenCode Panel/)
+  })
+})

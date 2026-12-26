@@ -18,6 +18,7 @@ import { AttachmentStore, dataUrlToBytes } from "./attachment-store"
 import { log } from "../output"
 import { buildModelCatalog, isUserSelectableAgent, listModels, validVariant, type ModelInfo, type ProviderShape } from "../picker"
 import { unlistedModelNote } from "./turn-error"
+import { Sounds, turnFailed } from "./sounds"
 import type { AgentCatalogEntry } from "../protocol"
 import type {
   Attachment,
@@ -138,6 +139,12 @@ export class ChatView implements vscode.WebviewViewProvider {
   private pendingUserBackendID?: string
   /** The review of what the agent changed: its before-copies, the editors, Keep and Undo. The editor's commands call it. */
   readonly review: ReviewController
+  /** The sounds for a request and for a turn's end (#874). The command that tests them calls it. */
+  readonly sounds = new Sounds({
+    post: (msg) => this.post(msg),
+    canPlay: () => this.view !== undefined,
+    away: () => !vscode.window.state.focused || !this.view?.visible,
+  })
   private contextUsageRequest = 0
   /** Names from the last `command.list` fetch — lets a custom command shadow a built-in. */
   private customCommandNames = new Set<string>()
@@ -332,6 +339,9 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.activePermissions.clear()
     this.activeQuestions.clear()
     this.syncAttention()
+    // Ahead of the idle: the webview sends a queued prompt the moment it
+    // hears of the idle, and a turn followed by one is not done (#874).
+    if (this.turnActive) this.sounds.play(this.turnError !== undefined || turnFailed(this.messages.at(-1)) ? "failed" : "done")
     this.postIdle()
     void this.manager.flushPersist()
   }
@@ -1426,6 +1436,9 @@ export class ChatView implements vscode.WebviewViewProvider {
       case "gutterColors":
         this.review.setGutterColors(msg)
         return
+      case "soundBlocked":
+        this.sounds.blocked()
+        return
       case "setAgent":
         // prefs.onChange re-posts selection + catalog, which is the echo the
         // picker's optimistic chip waits on.
@@ -1833,11 +1846,13 @@ export class ChatView implements vscode.WebviewViewProvider {
           void this.replyPermission(perm.id, "once")
           return
         }
+        const heard = this.activePermissions.has(perm.id)
         this.activePermissions.set(perm.id, perm)
         this.syncAgentWaitState()
         this.maybeNotifyHidden(`OpenCode Panel is waiting for permission: ${perm.title}`)
         this.shownPermissionID = perm.id
         this.postPermission(perm)
+        if (!heard) this.sounds.play("permission")
       },
       onPermissionResolved: (id) => {
         // Fires for our own reply too, where `permissionReply` already did
@@ -1849,6 +1864,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       },
       onQuestionAsked: (q) => {
         if (this.aborting) return
+        const heard = this.activeQuestions.has(q.id)
         this.activeQuestions.set(q.id, q)
         this.syncAgentWaitState()
         this.maybeNotifyHidden("OpenCode Panel is waiting for you to answer a question.")
@@ -1857,6 +1873,7 @@ export class ChatView implements vscode.WebviewViewProvider {
           id: q.id,
           questions: q.questions,
         })
+        if (!heard) this.sounds.play("question")
       },
       onQuestionResolved: (id) => {
         this.activeQuestions.delete(id)

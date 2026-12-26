@@ -101,6 +101,11 @@
         "title": "OpenCode Panel: Show Logs"
       },
       {
+        "command": "opencui.sounds.test",
+        "title": "Test Notification Sounds",
+        "category": "OpenCode Panel"
+      },
+      {
         "command": "opencui.review.nextChange",
         "title": "Next Change by opencode",
         "category": "OpenCode Panel",
@@ -267,6 +272,51 @@
           "type": "boolean",
           "default": true,
           "description": "Show the changes awaiting review in the editor: the lines opencode added or rewrote are highlighted, hovering a change shows the lines it removed, and a Keep / Undo row sits above each change. The editor title gets buttons to keep or undo the file and to go to the next or previous change, and the status bar counts the changes left. Needs a git repository; the row also needs editor.codeLens."
+        },
+        "opencui.sounds.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Play a short sound when opencode needs you or has finished: a permission request, a question, the end of a turn, a turn that failed. Each of the four has a switch of its own below. The panel makes the sounds, and a panel can make none before you have clicked or typed in it once in a window. To hear them, run Test Notification Sounds from the Command Palette."
+        },
+        "opencui.sounds.events.done": {
+          "type": "boolean",
+          "default": true,
+          "description": "While sounds are enabled, play one when a turn finishes, its subagents included. A turn you stopped makes none, and neither does one followed at once by a queued message."
+        },
+        "opencui.sounds.events.failed": {
+          "type": "boolean",
+          "default": true,
+          "description": "While sounds are enabled, play one when a turn ends in an error."
+        },
+        "opencui.sounds.events.permission": {
+          "type": "boolean",
+          "default": true,
+          "description": "While sounds are enabled, play one when a permission request waits for your answer. A request one of your saved rules answers makes none."
+        },
+        "opencui.sounds.events.question": {
+          "type": "boolean",
+          "default": true,
+          "description": "While sounds are enabled, play one when opencode asks you a question."
+        },
+        "opencui.sounds.volume": {
+          "type": "number",
+          "default": 50,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "How loud the sounds are, from 0 to 100."
+        },
+        "opencui.sounds.when": {
+          "type": "string",
+          "enum": [
+            "always",
+            "away"
+          ],
+          "enumDescriptions": [
+            "Whenever one of the events happens.",
+            "Only while the VS Code window is not focused or the panel is hidden."
+          ],
+          "default": "always",
+          "description": "When the sounds play."
         },
         "opencui.context.enabled": {
           "type": "boolean",
