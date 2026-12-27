@@ -879,25 +879,79 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.post({ type: "contextUsage", usage: undefined })
     if (this.sessionID) void this.refreshContextUsage()
     if (this.taskStore) this.postAgentsStatus(this.taskStore.list())
-    this.reconcileOnConversationEntry()
+    void this.reconcileOnConversationEntry()
   }
 
   /**
-   * Settle stale task rows when the user lands on a conversation without
-   * sending anything. attachSubscription's reconcile only runs on send
-   * paths, and switching away aborts the SSE subscription but not the
-   * server-side turn — so a conversation abandoned mid-turn kept its rows
-   * `running` (pulsing pill, growing timers) until the next send here.
-   * Uses a throwaway tracker with a no-op subscription: there is no live
-   * stream to resume still-busy children into, so genuinely-busy sessions
-   * keep their rows running (truthful) and idle/absent ones settle. Only
-   * consults an already-running backend — never cold-starts one.
+   * Re-sync with an already-running backend when the user lands on a
+   * conversation without sending anything:
+   * - If the session is still busy on the server (e.g. switched away mid-turn
+   *   and returned), refresh its transcript from the server, re-attach the SSE
+   *   stream, and restore busy state so streaming resumes instead of looking
+   *   frozen (#884). `attachSubscription` also reconciles child subagents.
+   * - Otherwise, settle any stale task rows with a throwaway tracker.
+   * Only consults an already-running backend — never cold-starts one.
    */
-  private reconcileOnConversationEntry(): void {
-    if (!this.taskStore || !this.sessionID) return
+  private async reconcileOnConversationEntry(): Promise<void> {
+    if (!this.sessionID) return
     const backend = this.servers.currentBackend()
     if (!backend) return
     const sessionID = this.sessionID
+    let isBusy = false
+    try {
+      const statusRes = await backend.api.session.status()
+      if (this.sessionID !== sessionID) return
+      const status = statusRes.data?.[sessionID]
+      isBusy = Boolean(status && status.type !== "idle")
+    } catch (e) {
+      log("[reconcile] session.status failed on conversation entry", e)
+    }
+
+    // Refresh the transcript from the server whether the session is still busy
+    // or already finished while the user was in another conversation (#884).
+    try {
+      const msgRes = await backend.api.session.messages(sessionID)
+      if (this.sessionID !== sessionID) return
+      if (!msgRes.error && msgRes.data && msgRes.data.length > 0) {
+        const messages = importedMessages(msgRes.data as Parameters<typeof importedMessages>[0], backend.directory)
+        const lastLocal = this.messages[this.messages.length - 1]
+        const lastServer = messages[messages.length - 1]
+        const changed =
+          messages.length !== this.messages.length ||
+          JSON.stringify(lastLocal) !== JSON.stringify(lastServer)
+        if (changed) {
+          this.manager.updateActive((c) => ({ ...c, messages }))
+          this.applyActiveSnapshot()
+          for (const m of this.messages) {
+            if (m.role === "assistant" && m.id.startsWith("a_")) {
+              this.messageMap.set(m.id.slice(2), m.id)
+            }
+          }
+          await this.manager.flushPersist()
+          this.sendConversationState()
+        }
+      }
+    } catch (e) {
+      log("[reconcile] session.messages failed on conversation entry", e)
+    }
+
+    if (this.sessionID !== sessionID) return
+
+    if (isBusy) {
+      if (!this.subscription) {
+        try {
+          await this.attachSubscription(backend, sessionID)
+        } catch (e) {
+          log("[reconcile] attachSubscription failed on conversation entry", e)
+          return
+        }
+      }
+      if (this.sessionID !== sessionID) return
+      this.post({ type: "sessionBusy" })
+      return
+    }
+
+    if (!this.taskStore) return
     const tracker = new SubagentTracker({
       store: this.taskStore,
       getActiveConversationID: () => this.manager.getActiveID(),

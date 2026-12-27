@@ -3593,3 +3593,38 @@ describe("ChatView harness: a sound for a request and for a turn's end (#874)", 
     expect(vi.mocked(vscode.window.showInformationMessage).mock.calls[0]![0]).toMatch(/^Click once in the OpenCode Panel/)
   })
 })
+
+describe("ChatView harness: re-attach busy session on conversation switch (#884)", () => {
+  it("re-attaches SSE and restores busy state when returning to a busy session", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "long task" })
+    server.push({ type: "message.updated", info: { id: "msg_a", role: "assistant", sessionID: SESSION_ID } })
+    server.push({
+      type: "message.part.updated",
+      part: { id: "part_1", messageID: "msg_a", sessionID: SESSION_ID, type: "text", text: "Working" },
+    })
+    await until(() => harness.posted.some((m) => m.type === "textDelta"))
+    await harness.chatView.flushPersist()
+    const convA = savedConversations()[0]!.id
+
+    // Mark session A as busy on the server, switch away to a new conversation,
+    // then switch back to session A.
+    server.setSessionStatus(SESSION_ID, { type: "busy" })
+    await harness.send({ type: "createConversation" })
+    harness.posted.length = 0
+
+    await harness.send({ type: "openConversation", id: convA })
+    await until(() => harness.posted.some((m) => m.type === "sessionBusy"))
+
+    // Subsequent SSE events for session A should now be received.
+    server.push({
+      type: "message.part.updated",
+      part: { id: "part_1", messageID: "msg_a", sessionID: SESSION_ID, type: "text", text: "Working... done" },
+    })
+    server.push({ type: "message.updated", info: { id: "msg_a", role: "assistant", sessionID: SESSION_ID, finish: "stop" } })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => harness.posted.some((m) => m.type === "sessionIdle"))
+
+    expect(harness.posted.some((m) => m.type === "textDelta" && m.delta.includes("done"))).toBe(true)
+  })
+})
