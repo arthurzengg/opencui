@@ -38,6 +38,7 @@ suite("Command registration", () => {
     "opencui.selectModel",
     "opencui.server.restart",
     "opencui.showLogs",
+    "opencui.sounds.test",
   ]
 
   for (const id of commands) {

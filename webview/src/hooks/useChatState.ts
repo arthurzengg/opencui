@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef } from "react"
 import { reportGutterColors } from "../gutter-colors"
+import { playSounds } from "../sounds"
 import { vscode } from "../vscode"
 import { createDeltaCoalescer } from "../delta-coalescer"
 import type {
@@ -314,6 +315,8 @@ export function useChatState() {
   )
   const nextRequestID = useRef(1)
   const nextQueueID = useRef(1)
+  const queued = useRef(0)
+  queued.current = state.queued.length
 
   useEffect(() => {
     // Streaming deltas are coalesced to one render per frame; request/response
@@ -343,6 +346,16 @@ export function useChatState() {
           attachPending.current.delete(msg.requestID)
           resolver({ attachments: msg.attachments, error: msg.error })
         }
+        return
+      }
+      if (msg.type === "sound") {
+        // A queued prompt is sent the moment the turn ends: opencode is not
+        // done, and the host does not know of the queue.
+        const sounds = queued.current && !msg.test ? msg.sounds.filter((sound) => sound !== "done") : msg.sounds
+        if (!sounds.length) return
+        void playSounds(sounds, msg.volume).then((played) => {
+          if (!played && msg.test) vscode.post({ type: "soundBlocked" })
+        })
         return
       }
       coalescer.enqueue(msg as Action)

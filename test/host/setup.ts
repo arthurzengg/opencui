@@ -189,6 +189,7 @@ vi.mock("vscode", () => {
     window: {
       activeTextEditor: undefined,
       activeTerminal: undefined,
+      state: { focused: true },
       visibleTextEditors: [],
       tabGroups: { all: [] as Array<{ tabs: Array<{ input?: unknown }> }> },
       createTerminal: vi.fn(() => ({ show: vi.fn(), sendText: vi.fn(), dispose: vi.fn() })),

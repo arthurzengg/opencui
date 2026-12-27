@@ -2,6 +2,7 @@ import * as vscode from "vscode"
 import { ServerManager, UnsupportedOpencodeError } from "./server"
 import { StatusBar } from "./status"
 import { ChatView } from "./chat/view"
+import { TEST_SOUNDS } from "./chat/sounds"
 import { AUTO_KEEP_OFF, AUTO_KEEP_ON, setAutoKeep } from "./review/auto-keep"
 import type { EditorChange } from "./review/editor-changes"
 import { OPEN_DIFF } from "./review/before-documents"
@@ -91,6 +92,7 @@ export async function activate(context: vscode.ExtensionContext) {
         (e) => status.set("error", String(e)),
       )
     }),
+    vscode.commands.registerCommand(TEST_SOUNDS, () => chat.sounds.test()),
     vscode.commands.registerCommand("opencui.showLogs", () => getOutputChannel().show()),
   )
 
