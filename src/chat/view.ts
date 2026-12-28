@@ -9,6 +9,7 @@ import {
   type Toast,
   type ToolUpdate,
   createSessionStreamState,
+  resumeStreamState,
   type SessionStreamState,
 } from "./stream"
 import { getEditorContext, formatContextHeader } from "../context"
@@ -36,7 +37,8 @@ import { withBuiltinCommands } from "./builtin-commands"
 import { BuiltinRunners } from "./builtin-runners"
 import { readContextUsage } from "./context-usage"
 import { adoptStorageIDs, migrateConversationsToWorkspace } from "./conversation-store"
-import { MAX_EXTERNAL_SESSIONS, externalSessionSummaries, importedMessages, type SessionInfo } from "./import-session"
+import { MAX_EXTERNAL_SESSIONS, externalSessionSummaries, importedMessages, type ServerMessageItem, type SessionInfo } from "./import-session"
+import { catchUp, endsMidTurn, serverIDOf } from "./catch-up"
 import { PermissionRuleStore } from "./permission-rules"
 import { ConversationManager } from "./conversation-manager"
 import { ContinuationState, isContinuationToast } from "./continuation-state"
@@ -825,7 +827,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.sendConversationState()
       this.post({ type: "contextUsage", usage: undefined })
       void this.refreshContextUsage(backend)
-      this.reconcileOnConversationEntry()
+      void this.reconcileOnConversationEntry(false)
     } catch (e) {
       log("import session threw", e)
       void vscode.window.showErrorMessage("Failed to load the opencode session.")
@@ -872,6 +874,9 @@ export class ChatView implements vscode.WebviewViewProvider {
     if (id === this.manager.getActiveID()) return
     this.resetSessionState()
     this.manager.setActiveID(id)
+    // Read off the saved record: the copy loaded for the view below reads
+    // every reply as settled, and the next save puts it in the record's place.
+    const leftMidTurn = endsMidTurn(this.manager.active().messages)
     this.applyActiveSnapshot()
     await this.inflateActiveAttachments()
     await this.manager.flushPersist()
@@ -879,114 +884,32 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.post({ type: "contextUsage", usage: undefined })
     if (this.sessionID) void this.refreshContextUsage()
     if (this.taskStore) this.postAgentsStatus(this.taskStore.list())
-    void this.reconcileOnConversationEntry()
+    void this.reconcileOnConversationEntry(leftMidTurn)
   }
 
   /**
    * Re-sync with an already-running backend when the user lands on a
-   * conversation without sending anything:
-   * - If the session is still busy on the server (e.g. switched away mid-turn
-   *   and returned), refresh its transcript from the server, re-attach the SSE
-   *   stream, and restore busy state so streaming resumes instead of looking
-   *   frozen (#884). `attachSubscription` also reconciles child subagents.
-   * - Otherwise, settle any stale task rows with a throwaway tracker.
-   * Only consults an already-running backend — never cold-starts one.
+   * conversation without sending anything (#884):
+   * - a session still busy on the server (the chat was left mid-turn and the
+   *   turn went on) gets its stream back, its transcript caught up, and its
+   *   busy state, so the reply goes on where it is instead of looking frozen;
+   * - a chat left mid-turn whose turn has ended since is caught up once;
+   * - any other chat only has its stale task rows settled.
+   * Only consults an already-running backend, never cold-starts one.
    */
-  private async reconcileOnConversationEntry(): Promise<void> {
+  private async reconcileOnConversationEntry(leftMidTurn: boolean): Promise<void> {
     if (!this.sessionID) return
     const backend = this.servers.currentBackend()
     if (!backend) return
     const sessionID = this.sessionID
-    let isBusy = false
-    try {
-      const statusRes = await backend.api.session.status()
-      if (this.sessionID !== sessionID) return
-      const status = statusRes.data?.[sessionID]
-      isBusy = Boolean(status && status.type !== "idle")
-    } catch (e) {
-      log("[reconcile] session.status failed on conversation entry", e)
-    }
-
-    // Merge any newer server messages/parts into the local transcript without
-    // replacing already-local messages (which carry local-only metadata like
-    // prompt mentions and reply usage). Imported assistant replies take the
-    // `a_<serverID>` id so a re-attached SSE stream continues in the same reply
-    // instead of opening a duplicate (#884).
-    try {
-      const msgRes = await backend.api.session.messages(sessionID)
-      if (this.sessionID !== sessionID) return
-      if (!msgRes.error && msgRes.data && msgRes.data.length > 0) {
-        const serverMessages = importedMessages(msgRes.data as Parameters<typeof importedMessages>[0], backend.directory)
-        const merged = [...this.messages]
-        const localByServerID = new Map<string, number>()
-        for (let i = 0; i < merged.length; i++) {
-          const m = merged[i]!
-          const sid = m.backendID ?? (m.role === "assistant" && m.id.startsWith("a_") ? m.id.slice(2) : undefined)
-          if (sid) localByServerID.set(sid, i)
-        }
-
-        let changed = false
-        for (const s of serverMessages) {
-          const sid = s.backendID
-          if (!sid) continue
-          const normalized = s.role === "assistant" ? { ...s, id: "a_" + sid } : s
-          const existingIdx = localByServerID.get(sid)
-          if (existingIdx !== undefined) {
-            const existing = merged[existingIdx]!
-            if (
-              existing.role === "assistant" &&
-              normalized.role === "assistant" &&
-              existingIdx === merged.length - 1 &&
-              (JSON.stringify(existing.blocks) !== JSON.stringify(normalized.blocks) ||
-                existing.error !== normalized.error ||
-                existing.stopped !== normalized.stopped)
-            ) {
-              merged[existingIdx] = {
-                ...existing,
-                blocks: normalized.blocks,
-                ...(normalized.summary !== undefined ? { summary: normalized.summary } : {}),
-                ...(normalized.stopped !== undefined ? { stopped: normalized.stopped } : {}),
-                ...(normalized.error !== undefined ? { error: normalized.error } : {}),
-              }
-              changed = true
-            }
-            continue
-          }
-          // If the user switched away before `onUserMessage` stamped the
-          // local prompt's backendID, bind it instead of duplicating it.
-          if (normalized.role === "user") {
-            const last = merged[merged.length - 1]
-            if (last?.role === "user" && !last.backendID) {
-              merged[merged.length - 1] = { ...last, backendID: sid }
-              localByServerID.set(sid, merged.length - 1)
-              changed = true
-              continue
-            }
-          }
-          localByServerID.set(sid, merged.length)
-          merged.push(normalized)
-          changed = true
-        }
-
-        if (changed) {
-          this.manager.updateActive((c) => ({ ...c, messages: merged }))
-          this.applyActiveSnapshot()
-          await this.manager.flushPersist()
-          this.sendConversationState()
-        }
-      }
-    } catch (e) {
-      log("[reconcile] session.messages failed on conversation entry", e)
-    }
-
-    if (this.sessionID !== sessionID) return
+    const here = () => this.sessionID === sessionID
+    const isBusy = await this.sessionIsBusy(backend, sessionID)
+    if (!here()) return
 
     if (isBusy) {
-      for (const m of this.messages) {
-        if (m.role === "assistant" && m.id.startsWith("a_")) {
-          this.messageMap.set(m.id.slice(2), m.id)
-        }
-      }
+      // Listen before reading: what the server writes after the transcript
+      // is read then arrives on the stream, and nothing falls between.
+      this.keepReplyIDs()
       if (!this.subscription) {
         try {
           await this.attachSubscription(backend, sessionID)
@@ -995,8 +918,21 @@ export class ChatView implements vscode.WebviewViewProvider {
           return
         }
       }
-      if (this.sessionID !== sessionID) return
+      if (!here()) return
+    }
+
+    if (isBusy || leftMidTurn) {
+      await this.catchUpWithServer(backend, sessionID, isBusy)
+      if (!here()) return
+    }
+
+    if (isBusy) {
+      this.turnActive = true
       this.post({ type: "sessionBusy" })
+      // The turn can end before the stream is open, and nothing says so
+      // afterwards: ask once more, and end it here if it is over.
+      const stillBusy = await this.sessionIsBusy(backend, sessionID)
+      if (here() && !stillBusy && this.turnActive) this.postIdle()
       return
     }
 
@@ -1008,6 +944,61 @@ export class ChatView implements vscode.WebviewViewProvider {
       subscription: { addChildSession: () => {}, removeChildSession: () => {} },
     })
     void tracker.reconcile(backend, sessionID)
+  }
+
+  private async sessionIsBusy(backend: Backend, sessionID: string): Promise<boolean> {
+    try {
+      const status = (await backend.api.session.status()).data?.[sessionID]
+      return Boolean(status && status.type !== "idle")
+    } catch (e) {
+      log("[reconcile] session.status failed on conversation entry", e)
+      return false
+    }
+  }
+
+  /**
+   * A reply keeps the id it has in the transcript when the stream names it
+   * again. One that came with an imported session goes by the server's id,
+   * and the stream would otherwise open a second reply beside it.
+   */
+  private keepReplyIDs() {
+    for (const m of this.messages) {
+      const id = m.role === "assistant" ? serverIDOf(m) : undefined
+      if (id) this.messageMap.set(id, m.id)
+    }
+  }
+
+  /**
+   * Brings the open transcript up to what the server lists for a turn that
+   * went on out of sight. With the turn still `running`, the stream opened
+   * for it goes on from what is listed.
+   */
+  private async catchUpWithServer(backend: Backend, sessionID: string, running: boolean): Promise<void> {
+    try {
+      const res = await backend.api.session.messages(sessionID)
+      if (this.sessionID !== sessionID || res.error || !res.data?.length) return
+      const caught = catchUp(this.messages, res.data as ServerMessageItem[], backend.directory, running)
+      if (caught.changed) {
+        this.manager.updateActive((c) => ({ ...c, messages: caught.messages }))
+        this.applyActiveSnapshot()
+        await this.manager.flushPersist()
+        if (this.sessionID !== sessionID) return
+      }
+      // A snapshot reads every reply as settled; the one the stream goes on
+      // writing is live, and is drawn as such until it ends.
+      const replyGoesOn = running && this.messages.at(-1)?.role === "assistant"
+      if (replyGoesOn) this.messages = this.messages.map((m, i, all) => (i === all.length - 1 ? { ...m, pending: true } : m))
+      if (caught.changed || replyGoesOn) {
+        this.sendConversationState()
+        void this.refreshContextUsage()
+      }
+      if (running && this.streamState?.sessionID === sessionID) {
+        resumeStreamState(this.streamState, caught.resumed)
+        this.keepReplyIDs()
+      }
+    } catch (e) {
+      log("[reconcile] session.messages failed on conversation entry", e)
+    }
   }
 
   private async renameConversation(id: string, title: string) {
@@ -1087,13 +1078,14 @@ export class ChatView implements vscode.WebviewViewProvider {
     if (wasActive) {
       this.resetSessionState()
       this.manager.setActiveID(this.manager.summaries()[0]!.id)
+      const leftMidTurn = endsMidTurn(this.manager.active().messages)
       this.applyActiveSnapshot()
       await this.inflateActiveAttachments()
       await this.manager.flushPersist()
       this.sendConversationState()
       this.post({ type: "contextUsage", usage: undefined })
       if (this.sessionID) void this.refreshContextUsage()
-      this.reconcileOnConversationEntry()
+      void this.reconcileOnConversationEntry(leftMidTurn)
       return
     }
     await this.manager.flushPersist()
@@ -1870,7 +1862,8 @@ export class ChatView implements vscode.WebviewViewProvider {
         // A new assistant turn means any deferred idle is moot — clear it
         // so the timer doesn't accidentally fire mid-stream and clear busy.
         this.continuationState.finishPending()
-        const webviewID = "a_" + mid
+        // A reply the transcript already holds keeps its id (`keepReplyIDs`).
+        const webviewID = this.messageMap.get(mid) ?? "a_" + mid
         this.messageMap.set(mid, webviewID)
         this.post({ type: "assistantStart", id: webviewID })
       },
