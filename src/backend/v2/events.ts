@@ -281,6 +281,8 @@ export function createEventTranslator() {
     form: (formID: string) => forms.get(formID),
     /** Sessions this connection has seen start an execution that has not ended. */
     executing: () => [...executing],
+    /** Drop tracked executions when the stream closes so status() never reports stale busy sessions. */
+    clearExecuting: () => executing.clear(),
   }
 }
 
@@ -319,7 +321,14 @@ export function formAnswer(record: FormRecord, answers: string[][]): Record<stri
 
 /** The adapter's event stream: 2.0 events in, 1.x-shaped events out. */
 export async function* translateEvents(translator: EventTranslator, source: AsyncIterable<OpenCodeEvent>): AsyncIterable<HostEvent> {
-  for await (const event of source) {
-    for (const out of translator.translate(event)) yield out
+  try {
+    for await (const event of source) {
+      for (const out of translator.translate(event)) yield out
+    }
+  } finally {
+    // Once the stream closes (e.g. aborted on conversation switch), this
+    // translator stops seeing execution-ended events — clear `executing` so
+    // `session.status()` does not report stale busy sessions (#884).
+    translator.clearExecuting()
   }
 }

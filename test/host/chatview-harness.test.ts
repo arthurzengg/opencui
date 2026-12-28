@@ -3595,28 +3595,29 @@ describe("ChatView harness: a sound for a request and for a turn's end (#874)", 
 })
 
 describe("ChatView harness: re-attach busy session on conversation switch (#884)", () => {
-  it("re-attaches SSE and restores busy state when returning to a busy session", async () => {
+  it("merges server transcript, preserves local mentions, and continues streaming in the same reply without duplicating", async () => {
     await harness.send({ type: "mounted" })
-    await harness.send({ type: "send", text: "long task" })
-    server.push({ type: "message.updated", info: { id: "msg_a", role: "assistant", sessionID: SESSION_ID } })
-    server.push({
-      type: "message.part.updated",
-      part: { id: "part_1", messageID: "msg_a", sessionID: SESSION_ID, type: "text", text: "Working" },
-    })
-    await until(() => harness.posted.some((m) => m.type === "textDelta"))
+    await harness.send({ type: "send", text: "check @src/app.ts", mentions: ["src/app.ts"] })
+    server.push({ type: "message.updated", info: { id: "usr_1", role: "user", sessionID: SESSION_ID } })
+    await until(() => harness.posted.some((m) => m.type === "userMessageBackendID"))
     await harness.chatView.flushPersist()
     const convA = savedConversations()[0]!.id
 
-    // Mark session A as busy on the server, switch away to a new conversation,
-    // then switch back to session A.
-    server.setSessionStatus(SESSION_ID, { type: "busy" })
+    // Switch away before the assistant reply arrives; while away, the server
+    // starts streaming `msg_a` and stays busy.
     await harness.send({ type: "createConversation" })
+    server.setSessionMessages(SESSION_ID, [
+      { info: { id: "usr_1", role: "user", sessionID: SESSION_ID }, parts: [{ type: "text", text: "check @src/app.ts" }] },
+      { info: { id: "msg_a", role: "assistant", sessionID: SESSION_ID }, parts: [{ type: "text", text: "Working" }] },
+    ])
+    server.setSessionStatus(SESSION_ID, { type: "busy" })
     harness.posted.length = 0
 
+    // Return to session A: should merge `a_msg_a`, preserve local prompt mentions,
+    // re-attach SSE, and continue streaming in the same reply.
     await harness.send({ type: "openConversation", id: convA })
     await until(() => harness.posted.some((m) => m.type === "sessionBusy"))
 
-    // Subsequent SSE events for session A should now be received.
     server.push({
       type: "message.part.updated",
       part: { id: "part_1", messageID: "msg_a", sessionID: SESSION_ID, type: "text", text: "Working... done" },
@@ -3625,6 +3626,46 @@ describe("ChatView harness: re-attach busy session on conversation switch (#884)
     server.push({ type: "session.idle", sessionID: SESSION_ID })
     await until(() => harness.posted.some((m) => m.type === "sessionIdle"))
 
-    expect(harness.posted.some((m) => m.type === "textDelta" && m.delta.includes("done"))).toBe(true)
+    await harness.chatView.flushPersist()
+    const finalMessages = savedConversations().find((c) => c.id === convA)!.messages
+    expect(finalMessages.map((m) => [m.role, m.id])).toEqual([
+      ["user", expect.any(String)],
+      ["assistant", "a_msg_a"],
+    ])
+    expect(finalMessages[0]!.mentions).toEqual(["src/app.ts"])
+    const assistantText = finalMessages[1]!.blocks
+      .filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text")
+      .map((b) => b.text)
+      .join("")
+    expect(assistantText).toContain("done")
+  })
+
+  it("loads a reply that finished while the user was in another conversation without replacing local prompt metadata", async () => {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "tell a joke", mentions: ["jokes.txt"] })
+    server.push({ type: "message.updated", info: { id: "usr_1", role: "user", sessionID: SESSION_ID } })
+    await until(() => harness.posted.some((m) => m.type === "userMessageBackendID"))
+    await harness.chatView.flushPersist()
+    const convA = savedConversations()[0]!.id
+
+    await harness.send({ type: "createConversation" })
+    server.setSessionMessages(SESSION_ID, [
+      { info: { id: "usr_1", role: "user", sessionID: SESSION_ID }, parts: [{ type: "text", text: "tell a joke" }] },
+      { info: { id: "msg_joke", role: "assistant", sessionID: SESSION_ID }, parts: [{ type: "text", text: "Why did the chicken cross the road?" }] },
+    ])
+    server.setSessionStatus(SESSION_ID, { type: "idle" })
+    harness.posted.length = 0
+
+    await harness.send({ type: "openConversation", id: convA })
+    await until(() => harness.posted.filter((m) => m.type === "restore").length >= 2)
+
+    await harness.chatView.flushPersist()
+    const finalMessages = savedConversations().find((c) => c.id === convA)!.messages
+    expect(finalMessages.map((m) => [m.role, m.id])).toEqual([
+      ["user", expect.any(String)],
+      ["assistant", "a_msg_joke"],
+    ])
+    expect(finalMessages[0]!.mentions).toEqual(["jokes.txt"])
+    expect(finalMessages[1]!.blocks).toEqual([{ type: "text", text: "Why did the chicken cross the road?" }])
   })
 })

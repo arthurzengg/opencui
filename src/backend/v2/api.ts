@@ -395,7 +395,10 @@ export function createV2Api(options: { url: string; directory: string; password:
       },
     },
     instance: { refresh: () => client.location.reload().then(() => true, () => false) },
-    events: async (signal) => translateEvents(translator, client.event.subscribe({ signal })),
+    events: async (signal) => {
+      signal?.addEventListener("abort", () => translator.clearExecuting(), { once: true })
+      return translateEvents(translator, client.event.subscribe({ signal }))
+    },
     health: () => call(async () => ({ healthy: true as const, version: (await client.server.info()).version })),
   }
 }

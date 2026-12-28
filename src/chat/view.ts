@@ -907,26 +907,70 @@ export class ChatView implements vscode.WebviewViewProvider {
       log("[reconcile] session.status failed on conversation entry", e)
     }
 
-    // Refresh the transcript from the server whether the session is still busy
-    // or already finished while the user was in another conversation (#884).
+    // Merge any newer server messages/parts into the local transcript without
+    // replacing already-local messages (which carry local-only metadata like
+    // prompt mentions and reply usage). Imported assistant replies take the
+    // `a_<serverID>` id so a re-attached SSE stream continues in the same reply
+    // instead of opening a duplicate (#884).
     try {
       const msgRes = await backend.api.session.messages(sessionID)
       if (this.sessionID !== sessionID) return
       if (!msgRes.error && msgRes.data && msgRes.data.length > 0) {
-        const messages = importedMessages(msgRes.data as Parameters<typeof importedMessages>[0], backend.directory)
-        const lastLocal = this.messages[this.messages.length - 1]
-        const lastServer = messages[messages.length - 1]
-        const changed =
-          messages.length !== this.messages.length ||
-          JSON.stringify(lastLocal) !== JSON.stringify(lastServer)
-        if (changed) {
-          this.manager.updateActive((c) => ({ ...c, messages }))
-          this.applyActiveSnapshot()
-          for (const m of this.messages) {
-            if (m.role === "assistant" && m.id.startsWith("a_")) {
-              this.messageMap.set(m.id.slice(2), m.id)
+        const serverMessages = importedMessages(msgRes.data as Parameters<typeof importedMessages>[0], backend.directory)
+        const merged = [...this.messages]
+        const localByServerID = new Map<string, number>()
+        for (let i = 0; i < merged.length; i++) {
+          const m = merged[i]!
+          const sid = m.backendID ?? (m.role === "assistant" && m.id.startsWith("a_") ? m.id.slice(2) : undefined)
+          if (sid) localByServerID.set(sid, i)
+        }
+
+        let changed = false
+        for (const s of serverMessages) {
+          const sid = s.backendID
+          if (!sid) continue
+          const normalized = s.role === "assistant" ? { ...s, id: "a_" + sid } : s
+          const existingIdx = localByServerID.get(sid)
+          if (existingIdx !== undefined) {
+            const existing = merged[existingIdx]!
+            if (
+              existing.role === "assistant" &&
+              normalized.role === "assistant" &&
+              existingIdx === merged.length - 1 &&
+              (JSON.stringify(existing.blocks) !== JSON.stringify(normalized.blocks) ||
+                existing.error !== normalized.error ||
+                existing.stopped !== normalized.stopped)
+            ) {
+              merged[existingIdx] = {
+                ...existing,
+                blocks: normalized.blocks,
+                ...(normalized.summary !== undefined ? { summary: normalized.summary } : {}),
+                ...(normalized.stopped !== undefined ? { stopped: normalized.stopped } : {}),
+                ...(normalized.error !== undefined ? { error: normalized.error } : {}),
+              }
+              changed = true
+            }
+            continue
+          }
+          // If the user switched away before `onUserMessage` stamped the
+          // local prompt's backendID, bind it instead of duplicating it.
+          if (normalized.role === "user") {
+            const last = merged[merged.length - 1]
+            if (last?.role === "user" && !last.backendID) {
+              merged[merged.length - 1] = { ...last, backendID: sid }
+              localByServerID.set(sid, merged.length - 1)
+              changed = true
+              continue
             }
           }
+          localByServerID.set(sid, merged.length)
+          merged.push(normalized)
+          changed = true
+        }
+
+        if (changed) {
+          this.manager.updateActive((c) => ({ ...c, messages: merged }))
+          this.applyActiveSnapshot()
           await this.manager.flushPersist()
           this.sendConversationState()
         }
@@ -938,6 +982,11 @@ export class ChatView implements vscode.WebviewViewProvider {
     if (this.sessionID !== sessionID) return
 
     if (isBusy) {
+      for (const m of this.messages) {
+        if (m.role === "assistant" && m.id.startsWith("a_")) {
+          this.messageMap.set(m.id.slice(2), m.id)
+        }
+      }
       if (!this.subscription) {
         try {
           await this.attachSubscription(backend, sessionID)
