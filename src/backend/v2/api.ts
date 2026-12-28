@@ -213,9 +213,18 @@ export function createV2Api(options: { url: string; directory: string; password:
           return rows.map((s) => mapSession(s, directory))
         }),
       messages: (id, options) =>
-        call(async () =>
-          mapMessages(id, directory, options?.limit === undefined ? await wholeLog(id) : await newestEntries(id, options.limit)),
-        ),
+        call(async () => {
+          const entries = options?.limit === undefined ? await wholeLog(id) : await newestEntries(id, options.limit)
+          for (const entry of entries) {
+            if (entry.type !== "assistant") continue
+            for (const content of entry.content) {
+              if (content.type !== "tool" || (content.state.status !== "running" && content.state.status !== "streaming")) continue
+              const input = content.state.status === "running" ? content.state.input : {}
+              translator.sawTool(content.id, { name: content.name, messageID: entry.id, input, start: content.time.ran ?? content.time.created })
+            }
+          }
+          return mapMessages(id, directory, entries)
+        }),
       update: (id, body) =>
         call(async () => {
           await client.session.update({ sessionID: id, title: body.title })

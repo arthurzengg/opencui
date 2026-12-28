@@ -21,6 +21,15 @@ const recordedMention = JSON.parse(readFileSync(new URL("./recorded/v2-mention.j
   sent: unknown
 }
 
+// A turn inside a five second shell command, as a 2.6.7 scratch server
+// listed it at that moment (newest entry first) and announced the command's
+// end.
+const recordedTool = JSON.parse(readFileSync(new URL("./recorded/resume-turn.json", import.meta.url), "utf8")).v2.slowTool as {
+  sessionID: string
+  log: SessionMessageInfo[]
+  events: Array<Record<string, unknown>>
+}
+
 let server: MockOpencodeV2
 
 beforeEach(async () => {
@@ -184,6 +193,32 @@ describe("opencode 2.0 adapter (#693)", () => {
     controller.abort()
     const ended = await iterator.next().then((r) => r.done === true, () => true)
     expect(ended).toBe(true)
+  })
+
+  // The end of a call names neither the tool nor its input, and a call that
+  // began while no stream was open was dropped at its end: its row never
+  // showed in a chat the user came back to while it ran (#884).
+  it("translates the end of a tool call that began unheard, once the log has named the call", async () => {
+    const { sessionID, log, events } = recordedTool
+    server.messages[sessionID] = [...log].reverse()
+    const call = log.find((entry) => entry.type === "assistant")!
+    const firstHeard = async (a: ReturnType<typeof api>) => {
+      const controller = new AbortController()
+      const iterator = (await a.events(controller.signal))[Symbol.asyncIterator]()
+      await iterator.next()
+      server.push(events[0]!)
+      server.push({ id: "evt_end", created: 3, type: "session.idle", data: { sessionID } })
+      const heard = (await iterator.next()).value
+      controller.abort()
+      return heard
+    }
+    expect(await firstHeard(api())).toMatchObject({ type: "session.idle" })
+    const informed = api()
+    await informed.session.messages(sessionID)
+    expect(await firstHeard(informed)).toMatchObject({
+      type: "message.part.updated",
+      properties: { part: { messageID: call.id, type: "tool", tool: "shell", callID: "call_slowtool_0", state: { status: "completed", input: { command: "sleep 5; echo waited" }, output: "waited\n" } } },
+    })
   })
 
   it("answers a permission and a form through the session-scoped routes it saw asked", async () => {

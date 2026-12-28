@@ -1,0 +1,1700 @@
+{
+  "v1": {
+    "server": "1.18.30",
+    "recorded": "2026-12-28",
+    "midStream": {
+      "listed": [
+        {
+          "info": {
+            "id": "msg_2be6d7729001DOulfFJIa0JXv4",
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "role": "user",
+            "time": {
+              "created": 1798491174697
+            },
+            "summary": {
+              "diffs": []
+            },
+            "agent": "build",
+            "model": {
+              "providerID": "stub",
+              "modelID": "stub-model"
+            }
+          },
+          "parts": [
+            {
+              "id": "prt_2be6d7732001s97xoLCMb6m95G",
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "messageID": "msg_2be6d7729001DOulfFJIa0JXv4",
+              "type": "text",
+              "text": "chat-a essay please"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "role": "assistant",
+            "time": {
+              "created": 1798491174725
+            },
+            "parentID": "msg_2be6d7729001DOulfFJIa0JXv4",
+            "modelID": "stub-model",
+            "providerID": "stub",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/ws",
+              "root": "/ws"
+            },
+            "cost": 0,
+            "tokens": {
+              "input": 0,
+              "output": 0,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            }
+          },
+          "parts": [
+            {
+              "id": "prt_2be6d7b92001TDSEcG46l5Xxja",
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+              "type": "step-start",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892"
+            },
+            {
+              "id": "prt_2be6d7b95001c21YqZVma0hQ9J",
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+              "type": "text",
+              "text": "",
+              "time": {
+                "start": 1798491175829
+              }
+            }
+          ]
+        }
+      ],
+      "heard": [
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "partID": "prt_2be6d7b95001c21YqZVma0hQ9J",
+            "field": "text",
+            "delta": "Paragraph 6 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "partID": "prt_2be6d7b95001c21YqZVma0hQ9J",
+            "field": "text",
+            "delta": "Paragraph 7 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "partID": "prt_2be6d7b95001c21YqZVma0hQ9J",
+            "field": "text",
+            "delta": "Paragraph 8 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "partID": "prt_2be6d7b95001c21YqZVma0hQ9J",
+            "field": "text",
+            "delta": "Paragraph 9 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "partID": "prt_2be6d7b95001c21YqZVma0hQ9J",
+            "field": "text",
+            "delta": "Paragraph 10 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "partID": "prt_2be6d7b95001c21YqZVma0hQ9J",
+            "field": "text",
+            "delta": "Paragraph 11 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "partID": "prt_2be6d7b95001c21YqZVma0hQ9J",
+            "field": "text",
+            "delta": "Paragraph 12 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "partID": "prt_2be6d7b95001c21YqZVma0hQ9J",
+            "field": "text",
+            "delta": "Paragraph 13 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "partID": "prt_2be6d7b95001c21YqZVma0hQ9J",
+            "field": "text",
+            "delta": "Paragraph 14 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "partID": "prt_2be6d7b95001c21YqZVma0hQ9J",
+            "field": "text",
+            "delta": "The last line of the essay."
+          }
+        },
+        {
+          "type": "message.part.updated",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "part": {
+              "id": "prt_2be6d7b95001c21YqZVma0hQ9J",
+              "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "type": "text",
+              "text": "Paragraph 1 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 2 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 3 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 4 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 5 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 6 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 7 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 8 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 9 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 10 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 11 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 12 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 13 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 14 of essay 1 is long enough to wrap in a narrow side bar.\n\nThe last line of the essay.",
+              "time": {
+                "start": 1798491175829,
+                "end": 1798491181439
+              }
+            },
+            "time": 1798491181440
+          }
+        },
+        {
+          "type": "message.part.updated",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "part": {
+              "id": "prt_2be6d91d1001leBJ3aKxRmfXDw",
+              "reason": "stop",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892",
+              "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "type": "step-finish",
+              "tokens": {
+                "total": 1600,
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "write": 0,
+                  "read": 0
+                }
+              },
+              "cost": 0
+            },
+            "time": 1798491181521
+          }
+        },
+        {
+          "type": "message.updated",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "info": {
+              "id": "msg_2be6d7745001dcYetgmFNM9FNN",
+              "parentID": "msg_2be6d7729001DOulfFJIa0JXv4",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/ws",
+                "root": "/ws"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 1600,
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "write": 0,
+                  "read": 0
+                }
+              },
+              "modelID": "stub-model",
+              "providerID": "stub",
+              "time": {
+                "created": 1798491174725
+              },
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "finish": "stop"
+            }
+          }
+        },
+        {
+          "type": "message.updated",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "info": {
+              "id": "msg_2be6d7745001dcYetgmFNM9FNN",
+              "parentID": "msg_2be6d7729001DOulfFJIa0JXv4",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/ws",
+                "root": "/ws"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 1600,
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "write": 0,
+                  "read": 0
+                }
+              },
+              "modelID": "stub-model",
+              "providerID": "stub",
+              "time": {
+                "created": 1798491174725,
+                "completed": 1798491181579
+              },
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "finish": "stop"
+            }
+          }
+        },
+        {
+          "type": "session.status",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "status": {
+              "type": "busy"
+            }
+          }
+        },
+        {
+          "type": "session.status",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "status": {
+              "type": "idle"
+            }
+          }
+        },
+        {
+          "type": "session.idle",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r"
+          }
+        },
+        {
+          "type": "session.updated",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "info": {
+              "id": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "slug": "brave-otter",
+              "projectID": "53f2b9ccde420c22f32b960e6721fe16c5131eb8",
+              "directory": "/ws",
+              "path": "",
+              "title": "Chat a",
+              "agent": "build",
+              "model": {
+                "id": "stub-model",
+                "providerID": "stub",
+                "variant": "default"
+              },
+              "version": "1.18.30",
+              "summary": {
+                "additions": 0,
+                "deletions": 0,
+                "files": 0
+              },
+              "cost": 0,
+              "tokens": {
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              },
+              "time": {
+                "created": 1798491174173,
+                "updated": 1798491181583
+              }
+            }
+          }
+        },
+        {
+          "type": "session.diff",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "diff": []
+          }
+        },
+        {
+          "type": "message.updated",
+          "properties": {
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "info": {
+              "role": "user",
+              "time": {
+                "created": 1798491174697
+              },
+              "agent": "build",
+              "model": {
+                "providerID": "stub",
+                "modelID": "stub-model"
+              },
+              "summary": {
+                "diffs": []
+              },
+              "id": "msg_2be6d7729001DOulfFJIa0JXv4",
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r"
+            }
+          }
+        }
+      ],
+      "listedAtEnd": [
+        {
+          "info": {
+            "id": "msg_2be6d7729001DOulfFJIa0JXv4",
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "role": "user",
+            "time": {
+              "created": 1798491174697
+            },
+            "summary": {
+              "diffs": []
+            },
+            "agent": "build",
+            "model": {
+              "providerID": "stub",
+              "modelID": "stub-model"
+            }
+          },
+          "parts": [
+            {
+              "id": "prt_2be6d7732001s97xoLCMb6m95G",
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "messageID": "msg_2be6d7729001DOulfFJIa0JXv4",
+              "type": "text",
+              "text": "chat-a essay please"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be6d7745001dcYetgmFNM9FNN",
+            "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+            "role": "assistant",
+            "time": {
+              "created": 1798491174725,
+              "completed": 1798491181579
+            },
+            "parentID": "msg_2be6d7729001DOulfFJIa0JXv4",
+            "modelID": "stub-model",
+            "providerID": "stub",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/ws",
+              "root": "/ws"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 1600,
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "finish": "stop"
+          },
+          "parts": [
+            {
+              "id": "prt_2be6d7b92001TDSEcG46l5Xxja",
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+              "type": "step-start",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892"
+            },
+            {
+              "id": "prt_2be6d7b95001c21YqZVma0hQ9J",
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+              "type": "text",
+              "text": "Paragraph 1 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 2 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 3 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 4 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 5 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 6 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 7 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 8 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 9 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 10 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 11 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 12 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 13 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 14 of essay 1 is long enough to wrap in a narrow side bar.\n\nThe last line of the essay.",
+              "time": {
+                "start": 1798491175829,
+                "end": 1798491181439
+              }
+            },
+            {
+              "id": "prt_2be6d91d1001leBJ3aKxRmfXDw",
+              "sessionID": "ses_d41928ae2ffeHllhZgmARTIh1r",
+              "messageID": "msg_2be6d7745001dcYetgmFNM9FNN",
+              "type": "step-finish",
+              "reason": "stop",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892",
+              "cost": 0,
+              "tokens": {
+                "total": 1600,
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "slowTool": {
+      "listed": [
+        {
+          "info": {
+            "id": "msg_2be6da5e4001E56ZKUvweT2k11",
+            "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+            "role": "user",
+            "time": {
+              "created": 1798491186661
+            },
+            "summary": {
+              "diffs": []
+            },
+            "agent": "build",
+            "model": {
+              "providerID": "stub",
+              "modelID": "stub-model"
+            }
+          },
+          "parts": [
+            {
+              "id": "prt_2be6da5e8001ho53SkvW8ubR7U",
+              "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+              "messageID": "msg_2be6da5e4001E56ZKUvweT2k11",
+              "type": "text",
+              "text": "chat-t slowtool please"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be6da5f1001PhTJUwSd8clUHx",
+            "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+            "role": "assistant",
+            "time": {
+              "created": 1798491186673
+            },
+            "parentID": "msg_2be6da5e4001E56ZKUvweT2k11",
+            "modelID": "stub-model",
+            "providerID": "stub",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/ws",
+              "root": "/ws"
+            },
+            "cost": 0,
+            "tokens": {
+              "input": 0,
+              "output": 0,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            }
+          },
+          "parts": [
+            {
+              "id": "prt_2be6da64c001zp5JF2rOjwgibu",
+              "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+              "messageID": "msg_2be6da5f1001PhTJUwSd8clUHx",
+              "type": "step-start",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892"
+            },
+            {
+              "id": "prt_2be6da64e001GErPsphfICGYEC",
+              "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+              "messageID": "msg_2be6da5f1001PhTJUwSd8clUHx",
+              "type": "tool",
+              "callID": "call_slowtool_0",
+              "tool": "bash",
+              "state": {
+                "status": "running",
+                "input": {
+                  "command": "sleep 5; echo waited",
+                  "description": "Wait a little"
+                },
+                "metadata": {
+                  "output": ""
+                },
+                "time": {
+                  "start": 1798491186771
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "listedAtEnd": [
+        {
+          "info": {
+            "id": "msg_2be6da5e4001E56ZKUvweT2k11",
+            "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+            "role": "user",
+            "time": {
+              "created": 1798491186661
+            },
+            "summary": {
+              "diffs": []
+            },
+            "agent": "build",
+            "model": {
+              "providerID": "stub",
+              "modelID": "stub-model"
+            }
+          },
+          "parts": [
+            {
+              "id": "prt_2be6da5e8001ho53SkvW8ubR7U",
+              "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+              "messageID": "msg_2be6da5e4001E56ZKUvweT2k11",
+              "type": "text",
+              "text": "chat-t slowtool please"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be6da5f1001PhTJUwSd8clUHx",
+            "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+            "role": "assistant",
+            "time": {
+              "created": 1798491186673,
+              "completed": 1798491191935
+            },
+            "parentID": "msg_2be6da5e4001E56ZKUvweT2k11",
+            "modelID": "stub-model",
+            "providerID": "stub",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/ws",
+              "root": "/ws"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 1600,
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "finish": "tool-calls"
+          },
+          "parts": [
+            {
+              "id": "prt_2be6da64c001zp5JF2rOjwgibu",
+              "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+              "messageID": "msg_2be6da5f1001PhTJUwSd8clUHx",
+              "type": "step-start",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892"
+            },
+            {
+              "id": "prt_2be6da64e001GErPsphfICGYEC",
+              "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+              "messageID": "msg_2be6da5f1001PhTJUwSd8clUHx",
+              "type": "tool",
+              "callID": "call_slowtool_0",
+              "tool": "bash",
+              "state": {
+                "status": "completed",
+                "input": {
+                  "command": "sleep 5; echo waited",
+                  "description": "Wait a little"
+                },
+                "output": "waited\n",
+                "title": "sleep 5; echo waited",
+                "metadata": {
+                  "output": "waited\n",
+                  "exit": 0,
+                  "truncated": false
+                },
+                "time": {
+                  "start": 1798491186771,
+                  "end": 1798491191825
+                }
+              }
+            },
+            {
+              "id": "prt_2be6dba4b001417Je8EozGXull",
+              "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+              "messageID": "msg_2be6da5f1001PhTJUwSd8clUHx",
+              "type": "step-finish",
+              "reason": "tool-calls",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892",
+              "cost": 0,
+              "tokens": {
+                "total": 1600,
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be6dba81001Yrs6eTrgE4ane3",
+            "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+            "role": "assistant",
+            "time": {
+              "created": 1798491191937,
+              "completed": 1798491192113
+            },
+            "parentID": "msg_2be6da5e4001E56ZKUvweT2k11",
+            "modelID": "stub-model",
+            "providerID": "stub",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/ws",
+              "root": "/ws"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 1600,
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "finish": "stop"
+          },
+          "parts": [
+            {
+              "id": "prt_2be6dbac8001kR4cyjjFI8CVEh",
+              "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+              "messageID": "msg_2be6dba81001Yrs6eTrgE4ane3",
+              "type": "step-start",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892"
+            },
+            {
+              "id": "prt_2be6dbac9001oXDnD9CTXW9tXQ",
+              "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+              "messageID": "msg_2be6dba81001Yrs6eTrgE4ane3",
+              "type": "text",
+              "text": "A one-line answer for slowtool.",
+              "time": {
+                "start": 1798491192009,
+                "end": 1798491192011
+              }
+            },
+            {
+              "id": "prt_2be6dbb05001Zkt3Mwk2EJlmo5",
+              "sessionID": "ses_d41925c1affeJYIoO8bXI11o22",
+              "messageID": "msg_2be6dba81001Yrs6eTrgE4ane3",
+              "type": "step-finish",
+              "reason": "stop",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892",
+              "cost": 0,
+              "tokens": {
+                "total": 1600,
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "undone": {
+      "listed": [
+        {
+          "info": {
+            "id": "msg_2be6d97ac001s90WUtu0j1imU6",
+            "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+            "role": "user",
+            "time": {
+              "created": 1798491183020
+            },
+            "summary": {
+              "diffs": []
+            },
+            "agent": "build",
+            "model": {
+              "providerID": "stub",
+              "modelID": "stub-model"
+            }
+          },
+          "parts": [
+            {
+              "id": "prt_2be6d97af00112KfD4k1lvaGhK",
+              "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+              "messageID": "msg_2be6d97ac001s90WUtu0j1imU6",
+              "type": "text",
+              "text": "chat-e hello there"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be6d97bb001LIiecxgqcgEWCf",
+            "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+            "role": "assistant",
+            "time": {
+              "created": 1798491183035,
+              "completed": 1798491183226
+            },
+            "parentID": "msg_2be6d97ac001s90WUtu0j1imU6",
+            "modelID": "stub-model",
+            "providerID": "stub",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/ws",
+              "root": "/ws"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 1600,
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "finish": "stop"
+          },
+          "parts": [
+            {
+              "id": "prt_2be6d9815001IHL8O4K798FBHW",
+              "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+              "messageID": "msg_2be6d97bb001LIiecxgqcgEWCf",
+              "type": "step-start",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892"
+            },
+            {
+              "id": "prt_2be6d9817001OW7VX9THVXNd7b",
+              "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+              "messageID": "msg_2be6d97bb001LIiecxgqcgEWCf",
+              "type": "text",
+              "text": "A one-line answer for hello.",
+              "time": {
+                "start": 1798491183127,
+                "end": 1798491183129
+              }
+            },
+            {
+              "id": "prt_2be6d984c001MrL5vAYAi37Qjy",
+              "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+              "messageID": "msg_2be6d97bb001LIiecxgqcgEWCf",
+              "type": "step-finish",
+              "reason": "stop",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892",
+              "cost": 0,
+              "tokens": {
+                "total": 1600,
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be6d9baa001sROwYst2jS6N9k",
+            "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+            "role": "user",
+            "time": {
+              "created": 1798491184042
+            },
+            "summary": {
+              "diffs": []
+            },
+            "agent": "build",
+            "model": {
+              "providerID": "stub",
+              "modelID": "stub-model"
+            }
+          },
+          "parts": [
+            {
+              "id": "prt_2be6d9bab0016aBDzEZBEkzctH",
+              "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+              "messageID": "msg_2be6d9baa001sROwYst2jS6N9k",
+              "type": "text",
+              "text": "second thing please"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be6d9bb4001kfxJieQWMY3Ctc",
+            "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+            "role": "assistant",
+            "time": {
+              "created": 1798491184052,
+              "completed": 1798491184249
+            },
+            "parentID": "msg_2be6d9baa001sROwYst2jS6N9k",
+            "modelID": "stub-model",
+            "providerID": "stub",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/ws",
+              "root": "/ws"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 1600,
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "finish": "stop"
+          },
+          "parts": [
+            {
+              "id": "prt_2be6d9c0a001N5ZbOTpCylsIs1",
+              "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+              "messageID": "msg_2be6d9bb4001kfxJieQWMY3Ctc",
+              "type": "step-start",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892"
+            },
+            {
+              "id": "prt_2be6d9c0c001t2QaS6uGxOkxtU",
+              "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+              "messageID": "msg_2be6d9bb4001kfxJieQWMY3Ctc",
+              "type": "text",
+              "text": "A one-line answer for second.",
+              "time": {
+                "start": 1798491184140,
+                "end": 1798491184141
+              }
+            },
+            {
+              "id": "prt_2be6d9c3f0015YZBMtL8mFAfOS",
+              "sessionID": "ses_d41926a54ffezYn4AqhzFvm61n",
+              "messageID": "msg_2be6d9bb4001kfxJieQWMY3Ctc",
+              "type": "step-finish",
+              "reason": "stop",
+              "snapshot": "141a746edc87c661d740adb50e7e331959e60892",
+              "cost": 0,
+              "tokens": {
+                "total": 1600,
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "revertedFrom": "msg_2be6d9baa001sROwYst2jS6N9k"
+    }
+  },
+  "v2": {
+    "server": "2.6.7",
+    "recorded": "2026-12-28",
+    "midStream": {
+      "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+      "log": [
+        {
+          "id": "msg_2be7406e4001G681slFMSJYLj0",
+          "time": {
+            "created": 1798491604712,
+            "firstToken": 1798491604838
+          },
+          "type": "assistant",
+          "agent": "build",
+          "model": {
+            "id": "stub-1",
+            "providerID": "stub",
+            "variant": "default"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Paragraph 1 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 2 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 3 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 4 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 5 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+            }
+          ],
+          "snapshot": {
+            "start": "8fc7a255f521ed6d2ba1feb448288277e59b57b9"
+          }
+        },
+        {
+          "id": "msg_2be7406ca001kGZ2q9O8WKS6Xk",
+          "time": {
+            "created": 1798491604696
+          },
+          "text": "chat-a essay please",
+          "type": "user"
+        },
+        {
+          "id": "msg_2be7406b0001d5WYDCUoiGpvRn",
+          "time": {
+            "created": 1798491604656
+          },
+          "type": "model-switched",
+          "model": {
+            "id": "stub-1",
+            "providerID": "stub"
+          }
+        }
+      ],
+      "heard": [
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+            "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+            "partID": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+            "field": "text",
+            "delta": "Paragraph 6 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+            "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+            "partID": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+            "field": "text",
+            "delta": "Paragraph 7 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+            "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+            "partID": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+            "field": "text",
+            "delta": "Paragraph 8 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+            "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+            "partID": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+            "field": "text",
+            "delta": "Paragraph 9 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+            "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+            "partID": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+            "field": "text",
+            "delta": "Paragraph 10 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+            "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+            "partID": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+            "field": "text",
+            "delta": "Paragraph 11 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+            "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+            "partID": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+            "field": "text",
+            "delta": "Paragraph 12 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+            "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+            "partID": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+            "field": "text",
+            "delta": "Paragraph 13 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+            "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+            "partID": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+            "field": "text",
+            "delta": "Paragraph 14 of essay 1 is long enough to wrap in a narrow side bar.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+            "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+            "partID": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+            "field": "text",
+            "delta": "The last line of the essay."
+          }
+        },
+        {
+          "type": "message.part.updated",
+          "properties": {
+            "part": {
+              "id": "msg_2be7406e4001G681slFMSJYLj0:text:0",
+              "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+              "messageID": "msg_2be7406e4001G681slFMSJYLj0",
+              "type": "text",
+              "text": "Paragraph 1 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 2 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 3 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 4 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 5 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 6 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 7 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 8 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 9 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 10 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 11 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 12 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 13 of essay 1 is long enough to wrap in a narrow side bar.\n\nParagraph 14 of essay 1 is long enough to wrap in a narrow side bar.\n\nThe last line of the essay."
+            }
+          }
+        },
+        {
+          "type": "message.updated",
+          "properties": {
+            "info": {
+              "id": "msg_2be7406e4001G681slFMSJYLj0",
+              "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil",
+              "role": "assistant",
+              "finish": "stop",
+              "cost": 0,
+              "tokens": {
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              },
+              "time": {
+                "created": 1798491610370,
+                "completed": 1798491610370
+              }
+            }
+          }
+        },
+        {
+          "type": "session.idle",
+          "properties": {
+            "sessionID": "ses_d418bfc50ffeKCVT11VqZ0YXil"
+          }
+        }
+      ]
+    },
+    "mixed": {
+      "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+      "log": [
+        {
+          "id": "msg_2be74498a001yHn3JpM6mpAicA",
+          "time": {
+            "created": 1798491621772,
+            "firstToken": 1798491621784
+          },
+          "type": "assistant",
+          "agent": "build",
+          "model": {
+            "id": "stub-1",
+            "providerID": "stub",
+            "variant": "default"
+          },
+          "content": [
+            {
+              "type": "reasoning",
+              "text": "",
+              "native": {
+                "reasoningField": "reasoning_content"
+              },
+              "time": {
+                "created": 1798491621784
+              }
+            },
+            {
+              "type": "text",
+              "text": "Paragraph 1 of the mixed answer is long enough to wrap.\n\nParagraph 2 of the mixed answer is long enough to wrap.\n\nParagraph 3 of the mixed answer is long enough to wrap.\n\nParagraph 4 of the mixed answer is long enough to wrap.\n\nParagraph 5 of the mixed answer is long enough to wrap.\n\n"
+            }
+          ],
+          "snapshot": {
+            "start": "8fc7a255f521ed6d2ba1feb448288277e59b57b9"
+          }
+        },
+        {
+          "id": "msg_2be74495d001vpCAcaz5MWYQIG",
+          "time": {
+            "created": 1798491621727,
+            "firstToken": 1798491621746,
+            "streamed": 1798491621752,
+            "completed": 1798491621765
+          },
+          "type": "assistant",
+          "agent": "build",
+          "model": {
+            "id": "stub-1",
+            "providerID": "stub",
+            "variant": "default"
+          },
+          "content": [
+            {
+              "type": "reasoning",
+              "text": "Thinking it over. One more thought. ",
+              "native": {
+                "reasoningField": "reasoning_content"
+              },
+              "time": {
+                "created": 1798491621747,
+                "completed": 1798491621749
+              }
+            },
+            {
+              "type": "text",
+              "text": "Let me read the file first. "
+            },
+            {
+              "type": "tool",
+              "id": "call_mixed_0",
+              "name": "read",
+              "executed": false,
+              "state": {
+                "status": "error",
+                "input": {
+                  "filePath": "/ws/README.md"
+                },
+                "error": {
+                  "type": "tool.execution",
+                  "message": "Invalid arguments for tool \"read\":\n- path: Missing key\n\nArguments provided:\n{\n  \"filePath\": \"/ws/README.md\"\n}\n\nUpdate the arguments and call the tool again."
+                }
+              },
+              "time": {
+                "created": 1798491621749,
+                "ran": 1798491621751,
+                "completed": 1798491621753
+              }
+            }
+          ],
+          "snapshot": {
+            "start": "8fc7a255f521ed6d2ba1feb448288277e59b57b9",
+            "end": "8fc7a255f521ed6d2ba1feb448288277e59b57b9",
+            "files": []
+          },
+          "finish": "tool-calls",
+          "rawFinish": "tool_calls",
+          "cost": 0,
+          "tokens": {
+            "input": 1200,
+            "output": 400,
+            "reasoning": 0,
+            "cache": {
+              "read": 0,
+              "write": 0
+            }
+          }
+        },
+        {
+          "id": "msg_2be744949001QDYJCwuEeqWvnv",
+          "time": {
+            "created": 1798491621716
+          },
+          "text": "chat-m mixed please",
+          "type": "user"
+        },
+        {
+          "id": "msg_2be744944001MEHf9WUFNcPct3",
+          "time": {
+            "created": 1798491621700
+          },
+          "type": "model-switched",
+          "model": {
+            "id": "stub-1",
+            "providerID": "stub"
+          }
+        }
+      ],
+      "heard": [
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 6 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 7 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 8 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 9 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 10 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 11 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 12 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 13 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 14 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 15 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "Paragraph 16 of the mixed answer is long enough to wrap.\n\n"
+          }
+        },
+        {
+          "type": "message.part.delta",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+            "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+            "partID": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+            "field": "text",
+            "delta": "The last line of the mixed answer."
+          }
+        },
+        {
+          "type": "message.part.updated",
+          "properties": {
+            "part": {
+              "id": "msg_2be74498a001yHn3JpM6mpAicA:reasoning:0",
+              "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+              "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+              "type": "reasoning",
+              "text": "Thinking it over. One more thought. "
+            }
+          }
+        },
+        {
+          "type": "message.part.updated",
+          "properties": {
+            "part": {
+              "id": "msg_2be74498a001yHn3JpM6mpAicA:text:0",
+              "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+              "messageID": "msg_2be74498a001yHn3JpM6mpAicA",
+              "type": "text",
+              "text": "Paragraph 1 of the mixed answer is long enough to wrap.\n\nParagraph 2 of the mixed answer is long enough to wrap.\n\nParagraph 3 of the mixed answer is long enough to wrap.\n\nParagraph 4 of the mixed answer is long enough to wrap.\n\nParagraph 5 of the mixed answer is long enough to wrap.\n\nParagraph 6 of the mixed answer is long enough to wrap.\n\nParagraph 7 of the mixed answer is long enough to wrap.\n\nParagraph 8 of the mixed answer is long enough to wrap.\n\nParagraph 9 of the mixed answer is long enough to wrap.\n\nParagraph 10 of the mixed answer is long enough to wrap.\n\nParagraph 11 of the mixed answer is long enough to wrap.\n\nParagraph 12 of the mixed answer is long enough to wrap.\n\nParagraph 13 of the mixed answer is long enough to wrap.\n\nParagraph 14 of the mixed answer is long enough to wrap.\n\nParagraph 15 of the mixed answer is long enough to wrap.\n\nParagraph 16 of the mixed answer is long enough to wrap.\n\nThe last line of the mixed answer."
+            }
+          }
+        },
+        {
+          "type": "message.updated",
+          "properties": {
+            "info": {
+              "id": "msg_2be74498a001yHn3JpM6mpAicA",
+              "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj",
+              "role": "assistant",
+              "finish": "stop",
+              "cost": 0,
+              "tokens": {
+                "input": 1200,
+                "output": 400,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              },
+              "time": {
+                "created": 1798491628209,
+                "completed": 1798491628209
+              }
+            }
+          }
+        },
+        {
+          "type": "session.idle",
+          "properties": {
+            "sessionID": "ses_d418bb8c3ffetnMCb505SlogKj"
+          }
+        }
+      ]
+    },
+    "slowTool": {
+      "sessionID": "ses_d418bd338ffeJNwKijWaSCCovt",
+      "log": [
+        {
+          "id": "msg_2be742edc001AYVeW0lGomW5mL",
+          "time": {
+            "created": 1798491614942,
+            "firstToken": 1798491614964,
+            "streamed": 1798491614969
+          },
+          "type": "assistant",
+          "agent": "build",
+          "model": {
+            "id": "stub-1",
+            "providerID": "stub",
+            "variant": "default"
+          },
+          "content": [
+            {
+              "type": "tool",
+              "id": "call_slowtool_0",
+              "name": "shell",
+              "executed": false,
+              "state": {
+                "status": "running",
+                "input": {
+                  "command": "sleep 5; echo waited",
+                  "description": "Wait a little"
+                },
+                "metadata": {
+                  "shellID": "sh_2be742f12001sdh5TZrlPcDxT0"
+                }
+              },
+              "time": {
+                "created": 1798491614966,
+                "ran": 1798491614968
+              }
+            }
+          ],
+          "snapshot": {
+            "start": "8fc7a255f521ed6d2ba1feb448288277e59b57b9"
+          }
+        },
+        {
+          "id": "msg_2be742ec9001xUYCGC5qhbIUE3",
+          "time": {
+            "created": 1798491614934
+          },
+          "text": "chat-t slowtool please",
+          "type": "user"
+        },
+        {
+          "id": "msg_2be742ec4001S42XhZ4oGp8PSw",
+          "time": {
+            "created": 1798491614916
+          },
+          "type": "model-switched",
+          "model": {
+            "id": "stub-1",
+            "providerID": "stub"
+          }
+        }
+      ],
+      "events": [
+        {
+          "id": "evt_2be74438d001AROwSNJRBHf1dc",
+          "created": 1798491620237,
+          "type": "session.tool.success",
+          "location": {
+            "directory": "/ws"
+          },
+          "data": {
+            "sessionID": "ses_d418bd338ffeJNwKijWaSCCovt",
+            "assistantMessageID": "msg_2be742edc001AYVeW0lGomW5mL",
+            "id": "call_slowtool_0",
+            "content": [
+              {
+                "type": "text",
+                "text": "waited\n"
+              }
+            ],
+            "metadata": {
+              "status": "completed",
+              "truncated": false,
+              "exit": 0
+            },
+            "executed": false
+          },
+          "durable": {
+            "aggregateID": "ses_d418bd338ffeJNwKijWaSCCovt",
+            "seq": 14,
+            "version": 2
+          }
+        }
+      ]
+    },
+    "undone": {
+      "listed": [
+        {
+          "info": {
+            "id": "msg_2be742245001ILpuPgOK75jEON",
+            "sessionID": "ses_d418bdfbaffeyX2pyUCgJw2Imx",
+            "role": "user",
+            "time": {
+              "created": 1798491611725
+            },
+            "agent": "",
+            "model": {
+              "providerID": "",
+              "modelID": ""
+            }
+          },
+          "parts": [
+            {
+              "id": "msg_2be742245001ILpuPgOK75jEON:text",
+              "sessionID": "ses_d418bdfbaffeyX2pyUCgJw2Imx",
+              "messageID": "msg_2be742245001ILpuPgOK75jEON",
+              "type": "text",
+              "text": "chat-e hello there"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be7422520017zgxAdaDGn6gU7",
+            "sessionID": "ses_d418bdfbaffeyX2pyUCgJw2Imx",
+            "role": "assistant",
+            "time": {
+              "created": 1798491611732,
+              "completed": 1798491611759
+            },
+            "parentID": "",
+            "modelID": "stub-1",
+            "providerID": "stub",
+            "mode": "build",
+            "path": {
+              "cwd": "/ws",
+              "root": "/ws"
+            },
+            "cost": 0,
+            "tokens": {
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "finish": "stop"
+          },
+          "parts": [
+            {
+              "id": "msg_2be7422520017zgxAdaDGn6gU7:text:0",
+              "sessionID": "ses_d418bdfbaffeyX2pyUCgJw2Imx",
+              "messageID": "msg_2be7422520017zgxAdaDGn6gU7",
+              "type": "text",
+              "text": "A one-line answer for hello."
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be7425d6001Z4hv5GQRBJ5w62",
+            "sessionID": "ses_d418bdfbaffeyX2pyUCgJw2Imx",
+            "role": "user",
+            "time": {
+              "created": 1798491612641
+            },
+            "agent": "",
+            "model": {
+              "providerID": "",
+              "modelID": ""
+            }
+          },
+          "parts": [
+            {
+              "id": "msg_2be7425d6001Z4hv5GQRBJ5w62:text",
+              "sessionID": "ses_d418bdfbaffeyX2pyUCgJw2Imx",
+              "messageID": "msg_2be7425d6001Z4hv5GQRBJ5w62",
+              "type": "text",
+              "text": "second thing please"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2be7425e6001zkZFY8wuEy65oJ",
+            "sessionID": "ses_d418bdfbaffeyX2pyUCgJw2Imx",
+            "role": "assistant",
+            "time": {
+              "created": 1798491612649,
+              "completed": 1798491612686
+            },
+            "parentID": "",
+            "modelID": "stub-1",
+            "providerID": "stub",
+            "mode": "build",
+            "path": {
+              "cwd": "/ws",
+              "root": "/ws"
+            },
+            "cost": 0,
+            "tokens": {
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            },
+            "finish": "stop"
+          },
+          "parts": [
+            {
+              "id": "msg_2be7425e6001zkZFY8wuEy65oJ:text:0",
+              "sessionID": "ses_d418bdfbaffeyX2pyUCgJw2Imx",
+              "messageID": "msg_2be7425e6001zkZFY8wuEy65oJ",
+              "type": "text",
+              "text": "A one-line answer for second."
+            }
+          ]
+        }
+      ],
+      "revertedFrom": "msg_2be7425d6001Z4hv5GQRBJ5w62"
+    }
+  }
+}

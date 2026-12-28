@@ -279,6 +279,14 @@ export function createEventTranslator() {
     sessionForPermission: (requestID: string) => permissions.get(requestID),
     /** The form behind a pending question, if this translator saw it. */
     form: (formID: string) => forms.get(formID),
+    /**
+     * A tool call the log lists as still going, for a call that began while
+     * no stream was open: its end names neither the tool nor its input, and
+     * a call this translator never saw start is dropped (#884).
+     */
+    sawTool: (id: string, tool: { name: string; messageID: string; input: Record<string, unknown>; start: number }) => {
+      if (!tools.has(id)) tools.set(id, tool)
+    },
     /** Sessions this connection has seen start an execution that has not ended. */
     executing: () => [...executing],
     /** Drop tracked executions when the stream closes so status() never reports stale busy sessions. */
