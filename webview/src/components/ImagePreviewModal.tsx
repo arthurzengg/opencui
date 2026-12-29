@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { createPortal } from "react-dom"
 
 type Props = {
   src: { dataUrl: string; filename: string } | null
@@ -11,6 +12,11 @@ type Props = {
  * image itself is `stopPropagation`'d so clicking the picture doesn't
  * dismiss. Used by both the prompt-box thumbnail strip and the
  * sent-bubble attachment tile.
+ *
+ * Drawn on the body, not where it is rendered from: a sent message sits
+ * inside the transcript, whose paint containment makes it the box a fixed
+ * overlay is placed against (the preview opened far out of view, #870), and
+ * inside the pinned bubble's stacking context, which lies under the dock.
  */
 export function ImagePreviewModal({ src, onClose }: Props) {
   useEffect(() => {
@@ -27,7 +33,7 @@ export function ImagePreviewModal({ src, onClose }: Props) {
   }, [src, onClose])
 
   if (!src) return null
-  return (
+  return createPortal(
     <div
       className="image-preview-overlay"
       role="dialog"
@@ -53,6 +59,7 @@ export function ImagePreviewModal({ src, onClose }: Props) {
         alt={src.filename}
         onClick={(e) => e.stopPropagation()}
       />
-    </div>
+    </div>,
+    document.body,
   )
 }
