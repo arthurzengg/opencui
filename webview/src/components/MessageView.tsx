@@ -308,6 +308,8 @@ function UserMessageView({
     if (editPhase !== "editing") return
     const onPointerDown = (event: PointerEvent) => {
       if (editAreaRef.current?.contains(event.target as Node)) return
+      // The preview of one of the edit's own images is drawn on the body.
+      if (event.target instanceof Element && event.target.closest(".image-preview-overlay")) return
       exitEditing()
     }
     document.addEventListener("pointerdown", onPointerDown)

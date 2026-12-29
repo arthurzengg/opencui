@@ -691,6 +691,33 @@ describe("MessageView edit preserves mentions + attachments", () => {
     } as Message
   }
 
+  // The transcript is paint-contained (#870), which makes it the box a fixed
+  // overlay rendered inside it is placed against: the preview opened far
+  // above the view. It is drawn on the body instead.
+  it("opens a sent image's preview on the body, outside the transcript", async () => {
+    const user = userEvent.setup()
+    const message = userWithAttachment("look at this", { mime: "image/png", filename: "screen.png", dataUrl: "data:image/png;base64,A", bytes: 1 })
+    const { container } = render(<MessageView message={message} processOpen={false} processOnly={false} />)
+    await user.click(container.querySelector(".image-thumb-open") as HTMLElement)
+    const preview = screen.getByRole("dialog", { name: "Preview of screen.png" })
+    expect(preview.parentElement).toBe(document.body)
+    expect(container.contains(preview)).toBe(false)
+  })
+
+  it("keeps an edit open when the preview of one of its images is pressed, and ends it on a press elsewhere", async () => {
+    const user = userEvent.setup()
+    const message = userWithAttachment("look at this", { mime: "image/png", filename: "screen.png", dataUrl: "data:image/png;base64,A", bytes: 1 })
+    const { container } = render(<MessageView message={message} processOpen={false} processOnly={false} onEditMessage={vi.fn()} />)
+    await user.click(container.querySelector(".msg.role-user") as HTMLElement)
+    expect(container.querySelector("textarea")).not.toBeNull()
+    await user.click(container.querySelector(".promptbox .image-thumb-open") as HTMLElement)
+    const preview = screen.getByRole("dialog")
+    fireEvent.pointerDown(preview)
+    expect(container.querySelector("textarea")).not.toBeNull()
+    fireEvent.pointerDown(document.body)
+    expect(container.querySelector("textarea")).toBeNull()
+  })
+
   it("forwards preserved mentions whose token still appears in the edited text", async () => {
     const user = userEvent.setup()
     const onEditMessage = vi.fn()

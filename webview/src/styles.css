@@ -1056,6 +1056,10 @@ button:focus-visible {
   /* No transition: .messages:hover changes an inherited property, and
      animating it would recalc style for every turn and code block per frame. */
   transition: none;
+  /* Paint containment makes the transcript its own paint boundary. Without
+     it a composer edit invalidates the document's paint layer and repaints/
+     prepaints the whole transcript, even though nothing in it changed. */
+  contain: paint;
 }
 .messages:hover {
   scrollbar-color: var(--vscode-scrollbarSlider-background, var(--color-scrollbar-thumb)) transparent;
@@ -3267,6 +3271,11 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
   pointer-events: none;
   user-select: none;
   box-sizing: border-box;
+  /* The backdrop mirrors the textarea's text, so its text changes are layout
+     work too. Its inset gives it a definite size; layout, size and paint
+     containment keep that work inside the backdrop instead of dirtying the
+     composer's ancestors and the transcript. */
+  contain: layout size paint;
 }
 /* A mention in the composer is the pill a sent message shows, one rule for
    both (see `.msg.role-user .user-text .mention-chip`). */
@@ -3295,6 +3304,12 @@ body.vscode-high-contrast-light .msg.role-user .user-text .mention-chip.is-link:
      in-place edit (or a sent long message) all collapse to the same
      visual ceiling. */
   max-height: var(--message-max-height);
+  /* The script owns the height (it has to stay explicit for size containment
+     to isolate the box). Size/layout containment stops native typing from
+     propagating a content-size dependency to the document root, so each
+     keystroke becomes a partial layout of the textarea instead of a full
+     layout walk over the transcript. */
+  contain: layout size;
   overflow-y: auto;
   /* Stop wheel events from chaining to `.messages` once the textarea
      hits its own scroll boundary — without this, scrolling past the

@@ -8,13 +8,22 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
  * and its scrollbar takes width, so the backdrop gives up the same width and
  * follows the scroll position. A backdrop sized by its own rule drew a
  * mention's highlight 55px away from its text in a ten-line prompt (#842).
+ *
+ * The textarea is size-contained (styles.css) so its content cannot dirty
+ * layout outside the box; that also means its height is explicit, set here.
+ * It goes back to auto first, every time: a box taller than its text reports
+ * its own height as scrollHeight, and text can lose lines without losing a
+ * character (a paste over several short lines, an earlier prompt recalled
+ * with Up), so only measuring from auto says how tall the text is now.
  */
 export function fitPromptLayers(textarea: HTMLTextAreaElement, backdrop: HTMLElement | null) {
   textarea.style.height = "auto"
   textarea.style.height = textarea.scrollHeight + "px"
   if (!backdrop) return
-  backdrop.style.right = textarea.offsetWidth - textarea.clientWidth + "px"
-  backdrop.scrollTop = textarea.scrollTop
+  const scrollbar = textarea.offsetWidth - textarea.clientWidth
+  const right = scrollbar > 0 ? `${scrollbar}px` : ""
+  if (backdrop.style.right !== right) backdrop.style.right = right
+  if (backdrop.scrollTop !== textarea.scrollTop) backdrop.scrollTop = textarea.scrollTop
 }
 
 /**
