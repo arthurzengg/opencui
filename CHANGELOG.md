@@ -6,6 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.5] - 2026-12-29
+
+### Added
+
+- A finished reply has a copy button at its foot. It copies the answer as the model wrote it, in Markdown, without the thinking and the tool calls above it. An earlier answer can be copied while a later turn runs, and a stopped reply has the button too (#873, #879).
+- Auto keep. With `opencui.review.autoKeep` on, the changes opencode makes are kept without a review: no Review changes card, and nothing drawn in the editor. The setting is in VS Code's Settings and in the Command Palette as "Turn On Auto Keep" and "Turn Off Auto Keep". Turned on, what waits for a review is kept at once, with no file written; turned off, the review starts with the next prompt (#872, #880).
+- Notification sounds, off by default. With `opencui.sounds.enabled` on, the panel plays a short sound when opencode asks for a permission, asks a question, finishes a turn or fails one. Each of the four has a switch of its own under `opencui.sounds.events`, `opencui.sounds.when` limits them to when the window is not in front or the panel is hidden, `opencui.sounds.volume` sets how loud they are, and "Test Notification Sounds" in the Command Palette plays all four. A panel can make no sound before its first click or key press in a window (#874, #881).
+
+### Fixed
+
+- Coming back to a conversation that was left while its turn ran catches it up. Switching conversations stops the panel listening to the one being left, so on return a reply that had gone on looked frozen and one that had ended stayed cut short. The panel now listens again and takes what it missed from the server: a reply still being written goes on in place (the part being written shows when it is complete), Stop works, and a reply that ended while you were away is there whole, with what it cost. On opencode 1.x and 2.x. Contributed by cavos-ramdhan (#884, #886).
+- Typing in the composer of a very long conversation no longer lays out and paints the whole transcript. Fifteen characters typed in a conversation of 6,640 messages took about 215 ms of main-thread time and take about 100 ms. Contributed by masterjg (#870, #871).
+- The image preview opened from a sent message is drawn over the composer, no longer under it (#870, #871).
+- A panel hidden behind another view keeps up with the server. Nothing the server sent was applied until the panel was shown again, so a turn's end did not register and a queued prompt was not sent. Both now happen within a quarter of a second of the turn's end (#882, #883).
+
 ## [2.1.4] - 2026-12-24
 
 ### Changed
