@@ -182,4 +182,15 @@ describe("opencode 2.0 event translator (#684)", () => {
     for await (const e of translateEvents(createEventTranslator(), source())) out.push(e.type)
     expect(out).toEqual(["message.updated", "message.part.updated", "message.updated"])
   })
+
+  it("clears executing sessions when the event stream closes", async () => {
+    const translator = createEventTranslator()
+    async function* source() {
+      yield ev("session.execution.started", { sessionID: S, executionID: "ex_1" })
+    }
+    for await (const _ of translateEvents(translator, source())) {
+      expect(translator.executing()).toEqual([S])
+    }
+    expect(translator.executing()).toEqual([])
+  })
 })

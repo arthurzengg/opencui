@@ -23,6 +23,7 @@ export type ServerMessageItem = {
 }
 
 type ServerPart = {
+  id?: string
   type?: string
   text?: string
   synthetic?: boolean

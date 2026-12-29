@@ -144,13 +144,19 @@ function mapAssistant(sessionID: string, directory: string, entry: SessionMessag
     finish: entry.finish,
     error: entry.error ? { name: "UnknownError", data: { message: entry.error.message } } : undefined,
   }
+  // A text or reasoning part goes by the id it has on the event stream
+  // (`<message>:<kind>:<ordinal>`, counted per kind, recorded from 2.6.7), so
+  // a stream joined mid-reply goes on from the text listed here (#884).
+  const counted = { text: 0, reasoning: 0 }
   const parts: Part[] = entry.content.map((content, index) => {
-    const id = `${entry.id}:${index}`
-    if (content.type === "text") return { id, sessionID, messageID: entry.id, type: "text", text: content.text }
+    if (content.type === "text") {
+      return { id: `${entry.id}:text:${counted.text++}`, sessionID, messageID: entry.id, type: "text", text: content.text }
+    }
     if (content.type === "reasoning") {
+      const id = `${entry.id}:reasoning:${counted.reasoning++}`
       return { id, sessionID, messageID: entry.id, type: "reasoning", text: content.text, time: { start: content.time?.created ?? entry.time.created, end: content.time?.completed } }
     }
-    return { id, sessionID, messageID: entry.id, type: "tool", callID: content.id, tool: content.name, state: mapToolState(content) }
+    return { id: `${entry.id}:${index}`, sessionID, messageID: entry.id, type: "tool", callID: content.id, tool: content.name, state: mapToolState(content) }
   })
   return { info, parts }
 }

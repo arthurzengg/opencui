@@ -9,6 +9,7 @@ import {
   type Toast,
   type ToolUpdate,
   createSessionStreamState,
+  resumeStreamState,
   type SessionStreamState,
 } from "./stream"
 import { getEditorContext, formatContextHeader } from "../context"
@@ -36,7 +37,8 @@ import { withBuiltinCommands } from "./builtin-commands"
 import { BuiltinRunners } from "./builtin-runners"
 import { readContextUsage } from "./context-usage"
 import { adoptStorageIDs, migrateConversationsToWorkspace } from "./conversation-store"
-import { MAX_EXTERNAL_SESSIONS, externalSessionSummaries, importedMessages, type SessionInfo } from "./import-session"
+import { MAX_EXTERNAL_SESSIONS, externalSessionSummaries, importedMessages, type ServerMessageItem, type SessionInfo } from "./import-session"
+import { catchUp, endsMidTurn, serverIDOf } from "./catch-up"
 import { PermissionRuleStore } from "./permission-rules"
 import { ConversationManager } from "./conversation-manager"
 import { ContinuationState, isContinuationToast } from "./continuation-state"
@@ -825,7 +827,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.sendConversationState()
       this.post({ type: "contextUsage", usage: undefined })
       void this.refreshContextUsage(backend)
-      this.reconcileOnConversationEntry()
+      void this.reconcileOnConversationEntry(false)
     } catch (e) {
       log("import session threw", e)
       void vscode.window.showErrorMessage("Failed to load the opencode session.")
@@ -872,6 +874,9 @@ export class ChatView implements vscode.WebviewViewProvider {
     if (id === this.manager.getActiveID()) return
     this.resetSessionState()
     this.manager.setActiveID(id)
+    // Read off the saved record: the copy loaded for the view below reads
+    // every reply as settled, and the next save puts it in the record's place.
+    const leftMidTurn = endsMidTurn(this.manager.active().messages)
     this.applyActiveSnapshot()
     await this.inflateActiveAttachments()
     await this.manager.flushPersist()
@@ -879,25 +884,59 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.post({ type: "contextUsage", usage: undefined })
     if (this.sessionID) void this.refreshContextUsage()
     if (this.taskStore) this.postAgentsStatus(this.taskStore.list())
-    this.reconcileOnConversationEntry()
+    void this.reconcileOnConversationEntry(leftMidTurn)
   }
 
   /**
-   * Settle stale task rows when the user lands on a conversation without
-   * sending anything. attachSubscription's reconcile only runs on send
-   * paths, and switching away aborts the SSE subscription but not the
-   * server-side turn — so a conversation abandoned mid-turn kept its rows
-   * `running` (pulsing pill, growing timers) until the next send here.
-   * Uses a throwaway tracker with a no-op subscription: there is no live
-   * stream to resume still-busy children into, so genuinely-busy sessions
-   * keep their rows running (truthful) and idle/absent ones settle. Only
-   * consults an already-running backend — never cold-starts one.
+   * Re-sync with an already-running backend when the user lands on a
+   * conversation without sending anything (#884):
+   * - a session still busy on the server (the chat was left mid-turn and the
+   *   turn went on) gets its stream back, its transcript caught up, and its
+   *   busy state, so the reply goes on where it is instead of looking frozen;
+   * - a chat left mid-turn whose turn has ended since is caught up once;
+   * - any other chat only has its stale task rows settled.
+   * Only consults an already-running backend, never cold-starts one.
    */
-  private reconcileOnConversationEntry(): void {
-    if (!this.taskStore || !this.sessionID) return
+  private async reconcileOnConversationEntry(leftMidTurn: boolean): Promise<void> {
+    if (!this.sessionID) return
     const backend = this.servers.currentBackend()
     if (!backend) return
     const sessionID = this.sessionID
+    const here = () => this.sessionID === sessionID
+    const isBusy = await this.sessionIsBusy(backend, sessionID)
+    if (!here()) return
+
+    if (isBusy) {
+      // Listen before reading: what the server writes after the transcript
+      // is read then arrives on the stream, and nothing falls between.
+      this.keepReplyIDs()
+      if (!this.subscription) {
+        try {
+          await this.attachSubscription(backend, sessionID)
+        } catch (e) {
+          log("[reconcile] attachSubscription failed on conversation entry", e)
+          return
+        }
+      }
+      if (!here()) return
+    }
+
+    if (isBusy || leftMidTurn) {
+      await this.catchUpWithServer(backend, sessionID, isBusy)
+      if (!here()) return
+    }
+
+    if (isBusy) {
+      this.turnActive = true
+      this.post({ type: "sessionBusy" })
+      // The turn can end before the stream is open, and nothing says so
+      // afterwards: ask once more, and end it here if it is over.
+      const stillBusy = await this.sessionIsBusy(backend, sessionID)
+      if (here() && !stillBusy && this.turnActive) this.postIdle()
+      return
+    }
+
+    if (!this.taskStore) return
     const tracker = new SubagentTracker({
       store: this.taskStore,
       getActiveConversationID: () => this.manager.getActiveID(),
@@ -905,6 +944,61 @@ export class ChatView implements vscode.WebviewViewProvider {
       subscription: { addChildSession: () => {}, removeChildSession: () => {} },
     })
     void tracker.reconcile(backend, sessionID)
+  }
+
+  private async sessionIsBusy(backend: Backend, sessionID: string): Promise<boolean> {
+    try {
+      const status = (await backend.api.session.status()).data?.[sessionID]
+      return Boolean(status && status.type !== "idle")
+    } catch (e) {
+      log("[reconcile] session.status failed on conversation entry", e)
+      return false
+    }
+  }
+
+  /**
+   * A reply keeps the id it has in the transcript when the stream names it
+   * again. One that came with an imported session goes by the server's id,
+   * and the stream would otherwise open a second reply beside it.
+   */
+  private keepReplyIDs() {
+    for (const m of this.messages) {
+      const id = m.role === "assistant" ? serverIDOf(m) : undefined
+      if (id) this.messageMap.set(id, m.id)
+    }
+  }
+
+  /**
+   * Brings the open transcript up to what the server lists for a turn that
+   * went on out of sight. With the turn still `running`, the stream opened
+   * for it goes on from what is listed.
+   */
+  private async catchUpWithServer(backend: Backend, sessionID: string, running: boolean): Promise<void> {
+    try {
+      const res = await backend.api.session.messages(sessionID)
+      if (this.sessionID !== sessionID || res.error || !res.data?.length) return
+      const caught = catchUp(this.messages, res.data as ServerMessageItem[], backend.directory, running)
+      if (caught.changed) {
+        this.manager.updateActive((c) => ({ ...c, messages: caught.messages }))
+        this.applyActiveSnapshot()
+        await this.manager.flushPersist()
+        if (this.sessionID !== sessionID) return
+      }
+      // A snapshot reads every reply as settled; the one the stream goes on
+      // writing is live, and is drawn as such until it ends.
+      const replyGoesOn = running && this.messages.at(-1)?.role === "assistant"
+      if (replyGoesOn) this.messages = this.messages.map((m, i, all) => (i === all.length - 1 ? { ...m, pending: true } : m))
+      if (caught.changed || replyGoesOn) {
+        this.sendConversationState()
+        void this.refreshContextUsage()
+      }
+      if (running && this.streamState?.sessionID === sessionID) {
+        resumeStreamState(this.streamState, caught.resumed)
+        this.keepReplyIDs()
+      }
+    } catch (e) {
+      log("[reconcile] session.messages failed on conversation entry", e)
+    }
   }
 
   private async renameConversation(id: string, title: string) {
@@ -984,13 +1078,14 @@ export class ChatView implements vscode.WebviewViewProvider {
     if (wasActive) {
       this.resetSessionState()
       this.manager.setActiveID(this.manager.summaries()[0]!.id)
+      const leftMidTurn = endsMidTurn(this.manager.active().messages)
       this.applyActiveSnapshot()
       await this.inflateActiveAttachments()
       await this.manager.flushPersist()
       this.sendConversationState()
       this.post({ type: "contextUsage", usage: undefined })
       if (this.sessionID) void this.refreshContextUsage()
-      this.reconcileOnConversationEntry()
+      void this.reconcileOnConversationEntry(leftMidTurn)
       return
     }
     await this.manager.flushPersist()
@@ -1767,7 +1862,8 @@ export class ChatView implements vscode.WebviewViewProvider {
         // A new assistant turn means any deferred idle is moot — clear it
         // so the timer doesn't accidentally fire mid-stream and clear busy.
         this.continuationState.finishPending()
-        const webviewID = "a_" + mid
+        // A reply the transcript already holds keeps its id (`keepReplyIDs`).
+        const webviewID = this.messageMap.get(mid) ?? "a_" + mid
         this.messageMap.set(mid, webviewID)
         this.post({ type: "assistantStart", id: webviewID })
       },

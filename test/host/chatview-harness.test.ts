@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs"
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import * as vscode from "vscode"
+import type { SessionMessageInfo } from "@opencode/client/promise"
 import { createV1Api } from "../../src/backend/v1"
+import { mapMessages } from "../../src/backend/v2/map"
 import { startMockOpencode, type MockOpencodeServer } from "./mock-opencode-server"
 import { ChatView } from "../../src/chat/view"
 import { DEFAULT_MENTION_MAX_BYTES } from "../../src/chat/prompt-builder"
@@ -2957,6 +2959,7 @@ describe("ChatView harness: review against the file before the turn (#809)", () 
       expect(harness.posted.some((m) => m.type === "sessionIdle")).toBe(false)
 
       server.setSessionStatus(SESSION_ID, { type: "idle" })
+      server.push({ type: "session.idle", sessionID: SESSION_ID })
       await until(() => rows()!.undoWaits === false, 8000)
       await until(() => stored()!.turn === undefined, 4000)
     }, 20_000)
@@ -3591,5 +3594,163 @@ describe("ChatView harness: a sound for a request and for a turn's end (#874)", 
     vi.mocked(vscode.window.showInformationMessage).mockClear()
     unopened.sounds.test()
     expect(vi.mocked(vscode.window.showInformationMessage).mock.calls[0]![0]).toMatch(/^Click once in the OpenCode Panel/)
+  })
+})
+
+// A chat left while its turn was running, and what the panel shows on coming
+// back to it (#884). The server's side is recorded from 1.18.30 with a
+// stand-in model: what it lists for a reply still being written, what a
+// stream that joins then hears to the turn's end, what it lists once the
+// turn is over, and what it lists after a turn was taken back.
+describe("ChatView harness: coming back to a chat left mid-turn (#884)", () => {
+  type Item = { info: { id: string; role: string }; parts: Array<{ id: string; type: string; text?: string }> }
+  type Heard = Array<{ type: string; properties: Record<string, unknown> }>
+  const recorded = JSON.parse(readFileSync(new URL("./recorded/resume-turn.json", import.meta.url), "utf8")).v1 as {
+    midStream: { listed: Item[]; heard: Heard; listedAtEnd: Item[] }
+    undone: { listed: Item[]; revertedFrom: string }
+  }
+  // The recording's session, taken for the one the mock server opens.
+  const recordedSession = (recorded.midStream.heard.find((e) => e.properties.sessionID)!.properties.sessionID as string)
+  const here = <T,>(value: T): T => JSON.parse(JSON.stringify(value).split(recordedSession).join(SESSION_ID)) as T
+  const { listed, heard, listedAtEnd } = here(recorded.midStream)
+  const [prompt, reply] = [listed[0]!.info.id, listed[1]!.info.id]
+  const openPart = listed[1]!.parts.find((part) => part.type === "text")!.id
+  const whole = listedAtEnd[1]!.parts.find((part) => part.type === "text")!.text!
+  const textOf = (m: SavedConversation["messages"][number] | undefined) => (m?.blocks ?? []).flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")
+  const savedChat = async (id: string) => {
+    await harness.chatView.flushPersist()
+    return savedConversations().find((c) => c.id === id)!.messages
+  }
+
+  /** A prompt with a mention, a reply that has begun, and the user gone to another chat. */
+  async function leaveMidReply() {
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "send", text: "check @src/app.ts", mentions: ["src/app.ts"] })
+    server.push({ type: "message.updated", info: { id: prompt, role: "user", sessionID: SESSION_ID } })
+    await until(() => harness.posted.some((m) => m.type === "userMessageBackendID"))
+    server.push({ type: "message.updated", info: { id: reply, role: "assistant", sessionID: SESSION_ID } })
+    server.push({ type: "message.part.delta", sessionID: SESSION_ID, messageID: reply, partID: openPart, field: "text", delta: whole.slice(0, 40) })
+    await until(() => harness.posted.some((m) => m.type === "textDelta"))
+    await harness.chatView.flushPersist()
+    const chat = savedConversations()[0]!.id
+    await harness.send({ type: "createConversation" })
+    harness.posted.length = 0
+    return chat
+  }
+  const lastRestore = () => harness.posted.filter((m): m is Extract<Outbound, { type: "restore" }> => m.type === "restore").at(-1)!
+
+  it("goes on with a reply still being written: one reply, live again, ending with the text the server has", async () => {
+    const chat = await leaveMidReply()
+    server.setSessionMessages(SESSION_ID, listed)
+    server.setSessionStatus(SESSION_ID, { type: "busy" })
+    await harness.send({ type: "openConversation", id: chat })
+    await until(() => harness.posted.some((m) => m.type === "sessionBusy"))
+    // The part is still open, so the server lists none of it: the reply
+    // shows as being written, with nothing the stream would write again.
+    expect(lastRestore().messages.at(-1)).toMatchObject({ id: `a_${reply}`, blocks: [], pending: true })
+
+    for (const event of heard) server.push({ type: event.type, ...event.properties })
+    await until(() => harness.posted.some((m) => m.type === "sessionIdle"))
+    const saved = await savedChat(chat)
+    expect(saved.map((m) => [m.role, m.id])).toEqual([["user", expect.any(String)], ["assistant", `a_${reply}`]])
+    expect(saved[0]!.mentions).toEqual(["src/app.ts"])
+    expect(textOf(saved[1])).toBe(whole)
+  })
+
+  it("takes a reply that ended while the user was in another chat, and leaves the prompt as it was", async () => {
+    const chat = await leaveMidReply()
+    server.setSessionMessages(SESSION_ID, listedAtEnd)
+    server.setSessionStatus(SESSION_ID, { type: "idle" })
+    // Slow enough that the context ring's own read has answered by then.
+    server.setStatusDelay(150)
+    await harness.send({ type: "openConversation", id: chat })
+    await until(() => harness.posted.filter((m) => m.type === "restore").length >= 2)
+    // The transcript posted again empties the ring in the webview: it is read once more.
+    await until(() => harness.posted.slice(harness.posted.lastIndexOf(lastRestore())).some((m) => m.type === "contextUsage"))
+    const saved = await savedChat(chat)
+    expect(saved.map((m) => [m.role, m.id])).toEqual([["user", expect.any(String)], ["assistant", `a_${reply}`]])
+    expect(saved[0]!.mentions).toEqual(["src/app.ts"])
+    expect(textOf(saved[1])).toBe(whole)
+    expect(harness.posted.some((m) => m.type === "sessionBusy")).toBe(false)
+  })
+
+  // Both servers go on listing a turn that was taken back until the next
+  // prompt, so a chat at rest takes nothing from the server's list.
+  it("leaves a turn that /undo took back out when the chat is opened again", async () => {
+    const turns = here(recorded.undone.listed)
+    expect(turns.map((item) => item.info.id)).toContain(recorded.undone.revertedFrom)
+    await harness.send({ type: "mounted" })
+    for (const [n, [asked, answered]] of [[turns[0]!, turns[1]!], [turns[2]!, turns[3]!]].entries()) {
+      await harness.send({ type: "send", text: n === 0 ? "hello there" : "second thing please" })
+      server.push({ type: "message.updated", info: { id: asked.info.id, role: "user", sessionID: SESSION_ID } })
+      await until(() => harness.posted.filter((m) => m.type === "userMessageBackendID").length === n + 1)
+      server.push({ type: "message.updated", info: { id: answered.info.id, role: "assistant", sessionID: SESSION_ID } })
+      server.push({ type: "message.part.updated", part: { ...answered.parts.find((part) => part.type === "text")!, messageID: answered.info.id, sessionID: SESSION_ID } })
+      server.push({ type: "message.updated", info: { id: answered.info.id, role: "assistant", sessionID: SESSION_ID, finish: "stop" } })
+      server.push({ type: "session.idle", sessionID: SESSION_ID })
+      await until(() => harness.posted.filter((m) => m.type === "sessionIdle").length === n + 1)
+    }
+    const chat = savedConversations()[0]!.id
+    await harness.send({ type: "runCommand", command: "undo", arguments: "" })
+    expect(await savedChat(chat)).toHaveLength(2)
+
+    server.setSessionMessages(SESSION_ID, turns)
+    await harness.send({ type: "createConversation" })
+    harness.posted.length = 0
+    await harness.send({ type: "openConversation", id: chat })
+    await new Promise((r) => setTimeout(r, 300))
+    expect(await savedChat(chat)).toHaveLength(2)
+    expect(harness.posted.filter((m) => m.type === "restore")).toHaveLength(1)
+  })
+
+  // A session started elsewhere (the TUI) and still running, opened from the
+  // history list. A 2.x server lists its reply with the text so far, and the
+  // imported reply goes by the server's id, not by the one the stream mints.
+  it("goes on in the reply of a running session opened from the history list", async () => {
+    const elsewhere = JSON.parse(readFileSync(new URL("./recorded/resume-turn.json", import.meta.url), "utf8")).v2.midStream as { sessionID: string; log: SessionMessageInfo[]; heard: Heard }
+    const items = mapMessages(elsewhere.sessionID, "/ws", [...elsewhere.log].reverse())
+    server.setSessions([{ id: elsewhere.sessionID, title: "Started in the TUI", time: { updated: 10 } }])
+    server.setSessionMessages(elsewhere.sessionID, items as unknown as Array<Record<string, unknown>>)
+    server.setSessionStatus(elsewhere.sessionID, { type: "busy" })
+    await harness.send({ type: "mounted" })
+    await harness.send({ type: "importSession", sessionID: elsewhere.sessionID })
+    await until(() => harness.posted.some((m) => m.type === "sessionBusy"))
+    for (const event of elsewhere.heard) server.push({ type: event.type, ...event.properties })
+    await until(() => harness.posted.some((m) => m.type === "sessionIdle"))
+    await harness.chatView.flushPersist()
+    const saved = savedConversations().find((c) => c.sessionID === elsewhere.sessionID)!.messages
+    const closing = elsewhere.heard.findLast((e) => e.type === "message.part.updated")!.properties.part as { text: string }
+    expect(saved.map((m) => m.role)).toEqual(["user", "assistant"])
+    expect(textOf(saved[1])).toBe(closing.text)
+  })
+
+  it("stops the turn when Stop is pressed before anything more is heard of it", async () => {
+    const chat = await leaveMidReply()
+    server.setSessionMessages(SESSION_ID, listed)
+    server.setSessionStatus(SESSION_ID, { type: "busy" })
+    await harness.send({ type: "openConversation", id: chat })
+    await until(() => harness.posted.some((m) => m.type === "sessionBusy"))
+    await harness.send({ type: "abort" })
+    await until(() => server.aborts.includes(SESSION_ID))
+    expect(harness.posted.some((m) => m.type === "aborted")).toBe(true)
+  })
+
+  // Busy when first asked, over by the time the stream is open: no event
+  // will say so, and the composer would stay on Stop.
+  it("ends a turn that was over before the stream was open again", async () => {
+    const chat = await leaveMidReply()
+    server.setSessionMessages(SESSION_ID, listedAtEnd)
+    server.setSessionStatus(SESSION_ID, { type: "busy" })
+    const api = harness.servers.currentBackend()!.api
+    const status = api.session.status.bind(api.session)
+    // The caught-up transcript is posted between the two times the panel asks.
+    api.session.status = (async () => {
+      if (harness.posted.filter((m) => m.type === "restore").length >= 2) server.setSessionStatus(SESSION_ID, { type: "idle" })
+      return status()
+    }) as typeof api.session.status
+    await harness.send({ type: "openConversation", id: chat })
+    await until(() => harness.posted.some((m) => m.type === "sessionIdle"))
+    expect(harness.posted.findIndex((m) => m.type === "sessionIdle")).toBeGreaterThan(harness.posted.findIndex((m) => m.type === "sessionBusy"))
+    expect(textOf((await savedChat(chat))[1])).toBe(whole)
   })
 })

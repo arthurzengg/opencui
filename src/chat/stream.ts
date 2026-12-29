@@ -300,6 +300,13 @@ export type SessionStreamState = {
   /** messageID → the figures last reported for a step that went on to run tools. */
   stepUsage: Map<string, string>
   /**
+   * Replies that were already under way when the panel began to listen
+   * again (#884). A text part of one that this state did not see open is
+   * written when it closes: its increments start somewhere in the middle,
+   * and the part's closing update carries all of it.
+   */
+  resumedMessages: Set<string>
+  /**
    * Sessions we additionally route lifecycle events for (subagent
    * children). Distinct from the parent `sessionID` because parent routing
    * has rich per-message handlers; child routing only needs the small
@@ -329,9 +336,24 @@ export function createSessionStreamState(sessionID: string): SessionStreamState 
     activeToolParts: new Map(),
     pendingFinish: new Map(),
     stepUsage: new Map(),
+    resumedMessages: new Set(),
     childSessions: new Set(),
     childAssistantFinished: new Set(),
     descendants: new Set(),
+  }
+}
+
+/**
+ * Points a stream state at a turn that went on out of the panel's sight
+ * (#884): the replies the server lists, and for each of their text parts how
+ * much of it the transcript now holds. The part's closing update is then
+ * written from there on, and a part still open waits for it.
+ */
+export function resumeStreamState(state: SessionStreamState, resumed: { messageIDs: string[]; parts: Map<string, number> }): void {
+  for (const id of resumed.messageIDs) state.resumedMessages.add(id)
+  for (const [id, chars] of resumed.parts) {
+    state.seenLen.set(id, chars)
+    state.partKinds.delete(id)
   }
 }
 
@@ -396,6 +418,7 @@ export function subscribeSession(
     activeToolParts,
     pendingFinish,
     stepUsage,
+    resumedMessages,
     childSessions,
     childAssistantFinished,
     descendants,
@@ -913,6 +936,13 @@ export function subscribeSession(
     }
     const partID = part.id as string | undefined
     if ((part.type === "text" || part.type === "reasoning") && typeof part.text === "string" && partID) {
+      // Thinking that was under way when the panel came back is left out: a
+      // 2.x server closes it only after the answer has begun (recorded from
+      // 2.6.7), and written then it would land in the middle of the answer.
+      if (part.type === "reasoning" && resumedMessages.has(messageID) && !partKinds.has(partID)) {
+        seenLen.set(partID, part.text.length)
+        return
+      }
       partKinds.set(partID, part.type)
       const seen = seenLen.get(partID) ?? 0
       if (part.text.length > seen) {
@@ -981,6 +1011,7 @@ export function subscribeSession(
     // `p.delta.length`, propagate out of the SSE reader loop, and tear down the
     // live subscription mid-turn.
     if (p.field !== "text" || typeof p.delta !== "string") return
+    if (resumedMessages.has(messageID) && !partKinds.has(partID)) return
     // A part whose creation event this subscription never saw (it started
     // before a reload) is answer text unless its id says otherwise: the 2.x
     // translator keys spans `<msg>:<kind>:<ordinal>`.
@@ -1120,7 +1151,7 @@ function isTerminalFinish(finish: string): boolean {
   return true
 }
 
-function extractUsage(info: any): MessageUsage | undefined {
+export function extractUsage(info: any): MessageUsage | undefined {
   if (!info) return undefined
   const model =
     typeof info.providerID === "string" && typeof info.modelID === "string"
