@@ -559,6 +559,12 @@ export type Outbound =
    */
   | { type: "sound"; sounds: SoundName[]; volume: number; test?: boolean }
   /**
+   * Whether the user has the sounds on (#890). While they are, the webview
+   * starts its audio at the viewer's next click or key press, ahead of the
+   * first sound: a page may start audio only within seconds of one.
+   */
+  | { type: "soundsEnabled"; enabled: boolean }
+  /**
    * Sent when the host is deferring a `sessionIdle` because a continuation
    * is imminent (background subagents running, or a continuation toast
    * recently observed). The webview should treat this as "still busy but

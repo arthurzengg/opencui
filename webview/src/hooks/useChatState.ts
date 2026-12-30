@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef } from "react"
 import { reportGutterColors } from "../gutter-colors"
-import { playSounds } from "../sounds"
+import { playSounds, readySounds } from "../sounds"
 import { vscode } from "../vscode"
 import { createDeltaCoalescer } from "../delta-coalescer"
 import type {
@@ -346,6 +346,10 @@ export function useChatState() {
           attachPending.current.delete(msg.requestID)
           resolver({ attachments: msg.attachments, error: msg.error })
         }
+        return
+      }
+      if (msg.type === "soundsEnabled") {
+        readySounds(msg.enabled)
         return
       }
       if (msg.type === "sound") {
