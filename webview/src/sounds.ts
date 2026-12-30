@@ -37,17 +37,74 @@ const LOUDEST = 0.6
 const BETWEEN = 0.2
 const LEAD = 0.02
 const RESUME_WAIT_MS = 300
+/** How long the audio stays open after its last sound: the output is still playing what it was given. */
+const REST_AFTER_MS = 1000
+/** What lets a page start its audio: a mouse button going down, a pen or finger lifting, a key going down. */
+const GESTURES = ["pointerdown", "pointerup", "keydown"] as const
 
 export function soundLength(name: SoundName): number {
   return Math.max(...SOUNDS[name].map((tone) => tone.at + tone.rings))
 }
 
 let context: AudioContext | undefined
+/** The context has run once. The browser keeps that leave with the context: it may start again at any time. */
+let started = false
+let listening = false
+/** Sounds playing or about to: the context is not paused under them. */
+let held = 0
+let rest: ReturnType<typeof setTimeout> | undefined
+
+/** Pauses the context once nothing plays, so the panel keeps no audio output open between two sounds. */
+function letGo() {
+  held -= 1
+  if (held > 0) return
+  clearTimeout(rest)
+  rest = setTimeout(() => {
+    if (held === 0 && context?.state === "running") void context.suspend()
+  }, REST_AFTER_MS)
+}
+
+/** Starts the context if it may start, and answers whether it runs. */
+async function wake(audio: AudioContext): Promise<boolean> {
+  // A context that is not allowed to start leaves this promise unsettled.
+  if (audio.state !== "running") await Promise.race([audio.resume().catch(() => {}), new Promise((resolve) => setTimeout(resolve, RESUME_WAIT_MS))])
+  if (audio.state !== "running") return false
+  started = true
+  readySounds(false)
+  return true
+}
+
+function onGesture() {
+  context ??= new AudioContext()
+  held += 1
+  void wake(context).then(letGo)
+}
+
+/**
+ * While `wanted`, starts the page's audio at the viewer's next click or key
+ * press and pauses it, so that a sound due later can play.
+ *
+ * A page may start audio only within seconds of a click or key press in it,
+ * and a turn ends long after the Enter that began it: audio first made for
+ * that sound never starts, and every sound of the window is lost (#890).
+ * Audio that has started once may start again at any time.
+ */
+export function readySounds(wanted: boolean) {
+  if (typeof AudioContext === "undefined") return
+  const listen = wanted && !started
+  if (listen === listening) return
+  listening = listen
+  for (const gesture of GESTURES) {
+    if (listen) window.addEventListener(gesture, onGesture, true)
+    else window.removeEventListener(gesture, onGesture, true)
+  }
+}
 
 /**
  * Plays the sounds one after another, `volume` from 0 to 1, and answers
- * whether it could. A page may make sound only once its viewer has clicked
- * or typed in it; until then the answer is no.
+ * whether it could. A page may make sound only once its audio has started
+ * at a click or key press of its viewer (`readySounds`); until then the
+ * answer is no.
  *
  * The tones are scheduled on the audio clock, which keeps time while the
  * panel is hidden. The page's timers do not: they run once a second there.
@@ -56,9 +113,13 @@ export async function playSounds(names: SoundName[], volume: number): Promise<bo
   if (typeof AudioContext === "undefined") return false
   context ??= new AudioContext()
   const audio = context
-  // A context that is not allowed to start leaves this promise unsettled.
-  if (audio.state !== "running") await Promise.race([audio.resume(), new Promise((resolve) => setTimeout(resolve, RESUME_WAIT_MS))])
-  if (audio.state !== "running") return false
+  held += 1
+  if (!(await wake(audio))) {
+    letGo()
+    // Only a test reaches here with the sounds off, and it tells the user to click: that click starts the audio.
+    readySounds(true)
+    return false
+  }
   const out = audio.createGain()
   out.gain.value = Math.min(1, Math.max(0, volume)) * LOUDEST
   out.connect(audio.destination)
@@ -83,6 +144,11 @@ export async function playSounds(names: SoundName[], volume: number): Promise<bo
     }
     start += soundLength(name) + BETWEEN
   }
-  if (last) last.tone.onended = () => out.disconnect()
+  if (last) {
+    last.tone.onended = () => {
+      out.disconnect()
+      letGo()
+    }
+  } else letGo()
   return true
 }
