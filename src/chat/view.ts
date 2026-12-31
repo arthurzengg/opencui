@@ -19,7 +19,7 @@ import { AttachmentStore, dataUrlToBytes } from "./attachment-store"
 import { log } from "../output"
 import { buildModelCatalog, isUserSelectableAgent, listModels, validVariant, type ModelInfo, type ProviderShape } from "../picker"
 import { unlistedModelNote } from "./turn-error"
-import { Sounds, turnFailed } from "./sounds"
+import { SOUNDS_ENABLED, Sounds, turnFailed } from "./sounds"
 import type { AgentCatalogEntry } from "../protocol"
 import type {
   Attachment,
@@ -226,6 +226,11 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.post({ type: "permissionRules", rules }),
     )
     this.attachmentStore = new AttachmentStore(context.storageUri ?? context.globalStorageUri)
+    context.subscriptions.push(
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (event.affectsConfiguration(SOUNDS_ENABLED)) this.sounds.announce()
+      }),
+    )
     this.review = new ReviewController({
       servers: this.servers,
       storage: context.storageUri ?? context.globalStorageUri,
@@ -1414,6 +1419,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         await this.prepareStoredAttachments()
         this.sendConversationState()
         this.post({ type: "permissionRules", rules: this.permissionRules.list() })
+        this.sounds.announce()
         this.pushContext()
         if (this.taskStore) this.postAgentsStatus(this.taskStore.list())
         try {

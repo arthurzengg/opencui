@@ -26,20 +26,32 @@ class Oscillator {
   start(at: number) { this.startsAt = at }
   stop(at: number) { this.stopsAt = at }
 }
+// The browser's rule, as measured in a VS Code window: a context starts for
+// the first time only while its viewer has just clicked or typed in the
+// page, and one that has started may be paused and started again at any time.
 class FakeAudio {
   static made: FakeAudio[] = []
-  static startsAs: "running" | "suspended" = "running"
-  /** Whether a suspended context may start when asked to: a page may once its viewer has clicked or typed in it. */
-  static allowed = true
-  state = FakeAudio.startsAs
+  /** Whether the viewer has just clicked or typed in the page. */
+  static gesture = true
+  mayStart = FakeAudio.gesture
+  state: "running" | "suspended" = FakeAudio.gesture ? "running" : "suspended"
+  resumes = 0
+  suspends = 0
   currentTime = 10
   destination = { is: "the output" }
   gains: Gain[] = []
   oscillators: Oscillator[] = []
   constructor() { FakeAudio.made.push(this) }
   resume() {
-    if (!FakeAudio.allowed) return new Promise<void>(() => {})
+    this.resumes += 1
+    if (FakeAudio.gesture) this.mayStart = true
+    if (!this.mayStart) return new Promise<void>(() => {})
     this.state = "running"
+    return Promise.resolve()
+  }
+  suspend() {
+    this.suspends += 1
+    this.state = "suspended"
     return Promise.resolve()
   }
   createGain() { const gain = new Gain(); this.gains.push(gain); return gain }
@@ -54,8 +66,7 @@ describe("the sounds the panel makes (#874)", () => {
   beforeEach(() => {
     vi.resetModules()
     FakeAudio.made = []
-    FakeAudio.startsAs = "running"
-    FakeAudio.allowed = true
+    FakeAudio.gesture = true
     vi.stubGlobal("AudioContext", FakeAudio)
   })
   afterEach(() => {
@@ -116,18 +127,117 @@ describe("the sounds the panel makes (#874)", () => {
   // A webview may make sound only once its viewer has clicked or typed in it.
   it("answers no while the page may not play yet, and plays once it may", async () => {
     vi.useFakeTimers()
-    FakeAudio.startsAs = "suspended"
-    FakeAudio.allowed = false
+    FakeAudio.gesture = false
     const { playSounds } = await load()
     const asked = playSounds(["done"], 1)
     await vi.advanceTimersByTimeAsync(300)
     expect(await asked).toBe(false)
     expect(audio().oscillators).toEqual([])
 
-    FakeAudio.allowed = true
+    FakeAudio.gesture = true
     expect(await playSounds(["done"], 1)).toBe(true)
     expect(FakeAudio.made).toHaveLength(1)
     expect(audio().oscillators.length).toBeGreaterThan(0)
+  })
+
+  // A turn ends long after the Enter that sent it, and a page may start its
+  // audio only within seconds of a click or key press: audio first made for
+  // the turn's end never starts, and a new window stayed silent (#890).
+  describe("its audio, started ahead of the first sound", () => {
+    /** A click or key press in the page, and whether the browser counts it as one. */
+    const press = (type: string, counts = true) => {
+      FakeAudio.gesture = counts
+      window.dispatchEvent(new Event(type))
+      FakeAudio.gesture = false
+    }
+    /** The tone a sound ends with, of the sound played last. */
+    const lastTone = () => audio().oscillators.at(-1)!
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      FakeAudio.gesture = false
+    })
+
+    it("plays a sound due a minute after the last key press, the sounds having been on at that key press", async () => {
+      const { playSounds, readySounds } = await load()
+      readySounds(true)
+      expect(FakeAudio.made).toEqual([])
+      press("keydown")
+      await vi.advanceTimersByTimeAsync(60_000)
+      // Paused meanwhile: the panel keeps no audio output open while it waits.
+      expect(audio().state).toBe("suspended")
+      expect(await playSounds(["done"], 1)).toBe(true)
+      expect(FakeAudio.made).toHaveLength(1)
+      expect(audio().oscillators).toHaveLength(2)
+    })
+
+    it("leaves the page's audio alone while the sounds are off", async () => {
+      const { readySounds } = await load()
+      press("keydown")
+      readySounds(true)
+      readySounds(false)
+      press("pointerdown")
+      press("keydown")
+      expect(FakeAudio.made).toEqual([])
+    })
+
+    it("waits for a press that counts, and listens no longer once the audio has started", async () => {
+      const { readySounds } = await load()
+      readySounds(true)
+      // Escape is a key press the browser does not count.
+      press("keydown", false)
+      await vi.advanceTimersByTimeAsync(300)
+      expect(audio().state).toBe("suspended")
+      // A pen or a finger counts when it lifts.
+      press("pointerup")
+      await vi.advanceTimersByTimeAsync(0)
+      expect(audio().state).toBe("running")
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(audio().state).toBe("suspended")
+      const asked = audio().resumes
+      press("pointerdown")
+      // The sounds turned off and on again in Settings.
+      readySounds(false)
+      readySounds(true)
+      press("keydown")
+      expect(audio().resumes).toBe(asked)
+      expect(FakeAudio.made).toHaveLength(1)
+    })
+
+    it("pauses the audio a second after its last sound, and never under one", async () => {
+      FakeAudio.gesture = true
+      const { playSounds } = await load()
+      await playSounds(["permission"], 1)
+      const first = lastTone()
+      await playSounds(["done"], 1)
+      const second = lastTone()
+      // The first has ended and the second still rings.
+      first.onended!()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(audio().state).toBe("running")
+      second.onended!()
+      await vi.advanceTimersByTimeAsync(999)
+      expect(audio().state).toBe("running")
+      // A sound that comes within that second gets a second of its own.
+      await playSounds(["failed"], 1)
+      lastTone().onended!()
+      await vi.advanceTimersByTimeAsync(999)
+      expect(audio().state).toBe("running")
+      await vi.advanceTimersByTimeAsync(1)
+      expect(audio().state).toBe("suspended")
+      expect(audio().suspends).toBe(1)
+    })
+
+    // The sounds are off, so nothing has started the audio; the test's notice says to click and run it again.
+    it("has the next click start the audio once a test could not play, however long after it the test is run again", async () => {
+      const { playSounds } = await load()
+      const asked = playSounds(["done"], 1)
+      await vi.advanceTimersByTimeAsync(300)
+      expect(await asked).toBe(false)
+      press("pointerdown")
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(await playSounds(["done"], 1)).toBe(true)
+    })
   })
 
   it("has a request rise and a failure fall, and no sound as long as a second", async () => {

@@ -65,6 +65,15 @@ describe("whether a sound is due (#874)", () => {
     expect(vi.mocked(vscode.window.showInformationMessage).mock.calls[0]![0]).toMatch(/^Click once in the OpenCode Panel, then run the test again\./)
   })
 
+  it("tells the panel whether the sounds are on", () => {
+    const posted: Outbound[] = []
+    const sounds = new Sounds({ post: (msg) => posted.push(msg), canPlay: () => true, away: () => false })
+    sounds.announce()
+    settings({ "sounds.enabled": true })
+    sounds.announce()
+    expect(posted).toEqual([{ type: "soundsEnabled", enabled: false }, { type: "soundsEnabled", enabled: true }])
+  })
+
   it("is in the manifest under the names and defaults the code reads", () => {
     const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
       contributes: { configuration: { properties: Record<string, { type: string; default: unknown; enum?: string[] }> }; commands: Array<{ command: string; title: string }> }

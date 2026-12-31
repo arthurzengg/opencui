@@ -2,6 +2,7 @@ import * as vscode from "vscode"
 import type { ChatMessage, Outbound, SoundName } from "../protocol"
 
 export const TEST_SOUNDS = "opencui.sounds.test"
+export const SOUNDS_ENABLED = "opencui.sounds.enabled"
 /** Every sound, in the order the test plays them. */
 export const SOUND_NAMES: SoundName[] = ["permission", "question", "done", "failed"]
 
@@ -56,6 +57,16 @@ export class Sounds {
       this.lastRequestAt = now
     }
     this.deps.post({ type: "sound", sounds: [name], volume: loud })
+  }
+
+  /**
+   * Tells the panel whether the sounds are on, when it opens and when the
+   * setting changes. A webview may start its audio only within seconds of a
+   * click or key press in it, and a turn ends long after the Enter that
+   * began it: the panel has to start its audio before the first sound is due.
+   */
+  announce() {
+    this.deps.post({ type: "soundsEnabled", enabled: vscode.workspace.getConfiguration("opencui").get<boolean>("sounds.enabled") === true })
   }
 
   /** Plays every sound once at the set volume, whatever else is set: this is how they are heard before they are turned on. */

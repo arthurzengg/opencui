@@ -3577,6 +3577,18 @@ describe("ChatView harness: a sound for a request and for a turn's end (#874)", 
     expect(heard()).toEqual(["permission", "permission"])
   })
 
+  // The panel starts its audio at a click or key press while the sounds are on, ahead of the first sound.
+  it("tells the panel whether the sounds are on, when it opens and when that setting changes", async () => {
+    const told = () => harness.posted.flatMap((m) => (m.type === "soundsEnabled" ? [m.enabled] : []))
+    await harness.send({ type: "mounted" })
+    expect(told()).toEqual([true])
+    settings({ "sounds.enabled": false })
+    harness.settingChanged("opencui.sounds.volume")
+    expect(told()).toEqual([true])
+    harness.settingChanged("opencui.sounds.enabled")
+    expect(told()).toEqual([true, false])
+  })
+
   it("plays a test of all four from the command, and says why when the panel cannot play", async () => {
     settings({})
     await harness.send({ type: "mounted" })
