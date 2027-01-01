@@ -252,11 +252,13 @@ export class BuiltinRunners {
       const copied = this.deps.getMessages().map((m) => ({ ...m, pending: false }))
       await restampForkedIDs(backend, forked.id, copied)
       const copiedHunks = { ...this.deps.getReviewHunks() }
+      // The fork goes on with the model, effort and agent of the conversation it came from (#887).
+      const selection = this.deps.manager.active().selection
 
       this.deps.resetSessionState()
       const conversation = this.deps.manager.add(forked.title || "Forked chat")
       this.deps.manager.setActiveID(conversation.id)
-      this.deps.manager.updateActive((c) => ({ ...c, sessionID: forked.id, messages: copied, reviewHunks: copiedHunks }))
+      this.deps.manager.updateActive((c) => ({ ...c, sessionID: forked.id, messages: copied, reviewHunks: copiedHunks, selection }))
       await this.deps.forkReview(conversation.id)
       this.deps.applyActiveSnapshot()
       await this.deps.manager.flushPersist()

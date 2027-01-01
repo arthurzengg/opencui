@@ -37,6 +37,8 @@ type HarnessOpts = {
   redoStack?: ChatMessage[][]
   reviewHunks?: Record<string, ReviewHunkState>
   selection?: { modelProviderID?: string; modelID?: string }
+  /** The open conversation's own model, effort and agent (#887). */
+  ownSelection?: { modelProviderID?: string; modelID?: string; modelVariant?: string; agent?: string }
   subscribed?: boolean
 }
 
@@ -49,6 +51,7 @@ function makeHarness(opts: HarnessOpts = {}) {
     posted: [] as Outbound[],
   }
   const manager = {
+    active: vi.fn(() => ({ selection: opts.ownSelection })),
     updateActive: vi.fn(),
     flushPersist: vi.fn().mockResolvedValue(undefined),
     add: vi.fn((title: string) => ({ id: "conv_new", title })),
@@ -370,9 +373,11 @@ describe("BuiltinRunners: /fork", () => {
   })
 
   it("adopts the forked session onto a new conversation and re-stamps backendIDs", async () => {
+    const ownSelection = { modelProviderID: "prov", modelID: "mod", modelVariant: "high", agent: "plan" }
     const { runners, deps, state, manager } = makeHarness({
       messages: [user("u1", "hello", "old1"), assistant("a1", "resp", { backendID: "old2", pending: true })],
       reviewHunks: { "src/x.ts:0": "accepted" },
+      ownSelection,
     })
     const client = forkClient()
     const backend = makeBackend(client)
@@ -388,6 +393,8 @@ describe("BuiltinRunners: /fork", () => {
     expect(copied.map((m) => m.backendID)).toEqual(["n1", "n2"])
     expect(copied.every((m) => m.pending === false)).toBe(true)
     expect(updated.reviewHunks).toEqual({ "src/x.ts:0": "accepted" })
+    // So do the model, effort and agent it ran on (#887).
+    expect(updated.selection).toEqual(ownSelection)
     // The files under review go with the fork (#809).
     expect(deps.forkReview).toHaveBeenCalledWith("conv_new")
     expect(deps.applyActiveSnapshot).toHaveBeenCalled()

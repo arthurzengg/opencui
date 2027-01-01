@@ -22,7 +22,7 @@ import { PERMISSION_RULES_KEY } from "../../src/chat/permission-rules"
 import type { PermissionRuleInfo } from "../../src/protocol"
 import { AgentTaskStore, type AgentTask } from "../../src/agents/task-store"
 import type { Backend, ServerManager } from "../../src/server"
-import type { Preferences } from "../../src/preferences"
+import { Preferences } from "../../src/preferences"
 import type { RecentEditsTracker } from "../../src/workspace-context/recent-edits"
 import type { Inbound, Outbound } from "../../src/protocol"
 
@@ -133,21 +133,11 @@ beforeEach(async () => {
     currentWorkspace: vi.fn(() => undefined),
     currentBackend: vi.fn(() => backend),
   } as unknown as ServerManager
-  const foldedProviders: string[] = []
-  const prefs = {
-    get: () => ({}),
-    onChange: vi.fn(() => ({ dispose: vi.fn() })),
-    recentModels: () => [] as string[],
-    variantFor: () => undefined,
-    setModel: vi.fn(async () => {}),
-    setAgent: vi.fn(async () => {}),
-    collapsedProviders: () => [...foldedProviders],
-    setProviderCollapsed: vi.fn(async (id: string, collapsed: boolean) => {
-      const idx = foldedProviders.indexOf(id)
-      if (collapsed && idx < 0) foldedProviders.push(id)
-      if (!collapsed && idx >= 0) foldedProviders.splice(idx, 1)
-    }),
-  } as unknown as Preferences
+  // The real preferences: a conversation's own model, effort and agent pass through them (#887).
+  const prefs = new Preferences(makeMemento() as unknown as vscode.Memento)
+  vi.spyOn(prefs, "setModel")
+  vi.spyOn(prefs, "setAgent")
+  vi.spyOn(prefs, "setProviderCollapsed")
   const workspaceState = makeMemento()
   const context = {
     workspaceState,
@@ -790,7 +780,7 @@ describe("ChatView harness: attachment storage", () => {
       storageUri: vscode.Uri.file(storageBase),
       subscriptions: [],
     } as unknown as vscode.ExtensionContext
-    const prefs = { get: () => ({}), onChange: vi.fn(() => ({ dispose: vi.fn() })) } as unknown as Preferences
+    const prefs = new Preferences(makeMemento() as unknown as vscode.Memento)
     const chatView = new ChatView(
       context,
       harness.servers,
@@ -833,7 +823,7 @@ describe("ChatView harness: attachment storage", () => {
       storageUri: vscode.Uri.file(storageBase),
       subscriptions: [],
     } as unknown as vscode.ExtensionContext
-    const prefs = { get: () => ({}), onChange: vi.fn(() => ({ dispose: vi.fn() })) } as unknown as Preferences
+    const prefs = new Preferences(makeMemento() as unknown as vscode.Memento)
     const chatView = new ChatView(
       context,
       harness.servers,
@@ -1409,6 +1399,94 @@ describe("ChatView harness: model catalog", () => {
     // No name = reset to the opencode default agent.
     await harness.send({ type: "setAgent" })
     expect(setAgent).toHaveBeenLastCalledWith(undefined)
+  })
+})
+
+describe("ChatView harness: each conversation's own model, effort and agent (#887)", () => {
+  const OPENAI = { id: "openai", name: "OpenAI", models: { "gpt-5.5": { variants: { low: {}, high: {} } } } }
+  const ANTHROPIC = { id: "anthropic", name: "Anthropic", models: { opus: { variants: { high: {} } } } }
+
+  const selections = () => harness.posted.filter((m): m is Extract<Outbound, { type: "selection" }> => m.type === "selection")
+  const shown = () => selections().at(-1)?.selection
+  const sent = () => server.prompts.at(-1)!.body as { model?: unknown; variant?: string; agent?: string }
+
+  async function mountWith(providers: Array<Record<string, unknown>>) {
+    server.setProviders(providers)
+    server.setAgents([{ name: "build", mode: "primary" }, { name: "plan", mode: "primary" }])
+    await harness.send({ type: "mounted" })
+    await until(() => harness.posted.some((m) => m.type === "modelCatalog" && m.catalog.agents.length === 2))
+  }
+
+  async function prompt(text: string) {
+    const idles = harness.posted.filter((m) => m.type === "sessionIdle").length
+    await harness.send({ type: "send", text })
+    server.push({ type: "session.idle", sessionID: SESSION_ID })
+    await until(() => harness.posted.filter((m) => m.type === "sessionIdle").length > idles)
+  }
+
+  it("sends each conversation's prompts on what that conversation last ran on", async () => {
+    await mountWith([OPENAI, ANTHROPIC])
+    await harness.send({ type: "setModel", providerID: "anthropic", modelID: "opus", variant: "high" })
+    await harness.send({ type: "setAgent", name: "plan" })
+    await prompt("plan the change")
+    const first = activeConversationID()
+    expect(sent()).toMatchObject({ model: { providerID: "anthropic", modelID: "opus" }, variant: "high", agent: "plan" })
+
+    // A new conversation starts from the last pick, and a pick there is its own business.
+    await harness.send({ type: "createConversation" })
+    expect(shown()).toEqual({ model: "anthropic/opus", modelVariant: "high", agent: "plan" })
+    await harness.send({ type: "setModel", providerID: "openai", modelID: "gpt-5.5", variant: "low" })
+    await harness.send({ type: "setAgent", name: "build" })
+    await prompt("make the change")
+    const second = activeConversationID()
+    expect(sent()).toMatchObject({ model: { providerID: "openai", modelID: "gpt-5.5" }, variant: "low", agent: "build" })
+
+    await harness.send({ type: "openConversation", id: first })
+    expect(shown()).toEqual({ model: "anthropic/opus", modelVariant: "high", agent: "plan" })
+    await prompt("and the tests")
+    expect(sent()).toMatchObject({ model: { providerID: "anthropic", modelID: "opus" }, variant: "high", agent: "plan" })
+
+    await harness.send({ type: "openConversation", id: second })
+    expect(shown()).toEqual({ model: "openai/gpt-5.5", modelVariant: "low", agent: "build" })
+  })
+
+  it("keeps a conversation's choice over a reload, whatever was picked elsewhere since", async () => {
+    await mountWith([OPENAI, ANTHROPIC])
+    await harness.send({ type: "setModel", providerID: "anthropic", modelID: "opus", variant: "high" })
+    await prompt("plan the change")
+    const first = activeConversationID()
+    await harness.send({ type: "createConversation" })
+    await harness.send({ type: "setModel", providerID: "openai", modelID: "gpt-5.5", variant: "low" })
+    await harness.send({ type: "openConversation", id: first })
+    harness.disposeView()
+
+    const next = await harness.reopen()
+    await next.send({ type: "mounted" })
+    const ready = next.posted.find((m): m is Extract<Outbound, { type: "ready" }> => m.type === "ready")!
+    expect(ready.selection).toEqual({ model: "anthropic/opus", modelVariant: "high", agent: undefined })
+  })
+
+  it("says which model is gone, sends the next prompt on what stands in, and keeps that", async () => {
+    await mountWith([OPENAI, ANTHROPIC])
+    await harness.send({ type: "setModel", providerID: "anthropic", modelID: "opus", variant: "high" })
+    await prompt("plan the change")
+    const first = activeConversationID()
+    await harness.send({ type: "createConversation" })
+    await harness.send({ type: "setModel", providerID: "openai", modelID: "gpt-5.5", variant: "low" })
+
+    // The provider is disconnected while another conversation is open.
+    server.setProviders([OPENAI])
+    const catalogs = harness.posted.filter((m) => m.type === "modelCatalog").length
+    await harness.send({ type: "refreshModels" })
+    await until(() => harness.posted.filter((m) => m.type === "modelCatalog").length > catalogs)
+
+    await harness.send({ type: "openConversation", id: first })
+    expect(shown()).toEqual({ model: "openai/gpt-5.5", modelVariant: "low", agent: undefined, unavailable: { model: "anthropic/opus" } })
+
+    await prompt("go on")
+    expect(sent()).toMatchObject({ model: { providerID: "openai", modelID: "gpt-5.5" }, variant: "low" })
+    expect(shown()).toEqual({ model: "openai/gpt-5.5", modelVariant: "low", agent: undefined })
+    await until(() => savedConversations().find((c) => c.id === first)?.selection?.modelID === "gpt-5.5")
   })
 })
 

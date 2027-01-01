@@ -30,7 +30,6 @@ import type {
   Inbound,
   Outbound,
   PermissionSubagent,
-  Selection,
   ReviewHunkState,
 } from "../protocol"
 import { withBuiltinCommands } from "./builtin-commands"
@@ -39,6 +38,7 @@ import { readContextUsage } from "./context-usage"
 import { adoptStorageIDs, migrateConversationsToWorkspace } from "./conversation-store"
 import { MAX_EXTERNAL_SESSIONS, externalSessionSummaries, importedMessages, type ServerMessageItem, type SessionInfo } from "./import-session"
 import { catchUp, endsMidTurn, serverIDOf } from "./catch-up"
+import { ChatSelection } from "./chat-selection"
 import { PermissionRuleStore } from "./permission-rules"
 import { ConversationManager } from "./conversation-manager"
 import { ContinuationState, isContinuationToast } from "./continuation-state"
@@ -197,6 +197,8 @@ export class ChatView implements vscode.WebviewViewProvider {
   private builtinRunners: BuiltinRunners
   /** What starts a turn: a prompt, a slash command, a sent prompt edited in place. */
   private turnStarter: TurnStarter
+  /** Each conversation's own model, effort and agent. See {@link ChatSelection}. */
+  private selection: ChatSelection
   /**
    * Single per-conversation subagent state machine. Reset on
    * `createConversation` / `selectConversation` / `dispose`. Constructed
@@ -226,7 +228,19 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.post({ type: "permissionRules", rules }),
     )
     this.attachmentStore = new AttachmentStore(context.storageUri ?? context.globalStorageUri)
+    this.selection = new ChatSelection({
+      prefs: this.prefs,
+      manager: this.manager,
+      getModels: () => this.modelCatalogModels,
+      getAgents: () => this.modelCatalogAgents,
+      hasMessages: () => this.messages.length > 0,
+      post: () => {
+        // Before the webview is up, `ready` carries the selection.
+        if (this.webviewMounted) this.postSelection()
+      },
+    })
     context.subscriptions.push(
+      this.prefs.onPick(() => this.selection.picked()),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration(SOUNDS_ENABLED)) this.sounds.announce()
       }),
@@ -310,6 +324,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       postConversationsList: () => this.postConversationsList(),
       markTurnActive: () => {
         this.turnActive = true
+        this.selection.remember()
       },
       clearRedoStack: () => {
         this.redoStack = []
@@ -561,6 +576,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.manager.setActiveID(conversation.id)
     this.messages = []
     this.reviewHunks = {}
+    this.selection.enter()
     await this.manager.flushPersist()
     this.sendConversationState()
     this.post({ type: "contextUsage", usage: undefined })
@@ -848,6 +864,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.sessionID = snapshot.sessionID
     this.messages = snapshot.messages
     this.reviewHunks = snapshot.reviewHunks
+    this.selection.enter()
   }
 
   /**
@@ -1263,7 +1280,7 @@ export class ChatView implements vscode.WebviewViewProvider {
   }
 
   private postSelection() {
-    this.post({ type: "selection", selection: this.buildSelection() })
+    this.post({ type: "selection", selection: this.selection.wire() })
   }
 
   private postModelCatalog() {
@@ -1318,6 +1335,8 @@ export class ChatView implements vscode.WebviewViewProvider {
         log("model catalog refresh failed", e)
       } finally {
         this.modelCatalogFetch = undefined
+        // What the open conversation's choice names may have gone from the lists, or come back.
+        this.selection.enter()
       }
     })()
     return this.modelCatalogFetch
@@ -1338,12 +1357,6 @@ export class ChatView implements vscode.WebviewViewProvider {
       void this.refreshModelCatalog(backend)
       void this.refreshCommands(backend)
     }, ChatView.CATALOG_REFRESH_MS)
-  }
-
-  private buildSelection(): Selection {
-    const sel = this.prefs.get()
-    const model = sel.modelProviderID && sel.modelID ? `${sel.modelProviderID}/${sel.modelID}` : undefined
-    return { agent: sel.agent, model, modelVariant: sel.modelVariant }
   }
 
   private pushContext() {
@@ -1414,7 +1427,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         this.post({
           type: "ready",
           connected: false,
-          selection: this.buildSelection(),
+          selection: this.selection.wire(),
         })
         await this.prepareStoredAttachments()
         this.sendConversationState()

@@ -3,7 +3,7 @@ import { createV1Api } from "../../src/backend/v1"
 import { startMockOpencode, type MockOpencodeServer } from "./mock-opencode-server"
 import { ChatView } from "../../src/chat/view"
 import type { ServerManager } from "../../src/server"
-import type { Preferences } from "../../src/preferences"
+import { Preferences } from "../../src/preferences"
 import type { Inbound, Outbound } from "../../src/protocol"
 
 /**
@@ -70,7 +70,7 @@ function internals(chat: ChatView): ChatViewInternals {
 function makeChatView(server: MockOpencodeServer, taskStore?: ReturnType<typeof fakeTaskStore>) {
   const backend = { url: server.url, api: createV1Api(server.url, "/tmp"), directory: "/tmp" }
   const servers = { ensure: async () => backend } as unknown as ServerManager
-  const prefs = { get: () => ({}) } as unknown as Preferences
+  const prefs = new Preferences(fakeMemento() as never)
   const context = {
     globalState: fakeMemento({ "opencui.migratedToWorkspaceState": true }),
     workspaceState: fakeMemento(),
