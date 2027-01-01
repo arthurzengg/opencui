@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.6] - 2027-01-01
+
+### Added
+
+- Each conversation keeps its own model, effort and agent. It takes them as a prompt starts a turn and at a pick made in it, and opening it from the history, a window reload or a fork puts them back in force: the selector shows them and the next prompt runs on them. A new conversation starts from the last pick. When the model, the effort of a model that is still listed, or the agent is no longer available, a line above the composer names it and what the next prompt uses instead, with a Change action that opens the model picker. A conversation saved before this release, or a session another client made and the history opens, takes what its server session last ran on the first time it is opened (#887, #893).
+
+### Fixed
+
+- Notification sounds play in a new or restarted window. VS Code lets a panel start its audio only within five seconds of a click or key press in it, and the panel first tried when a sound was due, which is usually later, so every new or restarted window stayed silent until the test command was run right after a click. With sounds on, the audio now starts at the first click or key press in the panel and is paused between sounds (#890, #891).
+
 ## [2.1.5] - 2026-12-29
 
 ### Added
