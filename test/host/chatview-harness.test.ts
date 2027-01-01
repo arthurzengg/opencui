@@ -1448,6 +1448,12 @@ describe("ChatView harness: each conversation's own model, effort and agent (#88
 
     await harness.send({ type: "openConversation", id: second })
     expect(shown()).toEqual({ model: "openai/gpt-5.5", modelVariant: "low", agent: "build" })
+
+    // A pick in a conversation that has run is that conversation's from then on, with no prompt in between.
+    await harness.send({ type: "setAgent", name: "plan" })
+    await harness.send({ type: "openConversation", id: first })
+    await harness.send({ type: "openConversation", id: second })
+    expect(shown()).toEqual({ model: "openai/gpt-5.5", modelVariant: "low", agent: "plan" })
   })
 
   it("keeps a conversation's choice over a reload, whatever was picked elsewhere since", async () => {

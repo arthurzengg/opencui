@@ -18,10 +18,9 @@ export type ServerMessageItem = {
     role?: string
     summary?: boolean | { title?: string }
     error?: { name?: string; data?: { message?: string } }
-    /** What the message ran on: a prompt names it under `model`, a reply beside its `mode` (#887). */
+    /** What a reply ran on (#887). */
     agent?: string
     mode?: string
-    model?: { providerID?: string; modelID?: string; variant?: string }
     providerID?: string
     modelID?: string
     variant?: string

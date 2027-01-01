@@ -50,12 +50,12 @@ export function resolveSelection(
 export const TRANSCRIPT_READ_LIMIT = 20
 
 /**
- * What the newest prompt of a server transcript ran on: for a conversation
+ * What the newest reply of a server transcript ran on: for a conversation
  * that kept no choice of its own, one from before #887 or a session another
- * client made. A prompt names it under `model`, a reply beside its `mode`;
- * a 2.x prompt names nothing, so either is read. A message whose agent the
- * picker does not list is passed over (a compaction's, a removed agent's),
- * and an effort is kept only where the model lists it.
+ * client made. Both server lines name it on the reply (a 2.x prompt names
+ * nothing). A reply whose agent the picker does not list is passed over (a
+ * compaction's, a removed agent's), and an effort is kept only where the
+ * model lists it.
  */
 export function transcriptSelection(
   items: ReadonlyArray<ServerMessageItem>,
@@ -63,15 +63,15 @@ export function transcriptSelection(
   agents: ReadonlyArray<AgentCatalogEntry>,
 ): Selection | undefined {
   for (const { info } of [...items].reverse()) {
-    const ran = info?.role === "user" ? info.model : info?.role === "assistant" ? info : undefined
-    if (!info || !ran?.providerID || !ran.modelID) continue
+    // Only a reply names a model beside its own id.
+    if (!info?.providerID || !info.modelID) continue
     const agent = info.agent || info.mode || undefined
     if (agent && !agents.some((a) => a.name === agent)) continue
-    const listed = findModel(models, ran.providerID, ran.modelID)
+    const listed = findModel(models, info.providerID, info.modelID)
     return {
-      modelProviderID: ran.providerID,
-      modelID: ran.modelID,
-      modelVariant: listed ? validVariant(listed, ran.variant) : undefined,
+      modelProviderID: info.providerID,
+      modelID: info.modelID,
+      modelVariant: listed ? validVariant(listed, info.variant) : undefined,
       agent,
     }
   }
@@ -86,8 +86,7 @@ export type ChatSelectionDeps = {
   hasMessages: () => boolean
   /**
    * The newest messages of the open conversation's session as the server
-   * lists them: none for a conversation that has no session, `undefined`
-   * when they cannot be read now.
+   * lists them, or `undefined` when there is none to read now.
    */
   readTranscript: () => Promise<ReadonlyArray<ServerMessageItem> | undefined>
   /** Sends what is in force to the webview. */

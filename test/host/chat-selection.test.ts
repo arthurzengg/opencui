@@ -87,7 +87,7 @@ const MODELS_1 = [{ providerID: "stub", modelID: "stub-model", variants: [] }, S
 const MODELS_2 = [{ providerID: "stub", modelID: "stub-1", variants: ["low", "medium", "high"] }, STUB_V]
 
 describe("transcriptSelection (#887)", () => {
-  it("reads what a 1.x session's newest prompt ran on, as the server resolved it", () => {
+  it("reads what a 1.x session's newest reply ran on, as the server resolved it", () => {
     expect(transcriptSelection(recorded.v1.chosen, MODELS_1, AGENTS)).toEqual({
       modelProviderID: "stub",
       modelID: "stub-v",
@@ -99,7 +99,7 @@ describe("transcriptSelection (#887)", () => {
     expect(transcriptSelection(recorded.v1.plain, MODELS_1, AGENTS)).toEqual(defaults)
   })
 
-  it("reads a 2.x session's from its newest reply: a prompt there names nothing", () => {
+  it("reads a 2.x session's, with no effort for a model the session was switched to with none", () => {
     expect(transcriptSelection(listed2(recorded.v2.chosen), MODELS_2, AGENTS)).toEqual({
       modelProviderID: "stub",
       modelID: "stub-v",
@@ -116,8 +116,8 @@ describe("transcriptSelection (#887)", () => {
     expect(transcriptSelection(listed2(recorded.v2.plain), MODELS_2, AGENTS)).toMatchObject({ modelID: "stub-1", agent: "build" })
   })
 
-  it("passes over a message whose agent the picker does not list", () => {
-    // With `build` gone from the picker, the prompt before it is the newest that counts.
+  it("passes over a reply whose agent the picker does not list", () => {
+    // With `build` gone from the picker, the reply before it is the newest that counts.
     expect(transcriptSelection(recorded.v1.otherModel, MODELS_1, [{ name: "plan" }])).toMatchObject({ modelID: "stub-v", agent: "plan" })
     expect(transcriptSelection(recorded.v1.plain, MODELS_1, [{ name: "plan" }])).toBeUndefined()
   })
@@ -129,13 +129,13 @@ describe("transcriptSelection (#887)", () => {
   })
 })
 
-function makePrefs() {
+function makeMemento() {
   const store = new Map<string, unknown>()
-  return new Preferences({
+  return {
     keys: () => [...store.keys()],
     get: (key: string, fallback?: unknown) => (store.has(key) ? store.get(key) : fallback),
     update: async (key: string, value: unknown) => void store.set(key, value),
-  } as unknown as vscode.Memento)
+  } as unknown as vscode.Memento
 }
 
 function conversation(over: Partial<SavedConversation> = {}): SavedConversation {
@@ -154,7 +154,8 @@ function makeSelection(open: SavedConversation = conversation()) {
     /** Set to keep the server's answer back until the test lets it go. */
     held: undefined as Promise<void> | undefined,
   }
-  const prefs = makePrefs()
+  const memento = makeMemento()
+  const prefs = new Preferences(memento)
   const post = vi.fn()
   const schedulePersist = vi.fn()
   const readTranscript = vi.fn(async () => {
@@ -178,7 +179,7 @@ function makeSelection(open: SavedConversation = conversation()) {
     post,
   })
   prefs.onPick(() => selection.picked())
-  return { state, prefs, post, schedulePersist, selection, readTranscript }
+  return { state, memento, prefs, post, schedulePersist, selection, readTranscript }
 }
 /** The read's answer, and whatever was waiting on it, has been dealt with. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -197,6 +198,20 @@ describe("ChatSelection (#887)", () => {
     // A second prompt on the same choice has nothing to save.
     selection.remember()
     expect(schedulePersist).toHaveBeenCalledTimes(1)
+  })
+
+  it("follows the last pick itself until then, and its own choice after, whatever is stored as the last pick", async () => {
+    const { state, memento, prefs, selection } = makeSelection()
+    await prefs.setModel("anthropic", "opus", "high")
+    selection.enter()
+    // The last pick changes without a pick here: the stored value is what is followed, not a copy taken on entry.
+    await new Preferences(memento).setModel("openai", "gpt-5.5", "low")
+    expect(selection.wire().model).toBe("openai/gpt-5.5")
+
+    selection.remember()
+    await new Preferences(memento).setModel("anthropic", "sonnet", "low")
+    expect(selection.wire().model).toBe("openai/gpt-5.5")
+    expect(state.open.selection).toMatchObject({ modelID: "gpt-5.5" })
   })
 
   it("takes a pick made in a conversation that has run as that conversation's own, and leaves its date alone", async () => {
@@ -274,10 +289,13 @@ describe("ChatSelection (#887)", () => {
   it("gives a conversation with no choice of its own what its session last ran on, once the lists are known", async () => {
     const { state, selection, readTranscript, schedulePersist } = makeSelection(conversation({ sessionID: "ses_1" }))
     state.transcript = recorded.v1.chosen
-    state.models = undefined
-    selection.enter()
-    await settled()
-    // Which agents are the picker's and which efforts a model has is not known yet.
+    // Which agents are the picker's and which efforts a model has is not known yet:
+    // nothing has been listed, or a 2.x server's first answer lists no model.
+    for (const models of [undefined, []]) {
+      state.models = models
+      selection.enter()
+      await settled()
+    }
     expect(readTranscript).not.toHaveBeenCalled()
 
     state.models = MODELS_1

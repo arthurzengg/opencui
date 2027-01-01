@@ -236,17 +236,13 @@ export class ChatView implements vscode.WebviewViewProvider {
       hasMessages: () => this.messages.length > 0,
       readTranscript: async () => {
         const sessionID = this.sessionID
-        if (!sessionID) return []
         // Only a server that already runs: entering a conversation starts none.
         const backend = this.servers.currentBackend()
-        if (!backend) return undefined
+        if (!sessionID || !backend) return undefined
         const res = await backend.api.session.messages(sessionID, { limit: TRANSCRIPT_READ_LIMIT })
         return res.error || !res.data ? undefined : (res.data as ServerMessageItem[])
       },
-      post: () => {
-        // Before the webview is up, `ready` carries the selection.
-        if (this.webviewMounted) this.postSelection()
-      },
+      post: () => this.postSelection(),
     })
     context.subscriptions.push(
       this.prefs.onPick(() => this.selection.picked()),

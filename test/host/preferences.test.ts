@@ -111,9 +111,13 @@ describe("Preferences: a conversation's own choice (#887)", () => {
     expect(prefs.enter({ ...OPUS })).toBe(false)
     expect(told).toEqual([OPUS])
 
+    // A conversation whose choice differs in the agent alone, or the effort alone, is another choice.
+    expect(prefs.enter({ ...OPUS, agent: "build" })).toBe(true)
+    expect(prefs.enter({ ...OPUS, agent: "build", modelVariant: "low" })).toBe(true)
+
     expect(prefs.enter(undefined)).toBe(true)
     expect(prefs.get()).toEqual(prefs.lastPicked())
-    expect(told).toHaveLength(2)
+    expect(told).toHaveLength(4)
   })
 
   it("a pick changes the entered choice and the last pick alike", async () => {

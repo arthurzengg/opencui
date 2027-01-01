@@ -46,7 +46,7 @@ describe("what a conversation ran on that is gone", () => {
     expect(screen.queryByRole("dialog", { name: /select model/i })).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Change" }))
-    // The picker opens once the click is over: it closes at a click outside it.
+    // The picker opens once the click is over.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
