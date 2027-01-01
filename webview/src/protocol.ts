@@ -232,6 +232,13 @@ export type ContextUsage = {
   cost?: number
 }
 
+/**
+ * What the open conversation last ran on that the server no longer lists
+ * (#887): its model as `provider/modelID`, or the effort of a model that is
+ * still listed, and its agent.
+ */
+export type UnavailableSelection = { model?: string; modelVariant?: string; agent?: string }
+
 export type Selection = {
   agent?: string
   /** Bare `provider/modelID`, without any variant suffix. */
@@ -243,6 +250,8 @@ export type Selection = {
    * row without re-parsing the model string.
    */
   modelVariant?: string
+  /** Set while the rest of the selection stands in for something of the conversation's own that is gone. */
+  unavailable?: UnavailableSelection
 }
 
 /**

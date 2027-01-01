@@ -1,0 +1,813 @@
+{
+  "v1": {
+    "server": "1.18.30",
+    "recorded": "2027-01-01",
+    "catalog": [
+      {
+        "id": "stub-model",
+        "variants": {}
+      },
+      {
+        "id": "stub-v",
+        "variants": {
+          "low": {},
+          "high": {}
+        }
+      }
+    ],
+    "agents": [
+      {
+        "name": "build",
+        "mode": "primary"
+      },
+      {
+        "name": "compaction",
+        "mode": "primary"
+      },
+      {
+        "name": "explore",
+        "mode": "subagent"
+      },
+      {
+        "name": "general",
+        "mode": "subagent"
+      },
+      {
+        "name": "plan",
+        "mode": "primary"
+      },
+      {
+        "name": "summary",
+        "mode": "primary"
+      },
+      {
+        "name": "title",
+        "mode": "primary"
+      }
+    ],
+    "chosen": [
+      {
+        "info": {
+          "id": "msg_2d28dfb26001fGDFgLmC0AGgvm",
+          "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+          "role": "user",
+          "time": {
+            "created": 1798828849958
+          },
+          "summary": {
+            "diffs": []
+          },
+          "agent": "plan",
+          "model": {
+            "providerID": "stub",
+            "modelID": "stub-v",
+            "variant": "high"
+          }
+        },
+        "parts": [
+          {
+            "id": "prt_2d28dfb2a001XqZSWI2NcB2xR1",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dfb26001fGDFgLmC0AGgvm",
+            "type": "text",
+            "text": "hello"
+          }
+        ]
+      },
+      {
+        "info": {
+          "id": "msg_2d28dfb33002TTnBIKaoTecJ90",
+          "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+          "role": "assistant",
+          "time": {
+            "created": 1798828849971,
+            "completed": 1798828851118
+          },
+          "parentID": "msg_2d28dfb26001fGDFgLmC0AGgvm",
+          "modelID": "stub-v",
+          "providerID": "stub",
+          "mode": "plan",
+          "agent": "plan",
+          "path": {
+            "cwd": "/ws",
+            "root": "/ws"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 1600,
+            "input": 1200,
+            "output": 400,
+            "reasoning": 0,
+            "cache": {
+              "read": 0,
+              "write": 0
+            }
+          },
+          "variant": "high",
+          "finish": "stop"
+        },
+        "parts": [
+          {
+            "id": "prt_2d28dff3a0017vYFRT50owMX91",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dfb33002TTnBIKaoTecJ90",
+            "type": "step-start",
+            "snapshot": "d23e122b5478f349536c1767797ce8c7e798a844"
+          },
+          {
+            "id": "prt_2d28dff3c0011rQkWMmhdsO3XY",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dfb33002TTnBIKaoTecJ90",
+            "type": "text",
+            "text": "A one-line answer for hello.",
+            "time": {
+              "start": 1798828851004,
+              "end": 1798828851007
+            }
+          },
+          {
+            "id": "prt_2d28dff7e0010roMzXlaegpalq",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dfb33002TTnBIKaoTecJ90",
+            "type": "step-finish",
+            "reason": "stop",
+            "snapshot": "d23e122b5478f349536c1767797ce8c7e798a844",
+            "cost": 0,
+            "tokens": {
+              "total": 1600,
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "otherModel": [
+      {
+        "info": {
+          "id": "msg_2d28dfb26001fGDFgLmC0AGgvm",
+          "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+          "role": "user",
+          "time": {
+            "created": 1798828849958
+          },
+          "summary": {
+            "diffs": []
+          },
+          "agent": "plan",
+          "model": {
+            "providerID": "stub",
+            "modelID": "stub-v",
+            "variant": "high"
+          }
+        },
+        "parts": [
+          {
+            "id": "prt_2d28dfb2a001XqZSWI2NcB2xR1",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dfb26001fGDFgLmC0AGgvm",
+            "type": "text",
+            "text": "hello"
+          }
+        ]
+      },
+      {
+        "info": {
+          "id": "msg_2d28dfb33002TTnBIKaoTecJ90",
+          "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+          "role": "assistant",
+          "time": {
+            "created": 1798828849971,
+            "completed": 1798828851118
+          },
+          "parentID": "msg_2d28dfb26001fGDFgLmC0AGgvm",
+          "modelID": "stub-v",
+          "providerID": "stub",
+          "mode": "plan",
+          "agent": "plan",
+          "path": {
+            "cwd": "/ws",
+            "root": "/ws"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 1600,
+            "input": 1200,
+            "output": 400,
+            "reasoning": 0,
+            "cache": {
+              "read": 0,
+              "write": 0
+            }
+          },
+          "variant": "high",
+          "finish": "stop"
+        },
+        "parts": [
+          {
+            "id": "prt_2d28dff3a0017vYFRT50owMX91",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dfb33002TTnBIKaoTecJ90",
+            "type": "step-start",
+            "snapshot": "d23e122b5478f349536c1767797ce8c7e798a844"
+          },
+          {
+            "id": "prt_2d28dff3c0011rQkWMmhdsO3XY",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dfb33002TTnBIKaoTecJ90",
+            "type": "text",
+            "text": "A one-line answer for hello.",
+            "time": {
+              "start": 1798828851004,
+              "end": 1798828851007
+            }
+          },
+          {
+            "id": "prt_2d28dff7e0010roMzXlaegpalq",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dfb33002TTnBIKaoTecJ90",
+            "type": "step-finish",
+            "reason": "stop",
+            "snapshot": "d23e122b5478f349536c1767797ce8c7e798a844",
+            "cost": 0,
+            "tokens": {
+              "total": 1600,
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "info": {
+          "id": "msg_2d28dffc6001p7GNzfsx9Sfecu",
+          "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+          "role": "user",
+          "time": {
+            "created": 1798828851143
+          },
+          "summary": {
+            "diffs": []
+          },
+          "agent": "build",
+          "model": {
+            "providerID": "stub",
+            "modelID": "stub-model"
+          }
+        },
+        "parts": [
+          {
+            "id": "prt_2d28dffc8001VsSZmQ6W74Zn4q",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dffc6001p7GNzfsx9Sfecu",
+            "type": "text",
+            "text": "second"
+          }
+        ]
+      },
+      {
+        "info": {
+          "id": "msg_2d28dffcc002uOu6oGC1o8hriX",
+          "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+          "role": "assistant",
+          "time": {
+            "created": 1798828851148,
+            "completed": 1798828851347
+          },
+          "parentID": "msg_2d28dffc6001p7GNzfsx9Sfecu",
+          "modelID": "stub-model",
+          "providerID": "stub",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/ws",
+            "root": "/ws"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 1600,
+            "input": 1200,
+            "output": 400,
+            "reasoning": 0,
+            "cache": {
+              "read": 0,
+              "write": 0
+            }
+          },
+          "finish": "stop"
+        },
+        "parts": [
+          {
+            "id": "prt_2d28e001e001o4v4V1yATjKqbU",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dffcc002uOu6oGC1o8hriX",
+            "type": "step-start",
+            "snapshot": "d23e122b5478f349536c1767797ce8c7e798a844"
+          },
+          {
+            "id": "prt_2d28e0020001SgDo91ym8Jsb4e",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dffcc002uOu6oGC1o8hriX",
+            "type": "text",
+            "text": "A one-line answer for second.",
+            "time": {
+              "start": 1798828851232,
+              "end": 1798828851233
+            }
+          },
+          {
+            "id": "prt_2d28e006400176UkdCQOjBG3Fy",
+            "sessionID": "ses_d2d7204f1ffeBx5IIqGrImakpZ",
+            "messageID": "msg_2d28dffcc002uOu6oGC1o8hriX",
+            "type": "step-finish",
+            "reason": "stop",
+            "snapshot": "d23e122b5478f349536c1767797ce8c7e798a844",
+            "cost": 0,
+            "tokens": {
+              "total": 1600,
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "plain": [
+      {
+        "info": {
+          "id": "msg_2d28e0164001ahOWcOGjNkQKel",
+          "sessionID": "ses_d2d71fe9fffeNl4D4xBkxGGe0W",
+          "role": "user",
+          "time": {
+            "created": 1798828851556
+          },
+          "summary": {
+            "diffs": []
+          },
+          "agent": "build",
+          "model": {
+            "providerID": "stub",
+            "modelID": "stub-model"
+          }
+        },
+        "parts": [
+          {
+            "id": "prt_2d28e0166001fzp72CJy50XVTQ",
+            "sessionID": "ses_d2d71fe9fffeNl4D4xBkxGGe0W",
+            "messageID": "msg_2d28e0164001ahOWcOGjNkQKel",
+            "type": "text",
+            "text": "hello"
+          }
+        ]
+      },
+      {
+        "info": {
+          "id": "msg_2d28e016f001obkxJwL85CSceb",
+          "sessionID": "ses_d2d71fe9fffeNl4D4xBkxGGe0W",
+          "role": "assistant",
+          "time": {
+            "created": 1798828851567,
+            "completed": 1798828851738
+          },
+          "parentID": "msg_2d28e0164001ahOWcOGjNkQKel",
+          "modelID": "stub-model",
+          "providerID": "stub",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/ws",
+            "root": "/ws"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 1600,
+            "input": 1200,
+            "output": 400,
+            "reasoning": 0,
+            "cache": {
+              "read": 0,
+              "write": 0
+            }
+          },
+          "finish": "stop"
+        },
+        "parts": [
+          {
+            "id": "prt_2d28e01b4001R7do85bM2sLXMT",
+            "sessionID": "ses_d2d71fe9fffeNl4D4xBkxGGe0W",
+            "messageID": "msg_2d28e016f001obkxJwL85CSceb",
+            "type": "step-start",
+            "snapshot": "d23e122b5478f349536c1767797ce8c7e798a844"
+          },
+          {
+            "id": "prt_2d28e01b6001t2ey2y0ueByjKD",
+            "sessionID": "ses_d2d71fe9fffeNl4D4xBkxGGe0W",
+            "messageID": "msg_2d28e016f001obkxJwL85CSceb",
+            "type": "text",
+            "text": "A one-line answer for hello.",
+            "time": {
+              "start": 1798828851638,
+              "end": 1798828851639
+            }
+          },
+          {
+            "id": "prt_2d28e01ec001BwmQcCnhe762Lw",
+            "sessionID": "ses_d2d71fe9fffeNl4D4xBkxGGe0W",
+            "messageID": "msg_2d28e016f001obkxJwL85CSceb",
+            "type": "step-finish",
+            "reason": "stop",
+            "snapshot": "d23e122b5478f349536c1767797ce8c7e798a844",
+            "cost": 0,
+            "tokens": {
+              "total": 1600,
+              "input": 1200,
+              "output": 400,
+              "reasoning": 0,
+              "cache": {
+                "read": 0,
+                "write": 0
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "v2": {
+    "server": "2.6.7",
+    "recorded": "2027-01-01",
+    "catalog": [
+      {
+        "id": "stub-1",
+        "variants": [
+          {
+            "id": "low",
+            "settings": {
+              "reasoningEffort": "low"
+            }
+          },
+          {
+            "id": "medium",
+            "settings": {
+              "reasoningEffort": "medium"
+            }
+          },
+          {
+            "id": "high",
+            "settings": {
+              "reasoningEffort": "high"
+            }
+          }
+        ]
+      },
+      {
+        "id": "stub-v",
+        "variants": [
+          {
+            "id": "low"
+          },
+          {
+            "id": "high"
+          }
+        ]
+      }
+    ],
+    "agents": [
+      {
+        "name": "build",
+        "mode": "primary"
+      },
+      {
+        "name": "general",
+        "mode": "subagent"
+      },
+      {
+        "name": "explore",
+        "mode": "subagent"
+      },
+      {
+        "name": "plan",
+        "mode": "primary"
+      }
+    ],
+    "chosen": [
+      {
+        "id": "msg_2d28e0f79001mM0B0lvvU5rmz5",
+        "time": {
+          "created": 1798828855161
+        },
+        "type": "idle",
+        "outcome": "succeeded"
+      },
+      {
+        "id": "msg_2d28e0f32001w3I9xLd551p7wJ",
+        "time": {
+          "created": 1798828855093,
+          "firstToken": 1798828855146,
+          "streamed": 1798828855149,
+          "completed": 1798828855158
+        },
+        "type": "assistant",
+        "agent": "plan",
+        "model": {
+          "id": "stub-v",
+          "providerID": "stub",
+          "variant": "high"
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "A one-line answer for hello."
+          }
+        ],
+        "snapshot": {
+          "start": "9552fd45ec1a26c0aeecc8d2dd0d1a9b1d19c66e",
+          "end": "9552fd45ec1a26c0aeecc8d2dd0d1a9b1d19c66e",
+          "files": []
+        },
+        "finish": "stop",
+        "rawFinish": "stop",
+        "cost": 0,
+        "tokens": {
+          "input": 1200,
+          "output": 400,
+          "reasoning": 0,
+          "cache": {
+            "read": 0,
+            "write": 0
+          }
+        }
+      },
+      {
+        "id": "msg_2d28e0f1e001PuG06RlHcF3B7e",
+        "time": {
+          "created": 1798828855082
+        },
+        "text": "hello",
+        "type": "user"
+      },
+      {
+        "id": "msg_2d28e0f1c00179URA0RJXX0HGK",
+        "time": {
+          "created": 1798828855068
+        },
+        "type": "agent-switched",
+        "agent": "plan"
+      },
+      {
+        "id": "msg_2d28e0f17001crQ9MCD9TGPdjh",
+        "time": {
+          "created": 1798828855063
+        },
+        "type": "model-switched",
+        "model": {
+          "id": "stub-v",
+          "providerID": "stub",
+          "variant": "high"
+        }
+      }
+    ],
+    "otherModel": [
+      {
+        "id": "msg_2d28e0fa10014VdvV3GEaaijcP",
+        "time": {
+          "created": 1798828855201
+        },
+        "type": "idle",
+        "outcome": "succeeded"
+      },
+      {
+        "id": "msg_2d28e0f880012IIVM0p4ct1IBq",
+        "time": {
+          "created": 1798828855177,
+          "firstToken": 1798828855189,
+          "streamed": 1798828855190,
+          "completed": 1798828855199
+        },
+        "type": "assistant",
+        "agent": "plan",
+        "model": {
+          "id": "stub-1",
+          "providerID": "stub",
+          "variant": "default"
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "A one-line answer for second."
+          }
+        ],
+        "snapshot": {
+          "start": "9552fd45ec1a26c0aeecc8d2dd0d1a9b1d19c66e",
+          "end": "9552fd45ec1a26c0aeecc8d2dd0d1a9b1d19c66e",
+          "files": []
+        },
+        "finish": "stop",
+        "rawFinish": "stop",
+        "cost": 0,
+        "tokens": {
+          "input": 1200,
+          "output": 400,
+          "reasoning": 0,
+          "cache": {
+            "read": 0,
+            "write": 0
+          }
+        }
+      },
+      {
+        "id": "msg_2d28e0f820012xYWGA7rFk4HNE",
+        "time": {
+          "created": 1798828855174
+        },
+        "text": "second",
+        "type": "user"
+      },
+      {
+        "id": "msg_2d28e0f80001xUsJnB5dNi3HYi",
+        "time": {
+          "created": 1798828855168
+        },
+        "type": "model-switched",
+        "model": {
+          "id": "stub-1",
+          "providerID": "stub"
+        },
+        "previous": {
+          "id": "stub-v",
+          "providerID": "stub",
+          "variant": "high"
+        }
+      },
+      {
+        "id": "msg_2d28e0f79001mM0B0lvvU5rmz5",
+        "time": {
+          "created": 1798828855161
+        },
+        "type": "idle",
+        "outcome": "succeeded"
+      },
+      {
+        "id": "msg_2d28e0f32001w3I9xLd551p7wJ",
+        "time": {
+          "created": 1798828855093,
+          "firstToken": 1798828855146,
+          "streamed": 1798828855149,
+          "completed": 1798828855158
+        },
+        "type": "assistant",
+        "agent": "plan",
+        "model": {
+          "id": "stub-v",
+          "providerID": "stub",
+          "variant": "high"
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "A one-line answer for hello."
+          }
+        ],
+        "snapshot": {
+          "start": "9552fd45ec1a26c0aeecc8d2dd0d1a9b1d19c66e",
+          "end": "9552fd45ec1a26c0aeecc8d2dd0d1a9b1d19c66e",
+          "files": []
+        },
+        "finish": "stop",
+        "rawFinish": "stop",
+        "cost": 0,
+        "tokens": {
+          "input": 1200,
+          "output": 400,
+          "reasoning": 0,
+          "cache": {
+            "read": 0,
+            "write": 0
+          }
+        }
+      },
+      {
+        "id": "msg_2d28e0f1e001PuG06RlHcF3B7e",
+        "time": {
+          "created": 1798828855082
+        },
+        "text": "hello",
+        "type": "user"
+      },
+      {
+        "id": "msg_2d28e0f1c00179URA0RJXX0HGK",
+        "time": {
+          "created": 1798828855068
+        },
+        "type": "agent-switched",
+        "agent": "plan"
+      },
+      {
+        "id": "msg_2d28e0f17001crQ9MCD9TGPdjh",
+        "time": {
+          "created": 1798828855063
+        },
+        "type": "model-switched",
+        "model": {
+          "id": "stub-v",
+          "providerID": "stub",
+          "variant": "high"
+        }
+      }
+    ],
+    "plain": [
+      {
+        "id": "msg_2d28e0ffe001tkq0GSB760KFg4",
+        "time": {
+          "created": 1798828855294
+        },
+        "type": "idle",
+        "outcome": "succeeded"
+      },
+      {
+        "id": "msg_2d28e0fe3001lQDX9BjI2RpzTY",
+        "time": {
+          "created": 1798828855268,
+          "firstToken": 1798828855281,
+          "streamed": 1798828855282,
+          "completed": 1798828855292
+        },
+        "type": "assistant",
+        "agent": "build",
+        "model": {
+          "id": "stub-1",
+          "providerID": "stub"
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "A one-line answer for hello."
+          }
+        ],
+        "snapshot": {
+          "start": "9552fd45ec1a26c0aeecc8d2dd0d1a9b1d19c66e",
+          "end": "9552fd45ec1a26c0aeecc8d2dd0d1a9b1d19c66e",
+          "files": []
+        },
+        "finish": "stop",
+        "rawFinish": "stop",
+        "cost": 0,
+        "tokens": {
+          "input": 1200,
+          "output": 400,
+          "reasoning": 0,
+          "cache": {
+            "read": 0,
+            "write": 0
+          }
+        }
+      },
+      {
+        "id": "msg_2d28e0fda001QEFQzeXESX2KwZ",
+        "time": {
+          "created": 1798828855263
+        },
+        "text": "hello",
+        "type": "user"
+      }
+    ],
+    "session": {
+      "chosen": {
+        "agent": "plan",
+        "model": {
+          "id": "stub-v",
+          "providerID": "stub",
+          "variant": "high"
+        },
+        "outcome": "succeeded"
+      },
+      "otherModel": {
+        "agent": "plan",
+        "model": {
+          "id": "stub-1",
+          "providerID": "stub",
+          "variant": "default"
+        },
+        "outcome": "succeeded"
+      },
+      "plain": {
+        "outcome": "succeeded"
+      }
+    }
+  }
+}

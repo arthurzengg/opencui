@@ -30,7 +30,6 @@ import type {
   Inbound,
   Outbound,
   PermissionSubagent,
-  Selection,
   ReviewHunkState,
 } from "../protocol"
 import { withBuiltinCommands } from "./builtin-commands"
@@ -39,6 +38,7 @@ import { readContextUsage } from "./context-usage"
 import { adoptStorageIDs, migrateConversationsToWorkspace } from "./conversation-store"
 import { MAX_EXTERNAL_SESSIONS, externalSessionSummaries, importedMessages, type ServerMessageItem, type SessionInfo } from "./import-session"
 import { catchUp, endsMidTurn, serverIDOf } from "./catch-up"
+import { ChatSelection, TRANSCRIPT_READ_LIMIT } from "./chat-selection"
 import { PermissionRuleStore } from "./permission-rules"
 import { ConversationManager } from "./conversation-manager"
 import { ContinuationState, isContinuationToast } from "./continuation-state"
@@ -197,6 +197,8 @@ export class ChatView implements vscode.WebviewViewProvider {
   private builtinRunners: BuiltinRunners
   /** What starts a turn: a prompt, a slash command, a sent prompt edited in place. */
   private turnStarter: TurnStarter
+  /** Each conversation's own model, effort and agent. See {@link ChatSelection}. */
+  private selection: ChatSelection
   /**
    * Single per-conversation subagent state machine. Reset on
    * `createConversation` / `selectConversation` / `dispose`. Constructed
@@ -226,7 +228,24 @@ export class ChatView implements vscode.WebviewViewProvider {
       this.post({ type: "permissionRules", rules }),
     )
     this.attachmentStore = new AttachmentStore(context.storageUri ?? context.globalStorageUri)
+    this.selection = new ChatSelection({
+      prefs: this.prefs,
+      manager: this.manager,
+      getModels: () => this.modelCatalogModels,
+      getAgents: () => this.modelCatalogAgents,
+      hasMessages: () => this.messages.length > 0,
+      readTranscript: async () => {
+        const sessionID = this.sessionID
+        // Only a server that already runs: entering a conversation starts none.
+        const backend = this.servers.currentBackend()
+        if (!sessionID || !backend) return undefined
+        const res = await backend.api.session.messages(sessionID, { limit: TRANSCRIPT_READ_LIMIT })
+        return res.error || !res.data ? undefined : (res.data as ServerMessageItem[])
+      },
+      post: () => this.postSelection(),
+    })
     context.subscriptions.push(
+      this.prefs.onPick(() => this.selection.picked()),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration(SOUNDS_ENABLED)) this.sounds.announce()
       }),
@@ -310,6 +329,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       postConversationsList: () => this.postConversationsList(),
       markTurnActive: () => {
         this.turnActive = true
+        this.selection.remember()
       },
       clearRedoStack: () => {
         this.redoStack = []
@@ -561,6 +581,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.manager.setActiveID(conversation.id)
     this.messages = []
     this.reviewHunks = {}
+    this.selection.enter()
     await this.manager.flushPersist()
     this.sendConversationState()
     this.post({ type: "contextUsage", usage: undefined })
@@ -848,6 +869,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.sessionID = snapshot.sessionID
     this.messages = snapshot.messages
     this.reviewHunks = snapshot.reviewHunks
+    this.selection.enter()
   }
 
   /**
@@ -1263,7 +1285,7 @@ export class ChatView implements vscode.WebviewViewProvider {
   }
 
   private postSelection() {
-    this.post({ type: "selection", selection: this.buildSelection() })
+    this.post({ type: "selection", selection: this.selection.wire() })
   }
 
   private postModelCatalog() {
@@ -1314,10 +1336,13 @@ export class ChatView implements vscode.WebviewViewProvider {
         }
         this.modelCatalogModels = listModels((res.data.providers ?? []) as unknown as ProviderShape[])
         this.postModelCatalog()
+        this.askAgainForEmptyCatalog(activeBackend)
       } catch (e) {
         log("model catalog refresh failed", e)
       } finally {
         this.modelCatalogFetch = undefined
+        // What the open conversation's choice names may have gone from the lists, or come back.
+        this.selection.enter()
       }
     })()
     return this.modelCatalogFetch
@@ -1325,25 +1350,40 @@ export class ChatView implements vscode.WebviewViewProvider {
 
   private catalogRefreshTimer?: ReturnType<typeof setTimeout>
   private static readonly CATALOG_REFRESH_MS = 300
+  private static readonly EMPTY_CATALOG_RETRY_MS = [500, 1500, 4000]
+  private emptyCatalogTries = 0
 
   /**
    * opencode publishes `catalog.updated` once per catalog finalize, and a
    * reload can finalize more than once in a row (integration reload, then
    * catalog reload), so a burst is collapsed into one re-fetch (#613).
    */
-  private scheduleCatalogRefresh(backend: Backend) {
+  private scheduleCatalogRefresh(backend: Backend, wait = ChatView.CATALOG_REFRESH_MS) {
     if (this.catalogRefreshTimer) clearTimeout(this.catalogRefreshTimer)
     this.catalogRefreshTimer = setTimeout(() => {
       this.catalogRefreshTimer = undefined
       void this.refreshModelCatalog(backend)
       void this.refreshCommands(backend)
-    }, ChatView.CATALOG_REFRESH_MS)
+    }, wait)
   }
 
-  private buildSelection(): Selection {
-    const sel = this.prefs.get()
-    const model = sel.modelProviderID && sel.modelID ? `${sel.modelProviderID}/${sel.modelID}` : undefined
-    return { agent: sel.agent, model, modelVariant: sel.modelVariant }
+  /**
+   * A server that has just started may list nothing yet: a 2.x server lists
+   * no model at the first ask and all of them a third of a second later
+   * (recorded from 2.6.7), and announces them only on a session's stream,
+   * which a window that has not prompted yet does not listen to. Which model
+   * and agent a conversation may run on is read from these lists (#887), so
+   * an empty one is asked for again, a few times.
+   */
+  private askAgainForEmptyCatalog(backend: Backend) {
+    if (this.modelCatalogModels?.length && this.modelCatalogAgents?.length) {
+      this.emptyCatalogTries = 0
+      return
+    }
+    const wait = ChatView.EMPTY_CATALOG_RETRY_MS[this.emptyCatalogTries]
+    if (wait === undefined) return
+    this.emptyCatalogTries++
+    this.scheduleCatalogRefresh(backend, wait)
   }
 
   private pushContext() {
@@ -1414,7 +1454,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         this.post({
           type: "ready",
           connected: false,
-          selection: this.buildSelection(),
+          selection: this.selection.wire(),
         })
         await this.prepareStoredAttachments()
         this.sendConversationState()

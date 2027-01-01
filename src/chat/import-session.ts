@@ -18,6 +18,12 @@ export type ServerMessageItem = {
     role?: string
     summary?: boolean | { title?: string }
     error?: { name?: string; data?: { message?: string } }
+    /** What a reply ran on (#887). */
+    agent?: string
+    mode?: string
+    providerID?: string
+    modelID?: string
+    variant?: string
   }
   parts?: ServerPart[]
 }
