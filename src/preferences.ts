@@ -26,13 +26,34 @@ export type Selection = {
   modelVariant?: string
 }
 
+export function sameSelection(a: Selection, b: Selection): boolean {
+  return (
+    a.agent === b.agent &&
+    a.modelProviderID === b.modelProviderID &&
+    a.modelID === b.modelID &&
+    a.modelVariant === b.modelVariant
+  )
+}
+
 export class Preferences {
   private emitter = new vscode.EventEmitter<Selection>()
+  /** What is in force changed: by a pick, or by another conversation's own choice taking over. */
   readonly onChange = this.emitter.event
+  private picks = new vscode.EventEmitter<Selection>()
+  /** The user chose a model, an effort or an agent. */
+  readonly onPick = this.picks.event
+  /** The open conversation's own choice, which stands in front of the last pick while it is open (#887). */
+  private own?: Selection
 
   constructor(private state: vscode.Memento) {}
 
+  /** What the next prompt runs on. */
   get(): Selection {
+    return this.own ?? this.lastPicked()
+  }
+
+  /** What was picked last, in whichever conversation: where a new one starts. */
+  lastPicked(): Selection {
     return {
       agent: this.state.get<string>(KEY_AGENT) || undefined,
       modelProviderID: this.state.get<string>(`${KEY_MODEL}.providerID`) || undefined,
@@ -65,9 +86,23 @@ export class Preferences {
     await this.state.update(KEY_MODEL_COLLAPSED_PROVIDERS, collapsed ? [...rest, providerID] : rest)
   }
 
+  /**
+   * Puts a conversation's own choice in force, or lets go of one: a
+   * conversation that has none follows the last pick. Answers whether what
+   * is in force changed, which `onChange` then tells.
+   */
+  enter(own: Selection | undefined): boolean {
+    const before = this.get()
+    this.own = own
+    if (sameSelection(before, this.get())) return false
+    this.emitter.fire(this.get())
+    return true
+  }
+
   async setAgent(agent: string | undefined) {
     await this.state.update(KEY_AGENT, agent ?? "")
-    this.emitter.fire(this.get())
+    if (this.own) this.own = { ...this.own, agent }
+    this.picked()
   }
 
   async setModel(providerID: string | undefined, modelID: string | undefined, variant?: string) {
@@ -86,6 +121,13 @@ export class Preferences {
       else delete memory[key]
       await this.state.update(KEY_MODEL_VARIANT_MEMORY, memory)
     }
+    if (this.own) this.own = { ...this.own, modelProviderID: providerID, modelID, modelVariant: variant }
+    this.picked()
+  }
+
+  private picked() {
+    // The pick first: what it changes in the open conversation is in place when `onChange` tells the rest.
+    this.picks.fire(this.get())
     this.emitter.fire(this.get())
   }
 

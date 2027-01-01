@@ -230,7 +230,8 @@ export class ConversationManager {
         : this.conversations.find((c) => this.isUntouchedNew(c))
     if (candidate) {
       const now = Date.now()
-      const refreshed: SavedConversation = { ...candidate, createdAt: now, updatedAt: now }
+      // Like a new conversation, a reused one starts from the last pick (#887).
+      const refreshed: SavedConversation = { ...candidate, createdAt: now, updatedAt: now, selection: undefined }
       this.conversations = [refreshed, ...this.conversations.filter((c) => c.id !== refreshed.id)]
       return { conversation: refreshed, reused: true }
     }

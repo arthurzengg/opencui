@@ -94,3 +94,46 @@ describe("Preferences folded picker providers", () => {
     expect(prefs.collapsedProviders()).toEqual(["anthropic"])
   })
 })
+
+describe("Preferences: a conversation's own choice (#887)", () => {
+  const OPUS = { modelProviderID: "anthropic", modelID: "opus", modelVariant: "high", agent: "plan" }
+
+  it("stands in front of the last pick while it is entered, and gives way when it is let go", async () => {
+    const prefs = makePrefs()
+    await prefs.setModel("openai", "gpt-5.5", "low")
+    const told: unknown[] = []
+    prefs.onChange((selection) => told.push(selection))
+
+    expect(prefs.enter(OPUS)).toBe(true)
+    expect(prefs.get()).toEqual(OPUS)
+    expect(prefs.lastPicked()).toMatchObject({ modelProviderID: "openai", modelID: "gpt-5.5", modelVariant: "low" })
+    // Entering the same choice again changes nothing and tells nobody.
+    expect(prefs.enter({ ...OPUS })).toBe(false)
+    expect(told).toEqual([OPUS])
+
+    expect(prefs.enter(undefined)).toBe(true)
+    expect(prefs.get()).toEqual(prefs.lastPicked())
+    expect(told).toHaveLength(2)
+  })
+
+  it("a pick changes the entered choice and the last pick alike", async () => {
+    const prefs = makePrefs()
+    prefs.enter(OPUS)
+    await prefs.setModel("openai", "gpt-5.5", "low")
+    expect(prefs.get()).toEqual({ modelProviderID: "openai", modelID: "gpt-5.5", modelVariant: "low", agent: "plan" })
+    await prefs.setAgent("build")
+    expect(prefs.get().agent).toBe("build")
+    expect(prefs.lastPicked()).toEqual({ modelProviderID: "openai", modelID: "gpt-5.5", modelVariant: "low", agent: "build" })
+  })
+
+  it("tells a pick apart from a conversation being entered, and tells the pick first", async () => {
+    const prefs = makePrefs()
+    const order: string[] = []
+    prefs.onChange(() => order.push("change"))
+    prefs.onPick(() => order.push("pick"))
+    prefs.enter(OPUS)
+    expect(order).toEqual(["change"])
+    await prefs.setAgent("build")
+    expect(order).toEqual(["change", "pick", "change"])
+  })
+})

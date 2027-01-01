@@ -1,4 +1,5 @@
 import * as vscode from "vscode"
+import type { Selection } from "../preferences"
 import type { ChatMessage, ConversationMention, ConversationSummary, ReviewHunkState } from "../protocol"
 import type { Spend } from "./session-cost"
 
@@ -15,6 +16,8 @@ export type SavedConversation = ConversationSummary & {
   reviewHunks?: Record<string, ReviewHunkState>
   /** What the conversation has spent, kept so that a removed turn stays counted (#792). */
   spend?: Spend
+  /** The model, effort and agent of its last prompt, or picked in it since (#887). */
+  selection?: Selection
 }
 
 /**
@@ -40,6 +43,7 @@ export function toStoredConversation(
     ...(conversation.sessionID !== undefined ? { sessionID: conversation.sessionID } : {}),
     ...(conversation.reviewHunks !== undefined ? { reviewHunks: conversation.reviewHunks } : {}),
     ...(conversation.spend !== undefined ? { spend: conversation.spend } : {}),
+    ...(conversation.selection !== undefined ? { selection: conversation.selection } : {}),
     messageCount,
   }
 }

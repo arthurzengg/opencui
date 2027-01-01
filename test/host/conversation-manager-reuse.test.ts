@@ -55,6 +55,19 @@ describe("ConversationManager.addOrReuseEmpty", () => {
     expect(manager.summaries()[0]!.updatedAt).toBeGreaterThan(before)
   })
 
+  it("reuses it without the model, effort and agent it was left with (#887)", () => {
+    const { context } = fakeContext()
+    const manager = new ConversationManager(context)
+    // Its only turn was undone: no messages and the first title, but a choice of its own.
+    manager.updateActive((c) => ({ ...c, selection: { modelProviderID: "anthropic", modelID: "opus" } }))
+
+    const { conversation, reused } = manager.addOrReuseEmpty("New conversation")
+
+    expect(reused).toBe(true)
+    expect(conversation.selection).toBeUndefined()
+    expect(manager.active().selection).toBeUndefined()
+  })
+
   it("reuses an untouched New conversation even when another chat is active", () => {
     const { context } = fakeContext()
     const manager = new ConversationManager(context)
