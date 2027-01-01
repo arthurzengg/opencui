@@ -1489,6 +1489,23 @@ describe("ChatView harness: each conversation's own model, effort and agent (#88
     await until(() => savedConversations().find((c) => c.id === first)?.selection?.modelID === "gpt-5.5")
   })
 
+  // A 2.x server lists no model at the first ask after it starts (recorded
+  // from 2.6.7), and a window that has not prompted yet hears of no change.
+  it("asks again for the lists of a server that had none yet, and then says what is gone", async () => {
+    await mountWith([OPENAI, ANTHROPIC])
+    await harness.send({ type: "setModel", providerID: "anthropic", modelID: "opus", variant: "high" })
+    await prompt("plan the change")
+    await harness.send({ type: "setModel", providerID: "openai", modelID: "gpt-5.5", variant: "low" })
+    harness.disposeView()
+
+    server.setProviders([])
+    const next = await harness.reopen()
+    await next.send({ type: "mounted" })
+    await until(() => next.posted.some((m) => m.type === "modelCatalog" && m.catalog.models.length === 0))
+    server.setProviders([OPENAI])
+    await until(() => next.posted.some((m) => m.type === "selection" && m.selection.unavailable?.model === "anthropic/opus"))
+  })
+
   it("gives a session another client made what its prompts ran on, as it is opened from the history", async () => {
     // Recorded from 1.18.30: one prompt that named a model with an effort, and an agent.
     const recorded = JSON.parse(readFileSync(new URL("./recorded/session-selection.json", import.meta.url), "utf8")) as {

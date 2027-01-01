@@ -1340,6 +1340,7 @@ export class ChatView implements vscode.WebviewViewProvider {
         }
         this.modelCatalogModels = listModels((res.data.providers ?? []) as unknown as ProviderShape[])
         this.postModelCatalog()
+        this.askAgainForEmptyCatalog(activeBackend)
       } catch (e) {
         log("model catalog refresh failed", e)
       } finally {
@@ -1353,19 +1354,40 @@ export class ChatView implements vscode.WebviewViewProvider {
 
   private catalogRefreshTimer?: ReturnType<typeof setTimeout>
   private static readonly CATALOG_REFRESH_MS = 300
+  private static readonly EMPTY_CATALOG_RETRY_MS = [500, 1500, 4000]
+  private emptyCatalogTries = 0
 
   /**
    * opencode publishes `catalog.updated` once per catalog finalize, and a
    * reload can finalize more than once in a row (integration reload, then
    * catalog reload), so a burst is collapsed into one re-fetch (#613).
    */
-  private scheduleCatalogRefresh(backend: Backend) {
+  private scheduleCatalogRefresh(backend: Backend, wait = ChatView.CATALOG_REFRESH_MS) {
     if (this.catalogRefreshTimer) clearTimeout(this.catalogRefreshTimer)
     this.catalogRefreshTimer = setTimeout(() => {
       this.catalogRefreshTimer = undefined
       void this.refreshModelCatalog(backend)
       void this.refreshCommands(backend)
-    }, ChatView.CATALOG_REFRESH_MS)
+    }, wait)
+  }
+
+  /**
+   * A server that has just started may list nothing yet: a 2.x server lists
+   * no model at the first ask and all of them a third of a second later
+   * (recorded from 2.6.7), and announces them only on a session's stream,
+   * which a window that has not prompted yet does not listen to. Which model
+   * and agent a conversation may run on is read from these lists (#887), so
+   * an empty one is asked for again, a few times.
+   */
+  private askAgainForEmptyCatalog(backend: Backend) {
+    if (this.modelCatalogModels?.length && this.modelCatalogAgents?.length) {
+      this.emptyCatalogTries = 0
+      return
+    }
+    const wait = ChatView.EMPTY_CATALOG_RETRY_MS[this.emptyCatalogTries]
+    if (wait === undefined) return
+    this.emptyCatalogTries++
+    this.scheduleCatalogRefresh(backend, wait)
   }
 
   private pushContext() {
