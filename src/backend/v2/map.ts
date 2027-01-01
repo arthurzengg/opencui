@@ -128,8 +128,16 @@ function mentionSource(file: NonNullable<SessionMessageUser["files"]>[number]): 
   return { source: { type: "file", path, text: { value: mention.text, start: mention.start, end: mention.end } } }
 }
 
+/**
+ * A 1.x reply names its effort as `variant`, which the SDK's type leaves out
+ * (recorded from 1.18.30). A 2.x reply names it on its model, and says
+ * `default` for a model switched to with none (recorded from 2.6.7).
+ */
+type AssistantWithEffort = AssistantMessage & { variant?: string }
+
 function mapAssistant(sessionID: string, directory: string, entry: SessionMessageAssistant): MessageItem {
-  const info: AssistantMessage = {
+  const effort = entry.model.variant
+  const info: AssistantWithEffort = {
     id: entry.id,
     sessionID,
     role: "assistant",
@@ -137,6 +145,7 @@ function mapAssistant(sessionID: string, directory: string, entry: SessionMessag
     parentID: "",
     modelID: entry.model.id,
     providerID: entry.model.providerID,
+    variant: effort && effort !== "default" ? effort : undefined,
     mode: entry.agent,
     path: { cwd: directory, root: directory },
     cost: entry.cost ?? 0,

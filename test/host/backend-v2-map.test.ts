@@ -183,4 +183,17 @@ describe("opencode 2.0 mappers (#693)", () => {
       e: { status: "failed", error: "still connecting" },
     })
   })
+
+  // Recorded from 2.6.7: a reply names its effort on its model, and `default`
+  // for a model the session was switched to with none (#887).
+  it("hands on a reply's effort as a 1.x reply names it, and none for a model switched to with none", () => {
+    const recorded = JSON.parse(readFileSync(new URL("./recorded/session-selection.json", import.meta.url), "utf8")) as {
+      v2: { chosen: SessionMessageInfo[]; otherModel: SessionMessageInfo[] }
+    }
+    const newestReply = (log: SessionMessageInfo[]) => mapMessages("ses", "/ws", [...log].reverse()).findLast((m) => m.info.role === "assistant")!.info
+    expect(newestReply(recorded.v2.chosen)).toMatchObject({ providerID: "stub", modelID: "stub-v", variant: "high", mode: "plan" })
+    expect(recorded.v2.otherModel.find((entry) => entry.type === "assistant")).toMatchObject({ model: { id: "stub-1", variant: "default" } })
+    expect(newestReply(recorded.v2.otherModel)).toMatchObject({ modelID: "stub-1", variant: undefined })
+  })
 })
+

@@ -38,7 +38,7 @@ import { readContextUsage } from "./context-usage"
 import { adoptStorageIDs, migrateConversationsToWorkspace } from "./conversation-store"
 import { MAX_EXTERNAL_SESSIONS, externalSessionSummaries, importedMessages, type ServerMessageItem, type SessionInfo } from "./import-session"
 import { catchUp, endsMidTurn, serverIDOf } from "./catch-up"
-import { ChatSelection } from "./chat-selection"
+import { ChatSelection, TRANSCRIPT_READ_LIMIT } from "./chat-selection"
 import { PermissionRuleStore } from "./permission-rules"
 import { ConversationManager } from "./conversation-manager"
 import { ContinuationState, isContinuationToast } from "./continuation-state"
@@ -234,6 +234,15 @@ export class ChatView implements vscode.WebviewViewProvider {
       getModels: () => this.modelCatalogModels,
       getAgents: () => this.modelCatalogAgents,
       hasMessages: () => this.messages.length > 0,
+      readTranscript: async () => {
+        const sessionID = this.sessionID
+        if (!sessionID) return []
+        // Only a server that already runs: entering a conversation starts none.
+        const backend = this.servers.currentBackend()
+        if (!backend) return undefined
+        const res = await backend.api.session.messages(sessionID, { limit: TRANSCRIPT_READ_LIMIT })
+        return res.error || !res.data ? undefined : (res.data as ServerMessageItem[])
+      },
       post: () => {
         // Before the webview is up, `ready` carries the selection.
         if (this.webviewMounted) this.postSelection()

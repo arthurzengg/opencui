@@ -2,6 +2,7 @@ import { sameSelection, type Preferences, type Selection } from "../preferences"
 import { validVariant, type ModelInfo } from "../picker"
 import type { AgentCatalogEntry, Selection as WireSelection, UnavailableSelection } from "../protocol"
 import type { ConversationManager } from "./conversation-manager"
+import type { ServerMessageItem } from "./import-session"
 
 const findModel = (models: ReadonlyArray<ModelInfo>, providerID?: string, modelID?: string) =>
   providerID && modelID ? models.find((m) => m.providerID === providerID && m.modelID === modelID) : undefined
@@ -42,12 +43,53 @@ export function resolveSelection(
   return Object.keys(unavailable).length > 0 ? { selection, unavailable } : { selection }
 }
 
+/**
+ * How many of a session's newest messages are read for what it last ran on.
+ * Every step of a turn is a message that names it, so a few are enough.
+ */
+export const TRANSCRIPT_READ_LIMIT = 20
+
+/**
+ * What the newest prompt of a server transcript ran on: for a conversation
+ * that kept no choice of its own, one from before #887 or a session another
+ * client made. A prompt names it under `model`, a reply beside its `mode`;
+ * a 2.x prompt names nothing, so either is read. A message whose agent the
+ * picker does not list is passed over (a compaction's, a removed agent's),
+ * and an effort is kept only where the model lists it.
+ */
+export function transcriptSelection(
+  items: ReadonlyArray<ServerMessageItem>,
+  models: ReadonlyArray<ModelInfo>,
+  agents: ReadonlyArray<AgentCatalogEntry>,
+): Selection | undefined {
+  for (const { info } of [...items].reverse()) {
+    const ran = info?.role === "user" ? info.model : info?.role === "assistant" ? info : undefined
+    if (!info || !ran?.providerID || !ran.modelID) continue
+    const agent = info.agent || info.mode || undefined
+    if (agent && !agents.some((a) => a.name === agent)) continue
+    const listed = findModel(models, ran.providerID, ran.modelID)
+    return {
+      modelProviderID: ran.providerID,
+      modelID: ran.modelID,
+      modelVariant: listed ? validVariant(listed, ran.variant) : undefined,
+      agent,
+    }
+  }
+  return undefined
+}
+
 export type ChatSelectionDeps = {
   prefs: Preferences
   manager: Pick<ConversationManager, "active" | "updateActive" | "schedulePersist">
   getModels: () => ReadonlyArray<ModelInfo> | undefined
   getAgents: () => ReadonlyArray<AgentCatalogEntry> | undefined
   hasMessages: () => boolean
+  /**
+   * The newest messages of the open conversation's session as the server
+   * lists them: none for a conversation that has no session, `undefined`
+   * when they cannot be read now.
+   */
+  readTranscript: () => Promise<ReadonlyArray<ServerMessageItem> | undefined>
   /** Sends what is in force to the webview. */
   post: () => void
 }
@@ -61,6 +103,8 @@ export type ChatSelectionDeps = {
  */
 export class ChatSelection {
   private unavailable?: UnavailableSelection
+  /** Conversations whose server transcript was read for a choice, so that each is read once. */
+  private read = new Set<string>()
 
   constructor(private deps: ChatSelectionDeps) {}
 
@@ -77,6 +121,33 @@ export class ChatSelection {
     // A change of what is in force is posted by whoever listens to the preferences; the note alone is not.
     const changed = this.deps.prefs.enter(saved ? resolved.selection : undefined)
     if (!changed && JSON.stringify(noted) !== JSON.stringify(this.unavailable)) this.deps.post()
+    if (!saved) void this.adopt()
+  }
+
+  /**
+   * A conversation with no choice of its own takes what its server session
+   * last ran on, once the server's lists are known: they say which agents
+   * are the picker's and which efforts a model has.
+   */
+  private async adopt() {
+    const id = this.deps.manager.active().id
+    const models = this.deps.getModels()
+    const agents = this.deps.getAgents()
+    if (this.read.has(id) || !models?.length || !agents?.length) return
+    this.read.add(id)
+    const items = await this.deps.readTranscript().catch(() => undefined)
+    if (!items) {
+      this.read.delete(id)
+      return
+    }
+    const open = this.deps.manager.active()
+    // Left since, or given a choice by a prompt or a pick while the server answered.
+    if (open.id !== id || open.selection) return
+    const selection = transcriptSelection(items, models, agents)
+    if (!selection) return
+    this.deps.manager.updateActive((c) => ({ ...c, selection }))
+    this.deps.manager.schedulePersist()
+    this.enter()
   }
 
   /** The user picked a model, an effort or an agent. */

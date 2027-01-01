@@ -1488,6 +1488,27 @@ describe("ChatView harness: each conversation's own model, effort and agent (#88
     expect(shown()).toEqual({ model: "openai/gpt-5.5", modelVariant: "low", agent: undefined })
     await until(() => savedConversations().find((c) => c.id === first)?.selection?.modelID === "gpt-5.5")
   })
+
+  it("gives a session another client made what its prompts ran on, as it is opened from the history", async () => {
+    // Recorded from 1.18.30: one prompt that named a model with an effort, and an agent.
+    const recorded = JSON.parse(readFileSync(new URL("./recorded/session-selection.json", import.meta.url), "utf8")) as {
+      v1: { chosen: Array<Record<string, unknown>> }
+    }
+    const STUB = { id: "stub", name: "Stub", models: { "stub-model": {}, "stub-v": { variants: { low: {}, high: {} } } } }
+    server.setSessions([{ id: "ses_tui", title: "Started in the terminal", time: { updated: 10 } }])
+    server.setSessionMessages("ses_tui", recorded.v1.chosen)
+    await mountWith([STUB, OPENAI])
+    await harness.send({ type: "setModel", providerID: "openai", modelID: "gpt-5.5", variant: "low" })
+
+    await harness.send({ type: "importSession", sessionID: "ses_tui" })
+    await until(() => shown()?.model === "stub/stub-v")
+    expect(shown()).toEqual({ model: "stub/stub-v", modelVariant: "high", agent: "plan" })
+    await until(() => savedConversations().find((c) => c.sessionID === "ses_tui")?.selection?.modelID === "stub-v")
+
+    // What was picked last is still where a new conversation starts.
+    await harness.send({ type: "createConversation" })
+    expect(shown()).toEqual({ model: "openai/gpt-5.5", modelVariant: "low", agent: undefined })
+  })
 })
 
 describe("ChatView harness: external session interop", () => {
