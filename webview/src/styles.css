@@ -4467,6 +4467,42 @@ body.vscode-high-contrast-light .start-line kbd {
   }
 }
 
+/* ===== Selection note (#887) =====
+   What the conversation last ran on is gone: one line on the queued rows'
+   card, with a solid edge because nothing in it is waiting. */
+.selection-note .queued-row {
+  align-items: baseline;
+  border-style: solid;
+  padding: 4px 6px 4px 8px;
+  line-height: 1.45;
+}
+.selection-note .codicon {
+  flex: none;
+  align-self: center;
+  font-size: 12px;
+}
+.selection-note-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.selection-note-action {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--vscode-textLink-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+.selection-note-action:hover {
+  text-decoration: underline;
+}
+/* With no composer under it (a conversation emptied by an undo), it keeps the composer's distance from the panel's edge. */
+.bottom-dock > .selection-note:last-child {
+  margin-bottom: var(--composer-edge-gap);
+}
+
 /* ===== Glass surfaces (#790) =====
    Every surface that floats over the transcript is glass: a translucent tint
    of its own colour over the blurred, saturated backdrop, a thin edge and a

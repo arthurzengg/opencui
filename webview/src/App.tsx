@@ -9,6 +9,7 @@ import { MessageView, PendingReply } from "./components/MessageView"
 import { PromptBox } from "./components/PromptBox"
 import { QueuedMessages } from "./components/QueuedMessages"
 import { StatusBar, type HeaderPopoverID } from "./components/StatusBar"
+import { SelectionNote } from "./components/SelectionNote"
 import { PermissionDialog } from "./components/PermissionDialog"
 import { QuestionDialog } from "./components/QuestionDialog"
 import { ReviewPanel } from "./components/ReviewPanel"
@@ -216,6 +217,11 @@ export default function App() {
   useEffect(() => {
     if (editingMessageID) setActiveHeaderPopover(null)
   }, [editingMessageID])
+
+  // Once the click is over: the model picker closes at a click outside it, and the click that asks for it is one.
+  const changeSelection = () => {
+    setTimeout(() => setActiveHeaderPopover("selector"), 0)
+  }
 
   // Opening a conversation lands at the bottom at once, not after a glide.
   // Declared before the follow below so it is set by the time that runs.
@@ -495,6 +501,7 @@ export default function App() {
           onReviewAllInChange={reviewAllInChange}
         />
         <QueuedMessages queued={state.queued} onRemove={unqueueMessage} />
+        <SelectionNote selection={state.selection} onChange={changeSelection} />
         {state.messages.length > 0 && (
           <div className="bottom-composer">
             <PromptBox
